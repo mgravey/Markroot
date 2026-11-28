@@ -7,7 +7,7 @@ export default defineConfig({
       reporter: ['text', 'html'],
       include: ['packages/*/src/**/*.{ts,tsx}', 'apps/web/src/**/*.{ts,tsx}'],
       // Regression floors, kept a little below current values. Raise them as coverage grows.
-      thresholds: { 'packages/*/src/**': { lines: 85, branches: 70 }, 'apps/web/src/**': { lines: 55, branches: 40 } },
+      thresholds: { 'packages/*/src/**': { lines: 90, branches: 80 }, 'apps/web/src/**': { lines: 74, branches: 58 } },
       exclude: [
         '**/*.test.ts',
         '**/*.d.ts',
