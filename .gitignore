@@ -3,6 +3,7 @@ node_modules/
 # Build and local GitHub Pages staging outputs
 dist/
 .pages-artifact/
+# Local coverage reports and browser test results
 coverage/
 *.lcov
 .nyc_output/

@@ -176,8 +176,10 @@ export function useAiCommit({
     if (!candidate) {
       controller.abort();
       discardPreparation();
-      if (generationController.current === controller) generationController.current = undefined;
-      setCommitDialog(undefined);
+      if (generationController.current === controller) {
+        generationController.current = undefined;
+        setCommitDialog(undefined);
+      }
       return;
     }
     if (controller.signal.aborted) {
