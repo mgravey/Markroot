@@ -2402,3 +2402,9 @@ mark {
   color: var(--accent-strong);
   font-weight: 600;
 }
+
+.unsupported-browser .unsupported-detail {
+  font:
+    14px/1.6 Manrope,
+    sans-serif;
+}

@@ -1,5 +1,13 @@
 # Changes
 
+## Offline use and maintenance
+
+- Open offline: a service worker precaches the app shell and serves it cache-first. Export engines are stored on first use or from Settings → Offline, and new versions wait for an explicit "Update ready · Reload".
+- Contain render failures in the source editor, viewer, inspector and app root with per-pane error boundaries, including a reload prompt for stale lazy chunks after a deploy.
+- Explain unsupported browsers more precisely (insecure page versus missing folder API) and name the browsers that work.
+- Resolve all `pnpm audit` advisories (katex, markdown-it, dompurify, vitest) and refresh dependencies; match abort and file-system errors by name across realms.
+- Add Prettier, `.editorconfig`, scoped coverage with thresholds, and many more UI tests; document agent rules and the browser-support watch item in `AGENTS.md`.
+
 ## Build identity and document statistics
 
 - Stamp production artifacts with the UTC build date/timestamp and available Git revision; show `dev` in Vite development and publish the artifact identity in an HTML meta tag.

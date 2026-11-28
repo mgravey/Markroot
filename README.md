@@ -32,6 +32,7 @@ The visual identity uses a rooted pilcrow, with a Lottie-ready After Effects sou
 - Live system/light/dark themes, global save/find shortcuts, folder-scoped async operations, and leased preview image URLs
 - App behavior composed from workspace, save, review, navigation, comment, preview, export, and Git hooks
 - Light and dark themes
+- Opens offline after the first visit; export engines can be stored for offline export from Settings
 - UTC build-date identity (with timestamp and optional Git revision) in the status bar, Settings, and welcome footer; development servers display `dev`
 - Debounced document and selection statistics with text-only/citation-label counts, caption inclusion, scholarly object totals, and clickable H1 word breakdowns
 
@@ -53,7 +54,7 @@ Vitest includes deterministic jsdom hook tests for serialized saves, document re
 
 `pnpm check` runs dependency boundaries, ESLint, strict TypeScript checks, tests, and the production build. Use `pnpm lint` for type-aware promise/assertion checks and React hook rules, or `pnpm vitest run --coverage` for V8 text/HTML coverage reports in `coverage/` (no thresholds). Workspace boundaries check imports, re-exports, private paths, cycles, and unused `@markroot/*` declarations.
 
-Open the local HTTPS/localhost URL in a Chromium desktop browser. Firefox and Safari do not currently expose the required directory picker API.
+Open the local HTTPS/localhost URL in a Chromium desktop browser (Chrome, Edge, Opera, Vivaldi or Arc). Firefox, Safari and mobile browsers do not currently expose the required directory picker API; `AGENTS.md` tracks this so support can be revisited when that changes.
 
 AI commit suggestions additionally require the Chrome Prompt API, compatible desktop hardware, an unmetered connection, and at least 22 GB free on the volume containing the Chrome profile. The feature is disabled by default. Selecting it in Settings immediately asks Chrome to create a local session, which triggers Gemini Nano's browser-managed download when needed and reports preparation progress inline. Chrome API rejections are shown as red errors; a slow download is never treated as a failure based only on elapsed time. This browser component download may not appear in the page's DevTools Network panel; inspect `chrome://on-device-internals` for authoritative model status. Only the candidate Git diff is processed by the on-device model, and Markroot does not use a cloud fallback.
 

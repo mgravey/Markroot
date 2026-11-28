@@ -47,6 +47,7 @@ import { WorkspaceTree } from './components/WorkspaceTree.js';
 import { DocumentOutline } from './components/DocumentOutline.js';
 import { PaneResizer } from './components/PaneResizer.js';
 import { PaneErrorBoundary } from './components/PaneErrorBoundary.js';
+import { UnsupportedBrowser, unsupportedReason } from './components/UnsupportedBrowser.js';
 import { applyUpdate, useOfflineState } from './offline.js';
 import { BrandMark } from './components/BrandMark.js';
 import { blockProgress } from './components/scroll-sync.js';
@@ -887,17 +888,8 @@ export function App() {
     </div>
   );
 
-  if (!('showDirectoryPicker' in window))
-    return (
-      <main className="unsupported-browser">
-        <BrandMark className="welcome-symbol" />
-        <h1>Markroot needs Chromium desktop</h1>
-        <p>
-          This browser cannot grant direct access to a real local folder. Use a current Chromium-based desktop browser
-          over HTTPS or localhost; Markroot does not offer an upload fallback.
-        </p>
-      </main>
-    );
+  const unsupported = unsupportedReason(window);
+  if (unsupported) return <UnsupportedBrowser reason={unsupported} />;
 
   const inspectorToggle = (panel: Exclude<Inspector, undefined>, label: string, icon: ReactNode) => (
     <button
