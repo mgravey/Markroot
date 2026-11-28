@@ -49,7 +49,7 @@ export function useDocumentHistory({ session, workspaceId, backend = browserHist
     let warned = false;
     let persistent = true;
     const key = workspaceId ? historyKey(workspaceId, session.path) : undefined;
-    const pending: { text: string; origin: HistoryOrigin; time: number }[] = [];
+    const pending: { text: string; origin: HistoryOrigin; time: number; label?: string }[] = [];
     const warn = () => {
       if (!warned && !disposed) {
         warned = true;
@@ -83,7 +83,12 @@ export function useDocumentHistory({ session, workspaceId, backend = browserHist
       if (edit?.origin === 'history') return;
       const before = controller.tree.text;
       if (snapshot.source === before) return; // markSaved and diagnostics never add versions.
-      const record = { text: snapshot.source, origin: edit?.origin ?? 'restore', time: Date.now() };
+      const record = {
+        text: snapshot.source,
+        origin: edit?.origin ?? 'restore',
+        time: Date.now(),
+        ...(edit?.origin === 'external' ? { label: 'Changed outside Markroot' } : {}),
+      };
       if (!controller.ready) pending.push(record);
       controller.tree.record(textEdit(before, record.text), record);
       delete controller.returnTo;

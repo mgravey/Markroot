@@ -1,5 +1,10 @@
 # Changes
 
+## Follow changes made by other apps
+
+- Watch the open file and apply changes made outside Markroot (for example by AI writing tools) in place, keeping the cursor and scroll position; Undo returns to the previous text.
+- Never overwrite unsaved edits: a banner offers to load the disk version or keep the editor text. A setting turns automatic reload off.
+
 ## Title block from front matter
 
 - Render YAML front matter as a title block in the preview, laid out like the PDF: title, subtitle, `thanks`, authors with affiliations, email and ORCID, date, abstract and keywords. Supports plain Pandoc authors and the Quarto `affiliations`/`ref` schema; `date: today` resolves to the current date.
