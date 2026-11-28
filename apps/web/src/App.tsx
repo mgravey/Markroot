@@ -46,6 +46,7 @@ import { ProjectSwitcher, RecentProjects } from './components/ProjectSwitcher.js
 import { WorkspaceTree } from './components/WorkspaceTree.js';
 import { DocumentOutline } from './components/DocumentOutline.js';
 import { PaneResizer } from './components/PaneResizer.js';
+import { PaneErrorBoundary } from './components/PaneErrorBoundary.js';
 import { BrandMark } from './components/BrandMark.js';
 import { blockProgress } from './components/scroll-sync.js';
 import { detachedViewerTitle, prepareDetachedViewerDocument } from './detached-viewer.js';
@@ -777,58 +778,63 @@ export function App() {
   const viewerWidthStyle = { '--viewer-max-width': viewerMaxWidth(settings.viewerWidth) } as CSSProperties;
   const renderViewerContent = () =>
     presentedSnapshot ? (
-      <ScrollBound
-        store={scroll}
-        render={(position) =>
-          rightMode === 'visual' && !review && !historyPreview.active ? (
-            <Suspense fallback={null}>
-              <VisualEditor
-                snapshot={presentedSnapshot}
+      <PaneErrorBoundary
+        label={rightMode === 'visual' && !review && !historyPreview.active ? 'Visual editor' : 'Rendered view'}
+        resetKeys={[presentedSnapshot.path, rightMode, Boolean(review), historyPreview.active]}
+      >
+        <ScrollBound
+          store={scroll}
+          render={(position) =>
+            rightMode === 'visual' && !review && !historyPreview.active ? (
+              <Suspense fallback={null}>
+                <VisualEditor
+                  snapshot={presentedSnapshot}
+                  activeBlock={position.target}
+                  scrollTarget={position.origin === 'right' ? undefined : position.target}
+                  scrollProgress={position.progress}
+                  scrollAlignment={position.alignment}
+                  fontFamily={settings.viewerFont}
+                  fontSize={settings.viewerFontSize}
+                  justified={settings.viewerJustified}
+                  onApply={applyVisualBlock}
+                  onNavigate={navigateFromRight}
+                  onScroll={handleViewerScroll}
+                />
+              </Suspense>
+            ) : (
+              <Preview
+                html={rendered?.html ?? ''}
+                objectUrls={rendered?.objectUrls ?? EMPTY_WARNINGS}
+                warnings={rendered?.warnings ?? EMPTY_WARNINGS}
+                blocks={previewSnapshot?.blocks ?? presentedSnapshot.blocks}
+                search={search}
+                regularExpression={regularExpression}
                 activeBlock={position.target}
                 scrollTarget={position.origin === 'right' ? undefined : position.target}
                 scrollProgress={position.progress}
                 scrollAlignment={position.alignment}
+                anchorTarget={renderedSnapshot === previewSnapshot ? previewAnchor : undefined}
+                allowRemoteResources={settings.allowRemoteResources}
                 fontFamily={settings.viewerFont}
                 fontSize={settings.viewerFontSize}
                 justified={settings.viewerJustified}
-                onApply={applyVisualBlock}
+                trackChangesBaseHtml={trackedChangesVisible ? renderedBaseHtml : undefined}
+                activeTrackChange={activeTrackChange}
+                reviewChanges={renderedReviewChanges}
+                reviewDecisions={renderedReviewDecisions}
+                comments={review || historyPreview.active ? undefined : comments}
+                activeCommentId={review || historyPreview.active ? undefined : activeCommentId}
                 onNavigate={navigateFromRight}
+                documentPath={presentedSnapshot.path}
+                onOpenWorkspaceLink={openWorkspaceLink}
+                onSelect={selectFromRight}
+                onCommentActivate={activateComment}
                 onScroll={handleViewerScroll}
               />
-            </Suspense>
-          ) : (
-            <Preview
-              html={rendered?.html ?? ''}
-              objectUrls={rendered?.objectUrls ?? EMPTY_WARNINGS}
-              warnings={rendered?.warnings ?? EMPTY_WARNINGS}
-              blocks={previewSnapshot?.blocks ?? presentedSnapshot.blocks}
-              search={search}
-              regularExpression={regularExpression}
-              activeBlock={position.target}
-              scrollTarget={position.origin === 'right' ? undefined : position.target}
-              scrollProgress={position.progress}
-              scrollAlignment={position.alignment}
-              anchorTarget={renderedSnapshot === previewSnapshot ? previewAnchor : undefined}
-              allowRemoteResources={settings.allowRemoteResources}
-              fontFamily={settings.viewerFont}
-              fontSize={settings.viewerFontSize}
-              justified={settings.viewerJustified}
-              trackChangesBaseHtml={trackedChangesVisible ? renderedBaseHtml : undefined}
-              activeTrackChange={activeTrackChange}
-              reviewChanges={renderedReviewChanges}
-              reviewDecisions={renderedReviewDecisions}
-              comments={review || historyPreview.active ? undefined : comments}
-              activeCommentId={review || historyPreview.active ? undefined : activeCommentId}
-              onNavigate={navigateFromRight}
-              documentPath={presentedSnapshot.path}
-              onOpenWorkspaceLink={openWorkspaceLink}
-              onSelect={selectFromRight}
-              onCommentActivate={activateComment}
-              onScroll={handleViewerScroll}
-            />
-          )
-        }
-      />
+            )
+          }
+        />
+      </PaneErrorBoundary>
     ) : null;
 
   const switchRightMode = (mode: RightMode) => {
@@ -1200,43 +1206,45 @@ export function App() {
                     {settings.sourceFontSize}px · Ln {currentLine}
                   </span>
                 </div>
-                <ScrollBound
-                  store={scroll}
-                  render={(position) => {
-                    const location = sourceScrollLocation(position, review, reviewPreviewSnapshot, presentedSnapshot);
-                    return (
-                      <SourceEditor
-                        key={presentedSnapshot.path}
-                        path={presentedSnapshot.path}
-                        workspacePaths={workspacePaths}
-                        value={presentedSnapshot.source}
-                        comparisonBase={review ? undefined : comparisonBaseSource}
-                        trackChangesOverride={reviewTrackChanges}
-                        showTrackChanges={trackedChangesVisible}
-                        activeTrackChange={activeSourceTrackChange}
-                        readOnly={Boolean(review) || historyPreview.active}
-                        blocks={presentedSnapshot.blocks}
-                        search={search}
-                        regularExpression={regularExpression}
-                        dark={dark}
-                        fontFamily={settings.sourceFont}
-                        fontSize={settings.sourceFontSize}
-                        activeBlock={location.target}
-                        scrollTarget={position.origin === 'source' ? undefined : location.target}
-                        scrollProgress={location.progress}
-                        scrollAlignment={position.alignment}
-                        cursorTarget={sourceCursorTarget}
-                        goToLine={goToLine}
-                        onChange={applySource}
-                        onSelection={selectSource}
-                        onTrackChangeActivate={selectReviewChange}
-                        onScroll={navigateFromSourceScroll}
-                        onSave={saveFromEditor}
-                        onFind={openFind}
-                      />
-                    );
-                  }}
-                />
+                <PaneErrorBoundary label="Source editor" resetKeys={[presentedSnapshot.path]}>
+                  <ScrollBound
+                    store={scroll}
+                    render={(position) => {
+                      const location = sourceScrollLocation(position, review, reviewPreviewSnapshot, presentedSnapshot);
+                      return (
+                        <SourceEditor
+                          key={presentedSnapshot.path}
+                          path={presentedSnapshot.path}
+                          workspacePaths={workspacePaths}
+                          value={presentedSnapshot.source}
+                          comparisonBase={review ? undefined : comparisonBaseSource}
+                          trackChangesOverride={reviewTrackChanges}
+                          showTrackChanges={trackedChangesVisible}
+                          activeTrackChange={activeSourceTrackChange}
+                          readOnly={Boolean(review) || historyPreview.active}
+                          blocks={presentedSnapshot.blocks}
+                          search={search}
+                          regularExpression={regularExpression}
+                          dark={dark}
+                          fontFamily={settings.sourceFont}
+                          fontSize={settings.sourceFontSize}
+                          activeBlock={location.target}
+                          scrollTarget={position.origin === 'source' ? undefined : location.target}
+                          scrollProgress={location.progress}
+                          scrollAlignment={position.alignment}
+                          cursorTarget={sourceCursorTarget}
+                          goToLine={goToLine}
+                          onChange={applySource}
+                          onSelection={selectSource}
+                          onTrackChangeActivate={selectReviewChange}
+                          onScroll={navigateFromSourceScroll}
+                          onSave={saveFromEditor}
+                          onFind={openFind}
+                        />
+                      );
+                    }}
+                  />
+                </PaneErrorBoundary>
               </section>
               {!detachedViewerRoot && (
                 <>
@@ -1269,119 +1277,121 @@ export function App() {
                 <PanelRight size={16} />
               </button>
             </div>
-            <Suspense fallback={null}>
-              {inspector === 'history' && (
-                <HistoryPanel
-                  tree={documentHistory.tree}
-                  ready={documentHistory.ready && !review}
-                  selectedId={historyPreview.selectedId}
-                  compareId={historyPreview.compareId}
-                  onSelect={(id) => {
-                    resetReview();
-                    historyPreview.select(id);
-                  }}
-                  onCompare={historyPreview.compare}
-                  onCheckout={(id) => historyCommand('checkout', id)}
-                  onStar={documentHistory.star}
-                  onClose={historyPreview.close}
-                  onUndo={() => historyCommand('undo')}
-                  onRedo={() => historyCommand('redo')}
-                />
-              )}
-              {inspector === 'git' && (
-                <GitPanel
-                  git={git}
-                  error={repo.gitError}
-                  status={gitStatus}
-                  branches={repo.branches}
-                  currentBranch={repo.currentBranch}
-                  history={repo.history}
-                  dirty={snapshot?.dirty ?? false}
-                  message={repo.commitMessage}
-                  setMessage={repo.setCommitMessage}
-                  onStage={repo.stage}
-                  onCommit={repo.createCommit}
-                  onRefresh={repo.refreshPanel}
-                  onCheckout={checkoutBranch}
-                  onCreateBranch={repo.createBranch}
-                  onRenameBranch={repo.renameBranch}
-                  onDeleteBranch={repo.deleteBranch}
-                  onMerge={mergeBranch}
-                  onCompare={reviewState.compare}
-                  onError={reportError}
-                />
-              )}
-              {inspector === 'review' && (
-                <ReviewPanel
-                  draft={review}
-                  activeChangeId={reviewState.activeChangeId}
-                  attributionBusy={reviewState.attributionBusy}
-                  onSelect={selectReviewChange}
-                  onDecide={reviewState.decide}
-                  onDecideAll={reviewState.decideAll}
-                  onApply={() => {
-                    void reviewState.apply().catch(reportError);
-                  }}
-                />
-              )}
-              {inspector === 'comments' && (
-                <CommentsPanel
-                  parsed={comments}
-                  activeId={activeCommentId}
-                  selection={selection}
-                  body={commentState.body}
-                  setBody={commentState.setBody}
-                  replies={commentState.replies}
-                  setReplies={commentState.setReplies}
-                  onAdd={() => {
-                    void commentState.add().catch(reportError);
-                  }}
-                  onNavigate={navigateComment}
-                  busy={commentState.busy || Boolean(review) || historyPreview.active}
-                  onRepair={commentState.repair}
-                  onReply={commentState.reply}
-                  onStatus={commentState.setStatus}
-                  onDelete={commentState.remove}
-                />
-              )}
-              {inspector === 'citations' && (
-                <CitationsPanel records={citations} query={citationQuery} setQuery={setCitationQuery} />
-              )}
-              {inspector === 'export' && (
-                <ExportPanel
-                  disabled={!snapshot}
-                  busy={exports.busy}
-                  progress={exports.progress}
-                  onCancel={exports.cancel}
-                  onExport={exports.exportDocument}
-                />
-              )}
-              {inspector === 'statistics' && (
-                <StatisticsPanel
-                  document={statistics?.document}
-                  selection={statistics?.selection}
-                  includeCaptions={includeCaptions}
-                  pending={Boolean(presentedSnapshot) && !statistics}
-                  onIncludeCaptionsChange={setIncludeCaptions}
-                  onNavigate={(section) => {
-                    const item =
-                      renderedSnapshot?.source === presentedSnapshot?.source
-                        ? rendered?.outline?.find((entry) => entry.kind === 'section' && entry.from === section.from)
-                        : undefined;
-                    if (item) navigateOutline(item);
-                    else navigateFromRight(section.blockId, section.from);
-                  }}
-                />
-              )}
-              {inspector === 'settings' && (
-                <SettingsPanel
-                  settings={settings}
-                  aiModelSetup={aiModelSetup}
-                  onChange={updateSettings}
-                  onAiCommitSuggestionsChange={updateAiCommitSuggestions}
-                />
-              )}
-            </Suspense>
+            <PaneErrorBoundary label={`${panelTitle(inspector)} panel`} resetKeys={[inspector]}>
+              <Suspense fallback={null}>
+                {inspector === 'history' && (
+                  <HistoryPanel
+                    tree={documentHistory.tree}
+                    ready={documentHistory.ready && !review}
+                    selectedId={historyPreview.selectedId}
+                    compareId={historyPreview.compareId}
+                    onSelect={(id) => {
+                      resetReview();
+                      historyPreview.select(id);
+                    }}
+                    onCompare={historyPreview.compare}
+                    onCheckout={(id) => historyCommand('checkout', id)}
+                    onStar={documentHistory.star}
+                    onClose={historyPreview.close}
+                    onUndo={() => historyCommand('undo')}
+                    onRedo={() => historyCommand('redo')}
+                  />
+                )}
+                {inspector === 'git' && (
+                  <GitPanel
+                    git={git}
+                    error={repo.gitError}
+                    status={gitStatus}
+                    branches={repo.branches}
+                    currentBranch={repo.currentBranch}
+                    history={repo.history}
+                    dirty={snapshot?.dirty ?? false}
+                    message={repo.commitMessage}
+                    setMessage={repo.setCommitMessage}
+                    onStage={repo.stage}
+                    onCommit={repo.createCommit}
+                    onRefresh={repo.refreshPanel}
+                    onCheckout={checkoutBranch}
+                    onCreateBranch={repo.createBranch}
+                    onRenameBranch={repo.renameBranch}
+                    onDeleteBranch={repo.deleteBranch}
+                    onMerge={mergeBranch}
+                    onCompare={reviewState.compare}
+                    onError={reportError}
+                  />
+                )}
+                {inspector === 'review' && (
+                  <ReviewPanel
+                    draft={review}
+                    activeChangeId={reviewState.activeChangeId}
+                    attributionBusy={reviewState.attributionBusy}
+                    onSelect={selectReviewChange}
+                    onDecide={reviewState.decide}
+                    onDecideAll={reviewState.decideAll}
+                    onApply={() => {
+                      void reviewState.apply().catch(reportError);
+                    }}
+                  />
+                )}
+                {inspector === 'comments' && (
+                  <CommentsPanel
+                    parsed={comments}
+                    activeId={activeCommentId}
+                    selection={selection}
+                    body={commentState.body}
+                    setBody={commentState.setBody}
+                    replies={commentState.replies}
+                    setReplies={commentState.setReplies}
+                    onAdd={() => {
+                      void commentState.add().catch(reportError);
+                    }}
+                    onNavigate={navigateComment}
+                    busy={commentState.busy || Boolean(review) || historyPreview.active}
+                    onRepair={commentState.repair}
+                    onReply={commentState.reply}
+                    onStatus={commentState.setStatus}
+                    onDelete={commentState.remove}
+                  />
+                )}
+                {inspector === 'citations' && (
+                  <CitationsPanel records={citations} query={citationQuery} setQuery={setCitationQuery} />
+                )}
+                {inspector === 'export' && (
+                  <ExportPanel
+                    disabled={!snapshot}
+                    busy={exports.busy}
+                    progress={exports.progress}
+                    onCancel={exports.cancel}
+                    onExport={exports.exportDocument}
+                  />
+                )}
+                {inspector === 'statistics' && (
+                  <StatisticsPanel
+                    document={statistics?.document}
+                    selection={statistics?.selection}
+                    includeCaptions={includeCaptions}
+                    pending={Boolean(presentedSnapshot) && !statistics}
+                    onIncludeCaptionsChange={setIncludeCaptions}
+                    onNavigate={(section) => {
+                      const item =
+                        renderedSnapshot?.source === presentedSnapshot?.source
+                          ? rendered?.outline?.find((entry) => entry.kind === 'section' && entry.from === section.from)
+                          : undefined;
+                      if (item) navigateOutline(item);
+                      else navigateFromRight(section.blockId, section.from);
+                    }}
+                  />
+                )}
+                {inspector === 'settings' && (
+                  <SettingsPanel
+                    settings={settings}
+                    aiModelSetup={aiModelSetup}
+                    onChange={updateSettings}
+                    onAiCommitSuggestionsChange={updateAiCommitSuggestions}
+                  />
+                )}
+              </Suspense>
+            </PaneErrorBoundary>
           </aside>
         )}
         <footer className="status-bar">

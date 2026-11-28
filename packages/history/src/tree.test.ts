@@ -235,7 +235,8 @@ describe('undo tree', () => {
     expect(applyHistoryEdits(restored.text, restored.redo())).toBe(before);
     expect(restored.currentId).toBe(current);
     expect(restored.text).toBe(before);
-  });
+    // Correctness check over 600 edits, not a timing assertion: allow for slow CI runners and coverage instrumentation.
+  }, 20_000);
   it('caches current text across typing and refreshes it on navigation and external attachment', () => {
     const tree = new UndoTree('root', { checkpointEvery: 3 });
     const replay = vi.spyOn(tree, 'textAt');

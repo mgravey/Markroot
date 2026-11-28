@@ -2335,3 +2335,23 @@ mark {
   background: var(--accent);
   border-radius: 2px;
 }
+
+.pane-error {
+  margin: 24px;
+  padding: 16px 18px;
+  border: 1px solid var(--danger-border);
+  border-radius: 8px;
+  background: var(--danger-soft);
+  color: var(--ink);
+}
+
+.pane-error p {
+  margin: 6px 0 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.pane-error-actions {
+  display: flex;
+  gap: 8px;
+}
