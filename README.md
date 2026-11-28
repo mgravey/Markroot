@@ -37,8 +37,9 @@ The visual identity uses a rooted pilcrow, with a Lottie-ready After Effects sou
 - Opens offline after the first visit; export engines can be stored for offline export from Settings
 - UTC build-date identity (with timestamp and optional Git revision) in the status bar, Settings, and welcome footer; development servers display `dev`
 - Debounced document and selection statistics with text-only/citation-label counts, caption inclusion, scholarly object totals, and clickable H1 word breakdowns
+- Automatic lookup of `[@doi:…]` and `[@arxiv:…]` citations (pandoc-smart-cite syntax) on doi.org, cached in the browser only
 
-Markroot deliberately does not execute QMD code cells, upload files, provide accounts, or connect to Git remotes.
+Markroot deliberately does not execute QMD code cells, upload files or document contents, provide accounts, or connect to Git remotes. The only outside requests are the optional DOI/arXiv citation lookups, which send just the identifier.
 
 This is not yet a production release. Native-Git interoperability, the full Pandoc/QMD fixture matrix, conflict review, and PDF fidelity still require the release-gate testing listed in [DOCUMENTATION.md](./DOCUMENTATION.md).
 

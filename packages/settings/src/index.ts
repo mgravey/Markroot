@@ -10,6 +10,8 @@ export interface MarkrootSettings {
   readonly reloadExternalChanges: boolean;
   readonly aiCommitSuggestions: boolean;
   readonly allowRemoteResources: boolean;
+  /** Look up `@doi:` and `@arxiv:` citations missing from the project bibliography on doi.org. */
+  readonly resolveRemoteCitations: boolean;
   readonly sourceFont: PaneFont;
   readonly sourceFontSize: number;
   readonly viewerFont: PaneFont;
@@ -75,6 +77,7 @@ export function defaultSettings(): MarkrootSettings {
     reloadExternalChanges: true,
     aiCommitSuggestions: false,
     allowRemoteResources: false,
+    resolveRemoteCitations: true,
     sourceFont: 'mono',
     sourceFontSize: 14,
     viewerFont: 'serif',
@@ -100,6 +103,7 @@ export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = 
       | 'reloadExternalChanges'
       | 'aiCommitSuggestions'
       | 'allowRemoteResources'
+      | 'resolveRemoteCitations'
       | 'viewerJustified'
       | 'outlineShowFigures',
   ) => (typeof value[key] === 'boolean' ? value[key] : defaults[key]);
@@ -114,6 +118,7 @@ export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = 
     reloadExternalChanges: flag('reloadExternalChanges'),
     aiCommitSuggestions: flag('aiCommitSuggestions'),
     allowRemoteResources: flag('allowRemoteResources'),
+    resolveRemoteCitations: flag('resolveRemoteCitations'),
     sourceFont: oneOf(value.sourceFont, FONTS, defaults.sourceFont),
     sourceFontSize: clampFontSize(value.sourceFontSize, defaults.sourceFontSize),
     viewerFont: oneOf(value.viewerFont, FONTS, defaults.viewerFont),

@@ -12,7 +12,7 @@ Markroot is a pnpm workspace. Every package exposes contracts from its public `s
 | `@markroot/document` | Canonical source session, block mapping, edits, and search |
 | `@markroot/metadata` | YAML front matter: title block, Quarto author/affiliation resolution, Pandoc normalization |
 | `@markroot/rendering` | Stable mapped preview and pluggable Pandoc engine contract |
-| `@markroot/citations` | BibTeX indexing and future resolver boundary |
+| `@markroot/citations` | BibTeX indexing, doi.org/arXiv lookup and the browser citation cache |
 | `@markroot/git` | Local isomorphic-git operations over the selected folder |
 | `@markroot/review` | Word/character changes and accept/reject review drafts |
 | `@markroot/comments` | Git-tracked YAML sidecars, revision-aware anchors, replies, and legacy migration |
@@ -108,6 +108,16 @@ While a document is open, Markroot checks its file once a second (and when the w
 - Settings → **Reload the open file when another app changes it** (on by default). When it is off, every external change shows the banner.
 - Checks pause during branch review, history previews and comment writes. A timestamp-only change is adopted silently. Files that still contain legacy embedded comments are not reloaded automatically; Markroot asks to reopen them.
 
+### DOI and arXiv citations
+
+Citations written with the [pandoc-smart-cite](https://github.com/mgravey/pandoc-smart-cite) syntax, `[@doi:10.1126/science.abn6697]` and `[@arxiv:0706.0001v1]`, are looked up automatically when the key is not in a project `.bib` file. Python Pandoc filters cannot run in the browser, so Markroot implements the lookup itself:
+
+- BibTeX is requested from `https://doi.org/<doi>` with `Accept: application/x-bibtex` (Crossref and DataCite content negotiation), without cookies or referrer. arXiv identifiers use their DataCite DOI, `10.48550/arXiv.<id>` without the version suffix. Only the identifier leaves the device. The CSP allows exactly `doi.org`, `api.crossref.org` and `data.crosscite.org`.
+- The fetched entry is renamed to the cited key (keeping its entry type), as pandoc-smart-cite does, and joins the preview's citations, statistics and Citations panel.
+- Results are cached in this browser's IndexedDB (`markroot-citations`), keeping the 1,000 most recently used entries. Nothing is written to the project folder. Unknown identifiers are not requested again for five minutes; network failures are retried on the next change.
+- Export passes the looked-up entries to Pandoc as one extra in-memory bibliography appended to the document's `bibliography` list, so citeproc formats them in HTML, DOCX and PDF.
+- Project `.bib` entries always win over looked-up ones. Settings → **Look up @doi: and @arxiv: citations** (on by default) turns lookups off.
+
 ## Comments
 
 Comments keep Markdown and QMD source free of application markers. A selection in either the source editor or rendered view creates a thread with an original anchor: document path, commit (when available), SHA-256 of the saved document, character offsets, selected text, and 32 characters of context on each side. The SHA-256 identifies uncommitted saved text too; the Git commit alone is not assumed to contain it.
@@ -151,7 +161,7 @@ The rendered document continues to show compact cards in a non-reflowing lane be
 - Preview HTML is sanitized and inserted into an isolated Shadow DOM.
 - External images are not loaded unless the user enables them for the session.
 - The service worker only caches Markroot's own build files. Documents, folders and Git data are never stored in it.
-- A restrictive CSP blocks object/frame/form content and arbitrary script connections.
+- A restrictive CSP blocks object/frame/form content and arbitrary script connections. The only outside hosts it allows are doi.org and its Crossref/DataCite redirects, used for DOI/arXiv citation lookup (identifier only, can be turned off in Settings).
 - QMD code is never executed.
 - Optional AI commit suggestions send only the candidate Git diff to Chrome's on-device language model. Repository contents are not sent to a Markroot service or cloud-model fallback.
 - There is no analytics, authentication, upload, remote Git, or backend API.

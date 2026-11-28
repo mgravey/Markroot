@@ -144,6 +144,23 @@ export function normalizeFrontmatterForPandoc(
   return `---${newline}${yaml}---${newline}${source.slice(frontmatter.to)}`;
 }
 
+/**
+ * Adds a bibliography file to the front matter, after any the document already lists, creating the front matter
+ * when there is none. Invalid YAML is left alone.
+ */
+export function addBibliography(source: string, path: string): string {
+  const frontmatter = findFrontmatter(source);
+  const newline = source.includes('\r\n') ? '\r\n' : '\n';
+  if (!frontmatter)
+    return `---${newline}bibliography: ${JSON.stringify(path)}${newline}---${newline}${newline}${source}`;
+  const document = parseDocument(frontmatter.yaml);
+  const meta = document.errors.length ? undefined : record(document.toJS());
+  if (!meta) return source;
+  const existing = list(meta.bibliography).flatMap((item) => (typeof item === 'string' ? [item] : []));
+  document.set('bibliography', [...existing, path]);
+  return `---${newline}${String(document).replace(/\n/g, newline)}---${newline}${source.slice(frontmatter.to)}`;
+}
+
 /** One-line author for formats whose default template prints each author as a single paragraph (HTML, DOCX). */
 export function authorLine(author: TitleBlockAuthor): string {
   return [author.name, author.affiliations.join('; '), authorContact(author)].filter(Boolean).join(' — ');

@@ -208,6 +208,18 @@ export const SettingsPanel = memo(function SettingsPanel({
         />
         <span>Allow remote preview resources</span>
       </label>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={settings.resolveRemoteCitations}
+          onChange={(event) => onChange({ ...settings, resolveRemoteCitations: event.target.checked })}
+        />
+        <span>Look up @doi: and @arxiv: citations</span>
+      </label>
+      <p className="microcopy">
+        Citations such as <code>[@doi:10.1126/science.abn6697]</code> that are not in your .bib files are fetched from
+        doi.org. Only the identifier is sent; up to 1,000 entries are kept in this browser, never in your folder.
+      </p>
       <OfflineSettings />
       <p className="microcopy">Preferences and your local identity are stored only in this browser.</p>
       <footer className="settings-build">

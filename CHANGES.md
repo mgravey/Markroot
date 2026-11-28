@@ -1,5 +1,10 @@
 # Changes
 
+## DOI and arXiv citations
+
+- Resolve `[@doi:…]` and `[@arxiv:…]` citations (pandoc-smart-cite syntax) that are missing from the project bibliography through doi.org, in the preview and in HTML/DOCX/PDF exports.
+- Cache fetched BibTeX in the browser only (IndexedDB, 1,000 most recently used entries); nothing is written to the project folder. Only the identifier is sent; a setting turns lookups off.
+
 ## Follow changes made by other apps
 
 - Watch the open file and apply changes made outside Markroot (for example by AI writing tools) in place, keeping the cursor and scroll position; Undo returns to the previous text.

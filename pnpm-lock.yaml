@@ -171,6 +171,10 @@ importers:
       '@markroot/workspace':
         specifier: workspace:*
         version: link:../workspace
+    devDependencies:
+      fake-indexeddb:
+        specifier: ^6.2.8
+        version: 6.2.8
 
   packages/comments:
     dependencies:
