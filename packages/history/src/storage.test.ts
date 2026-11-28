@@ -8,12 +8,26 @@ describe('history storage', () => {
     expect(historyKey('one', 'a.md')).not.toBe(historyKey('two', 'a.md'));
   });
   it('serializes writes and waits for pending saves before loading', async () => {
-    let release!: () => void; let value: HistoryJSON | undefined;
-    const pause = new Promise<void>((resolve) => { release = resolve; }); let calls = 0;
-    const backend: HistoryBackend = { load: () => Promise.resolve(value), save: async (_key, data) => { if (++calls === 1) await pause; value = data; } };
-    const tree = new UndoTree('a'); const first = saveHistory(backend, 'key', tree);
-    tree.record({ from: 1, to: 1, insert: 'b' }, { origin: 'source' }); const second = saveHistory(backend, 'key', tree);
-    const loaded = loadHistory(backend, 'key'); release(); await Promise.all([first, second]);
+    let release!: () => void;
+    let value: HistoryJSON | undefined;
+    const pause = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    const backend: HistoryBackend = {
+      load: () => Promise.resolve(value),
+      save: async (_key, data) => {
+        if (++calls === 1) await pause;
+        value = data;
+      },
+    };
+    const tree = new UndoTree('a');
+    const first = saveHistory(backend, 'key', tree);
+    tree.record({ from: 1, to: 1, insert: 'b' }, { origin: 'source' });
+    const second = saveHistory(backend, 'key', tree);
+    const loaded = loadHistory(backend, 'key');
+    release();
+    await Promise.all([first, second]);
     expect(UndoTree.fromJSON(await loaded).text).toBe('ab');
   });
 });

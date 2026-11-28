@@ -4,7 +4,15 @@ import type { SourceRange } from '@markroot/core';
 import { documentBlockAt, type DocumentBlock } from '@markroot/document';
 import { blockProgress, isScrollKey, ScrollIntentGate, viewportCenter } from './scroll-sync.js';
 import { centerPoint, fontStack, isHtmlElement, revealPoint, type ViewerFont } from './dom-utils.js';
-import { decodeFragment, mapRenderedOffset, mapSourceOffset, opensExternalPage, protectLocalObjectUrls, resolveWorkspaceLink, trustedDoiUrl } from './preview-utils.js';
+import {
+  decodeFragment,
+  mapRenderedOffset,
+  mapSourceOffset,
+  opensExternalPage,
+  protectLocalObjectUrls,
+  resolveWorkspaceLink,
+  trustedDoiUrl,
+} from './preview-utils.js';
 import { replaceBlockedImages, sanitizePreviewHtml } from './preview-sanitize.js';
 import { applyRenderedTrackChanges, type RenderedReviewChange } from '../rendered-track-changes.js';
 
@@ -38,13 +46,45 @@ interface Props {
   onOpenWorkspaceLink?(path: string, fragment?: string): void;
 }
 
-export function Preview({ html, objectUrls, warnings, blocks, search, regularExpression, activeBlock, scrollTarget, scrollProgress, scrollAlignment, anchorTarget, allowRemoteResources, fontFamily, fontSize, justified, trackChangesBaseHtml, activeTrackChange, reviewChanges, reviewDecisions, comments, activeCommentId, onNavigate, onSelect, onCommentActivate, onScroll, documentPath, onOpenWorkspaceLink }: Props) {
+export function Preview({
+  html,
+  objectUrls,
+  warnings,
+  blocks,
+  search,
+  regularExpression,
+  activeBlock,
+  scrollTarget,
+  scrollProgress,
+  scrollAlignment,
+  anchorTarget,
+  allowRemoteResources,
+  fontFamily,
+  fontSize,
+  justified,
+  trackChangesBaseHtml,
+  activeTrackChange,
+  reviewChanges,
+  reviewDecisions,
+  comments,
+  activeCommentId,
+  onNavigate,
+  onSelect,
+  onCommentActivate,
+  onScroll,
+  documentPath,
+  onOpenWorkspaceLink,
+}: Props) {
   const host = useRef<HTMLDivElement>(null);
   const preservedSelection = useRef<Range | undefined>(undefined);
   const preservedSourceSelection = useRef<SourceRange | undefined>(undefined);
-  const pointerSelectionStart = useRef<{ offset: number; x: number; y: number; blockId: string } | undefined>(undefined);
+  const pointerSelectionStart = useRef<{ offset: number; x: number; y: number; blockId: string } | undefined>(
+    undefined,
+  );
   const pendingNavigation = useRef<(() => void) | undefined>(undefined);
-  const appliedReviewDecisions = useRef<{ article?: HTMLElement; decisions: Map<string, string> }>({ decisions: new Map() });
+  const appliedReviewDecisions = useRef<{ article?: HTMLElement; decisions: Map<string, string> }>({
+    decisions: new Map(),
+  });
   const scrollIntent = useRef(new ScrollIntentGate());
   const latestOnScroll = useRef(onScroll);
   const latestOnNavigate = useRef(onNavigate);
@@ -75,18 +115,32 @@ export function Preview({ html, objectUrls, warnings, blocks, search, regularExp
     }
     appendViewerWarnings(article, warnings);
     if (search) highlight(article, search, regularExpression);
-    if (activeBlock) article.querySelector(`[data-block-id="${CSS.escape(activeBlock)}"]`)?.classList.add('active-block');
+    if (activeBlock)
+      article.querySelector(`[data-block-id="${CSS.escape(activeBlock)}"]`)?.classList.add('active-block');
     if (isHtmlElement(shadow.host)) {
       shadow.host.style.setProperty('--viewer-font', fontStack(fontFamily));
       shadow.host.style.setProperty('--viewer-size', `${fontSize}px`);
     }
     shadow.replaceChildren(style, article);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- The active-block effect updates selection separately; rebuilding HTML on navigation destroys native selections.
-  }, [html, objectUrls, warnings, search, regularExpression, allowRemoteResources, fontFamily, fontSize, justified, trackChangesBaseHtml, reviewChanges]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- The active-block effect updates selection separately; rebuilding HTML on navigation destroys native selections.
+  }, [
+    html,
+    objectUrls,
+    warnings,
+    search,
+    regularExpression,
+    allowRemoteResources,
+    fontFamily,
+    fontSize,
+    justified,
+    trackChangesBaseHtml,
+    reviewChanges,
+  ]);
   useEffect(() => {
     const article = host.current?.shadowRoot?.querySelector<HTMLElement>('article');
     if (!article || !reviewDecisions || !reviewChanges) return;
-    if (appliedReviewDecisions.current.article !== article) appliedReviewDecisions.current = { article, decisions: new Map() };
+    if (appliedReviewDecisions.current.article !== article)
+      appliedReviewDecisions.current = { article, decisions: new Map() };
     const previous = appliedReviewDecisions.current.decisions;
     const changes = new Map(reviewChanges.map((change) => [change.id, change]));
     const restoreScroll = captureRenderedScrollAnchor(host.current?.parentElement, article, blocks, activeTrackChange);
@@ -109,42 +163,56 @@ export function Preview({ html, objectUrls, warnings, blocks, search, regularExp
   useEffect(() => {
     const shadow = host.current?.shadowRoot;
     shadow?.querySelectorAll('.active-block').forEach((element) => element.classList.remove('active-block'));
-    if (activeBlock) shadow?.querySelector(`[data-block-id="${CSS.escape(activeBlock)}"]`)?.classList.add('active-block');
+    if (activeBlock)
+      shadow?.querySelector(`[data-block-id="${CSS.escape(activeBlock)}"]`)?.classList.add('active-block');
   }, [activeBlock, html]);
   useEffect(() => {
     const hostElement = host.current;
     const shadow = hostElement?.shadowRoot;
     if (!hostElement || !shadow) return;
-    const draw = () => drawCommentGutter(shadow, comments, blocks, activeCommentId, (id) => latestOnCommentActivate.current(id));
+    const draw = () =>
+      drawCommentGutter(shadow, comments, blocks, activeCommentId, (id) => latestOnCommentActivate.current(id));
     draw();
     const eventWindow = hostElement.ownerDocument.defaultView;
     const ResizeObserverClass = eventWindow?.ResizeObserver;
     let width = hostElement.clientWidth;
-    const observer = ResizeObserverClass ? new ResizeObserverClass(() => {
-      const nextWidth = hostElement.clientWidth;
-      if (Math.abs(nextWidth - width) < 1) return;
-      width = nextWidth;
-      draw();
-    }) : undefined;
+    const observer = ResizeObserverClass
+      ? new ResizeObserverClass(() => {
+          const nextWidth = hostElement.clientWidth;
+          if (Math.abs(nextWidth - width) < 1) return;
+          width = nextWidth;
+          draw();
+        })
+      : undefined;
     observer?.observe(hostElement);
     let cancelled = false;
-    void hostElement.ownerDocument.fonts?.ready.then(() => { if (!cancelled) draw(); });
-    return () => { cancelled = true; observer?.disconnect(); };
+    void hostElement.ownerDocument.fonts?.ready.then(() => {
+      if (!cancelled) draw();
+    });
+    return () => {
+      cancelled = true;
+      observer?.disconnect();
+    };
   }, [html, comments, blocks, activeCommentId, fontFamily, fontSize, justified, trackChangesBaseHtml]);
   useEffect(() => {
-    const target = scrollTarget ? host.current?.shadowRoot?.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(scrollTarget)}"]`) : undefined;
+    const target = scrollTarget
+      ? host.current?.shadowRoot?.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(scrollTarget)}"]`)
+      : undefined;
     if (target) {
       const container = host.current?.parentElement;
       const next = isHtmlElement(target.nextElementSibling) ? target.nextElementSibling : undefined;
       const eventWindow = target.ownerDocument.defaultView ?? window;
       scrollIntent.current.beginProgrammatic();
-      const moved = container ? (scrollAlignment === 'center' ? centerPoint : revealPoint)(container, target, next, scrollProgress ?? 0) : (target.scrollIntoView({ block: 'center' }), true);
+      const moved = container
+        ? (scrollAlignment === 'center' ? centerPoint : revealPoint)(container, target, next, scrollProgress ?? 0)
+        : (target.scrollIntoView({ block: 'center' }), true);
       if (!moved) scrollIntent.current.endProgrammatic();
       else eventWindow.requestAnimationFrame(() => scrollIntent.current.endProgrammatic());
     }
   }, [scrollTarget, scrollProgress, scrollAlignment, html, trackChangesBaseHtml]);
   useEffect(() => {
-    if (anchorTarget) navigatePreviewAnchor(host.current, anchorTarget.id, blocks, scrollIntent.current, latestOnNavigate.current);
+    if (anchorTarget)
+      navigatePreviewAnchor(host.current, anchorTarget.id, blocks, scrollIntent.current, latestOnNavigate.current);
   }, [anchorTarget, blocks, html]);
   useEffect(() => {
     const container = host.current?.parentElement;
@@ -159,17 +227,26 @@ export function Preview({ html, objectUrls, warnings, blocks, search, regularExp
         const blocks = [...(host.current?.shadowRoot?.querySelectorAll<HTMLElement>('[data-block-id]') ?? [])];
         if (!blocks.length) return;
         const center = viewportCenter(container.getBoundingClientRect());
-        const current = [...blocks].reverse().find((block) => block.getBoundingClientRect().top <= center) ?? blocks[0]!;
+        const current =
+          [...blocks].reverse().find((block) => block.getBoundingClientRect().top <= center) ?? blocks[0]!;
         const index = blocks.indexOf(current);
         const next = blocks[index + 1];
         const start = current.getBoundingClientRect().top;
-        latestOnScroll.current(current.dataset.blockId!, blockProgress(center, { from: start, to: next?.getBoundingClientRect().top ?? current.getBoundingClientRect().bottom }));
+        latestOnScroll.current(
+          current.dataset.blockId!,
+          blockProgress(center, {
+            from: start,
+            to: next?.getBoundingClientRect().top ?? current.getBoundingClientRect().bottom,
+          }),
+        );
       });
     };
     const beginPointer = () => scrollIntent.current.beginPointer();
     const endPointer = () => scrollIntent.current.endPointer();
     const markWheel = () => scrollIntent.current.markIntent();
-    const markKeyboard = (event: KeyboardEvent) => { if (isScrollKey(event)) scrollIntent.current.markIntent(); };
+    const markKeyboard = (event: KeyboardEvent) => {
+      if (isScrollKey(event)) scrollIntent.current.markIntent();
+    };
     container.addEventListener('scroll', handle, { passive: true });
     container.addEventListener('wheel', markWheel, { passive: true });
     container.addEventListener('pointerdown', beginPointer, { passive: true });
@@ -193,95 +270,143 @@ export function Preview({ html, objectUrls, warnings, blocks, search, regularExp
   const finalizeRenderedSelection = () => {
     const domRange = renderedSelectionRange(host.current) ?? preservedSelection.current;
     const selectedText = host.current?.ownerDocument.defaultView?.getSelection()?.toString() ?? '';
-    const sourceRange = (domRange ? renderedSourceRange(host.current, blocks, domRange) : undefined)
-      ?? preservedSourceSelection.current
-      ?? sourceRangeAroundPointer(blocks, pointerSelectionStart.current, selectedText);
+    const sourceRange =
+      (domRange ? renderedSourceRange(host.current, blocks, domRange) : undefined) ??
+      preservedSourceSelection.current ??
+      sourceRangeAroundPointer(blocks, pointerSelectionStart.current, selectedText);
     if (!sourceRange) return false;
     cancelPendingNavigation();
     preservedSourceSelection.current = sourceRange;
     if (domRange) preservedSelection.current = domRange.cloneRange();
     if (host.current?.shadowRoot) drawPreservedSelection(host.current.shadowRoot, blocks, sourceRange);
     onSelect(sourceRange);
-    if (domRange) host.current?.ownerDocument.defaultView?.requestAnimationFrame(() => restoreRenderedSelection(host.current, preservedSelection.current));
+    if (domRange)
+      host.current?.ownerDocument.defaultView?.requestAnimationFrame(() =>
+        restoreRenderedSelection(host.current, preservedSelection.current),
+      );
     return true;
   };
   const finishSelectionAfterBrowserDefault = () => {
     const eventWindow = host.current?.ownerDocument.defaultView;
-    eventWindow?.setTimeout(() => { finalizeRenderedSelection(); }, 0);
+    eventWindow?.setTimeout(() => {
+      finalizeRenderedSelection();
+    }, 0);
   };
-  return <div className={`preview${comments?.threads.length ? ' has-comments' : ''}`} ref={host} onPointerDown={(event) => {
-    cancelPendingNavigation();
-    preservedSelection.current = undefined;
-    preservedSourceSelection.current = undefined;
-    pointerSelectionStart.current = sourcePointFromEvent(host.current, blocks, event.nativeEvent.composedPath(), event.clientX, event.clientY);
-    host.current?.shadowRoot?.querySelector('.preserved-selection-layer')?.remove();
-  }} onPointerUp={(event) => {
-    const capturedRange = renderedSelectionRange(host.current)?.cloneRange();
-    if (capturedRange) preservedSelection.current = capturedRange;
-    const start = pointerSelectionStart.current;
-    const end = sourcePointFromEvent(host.current, blocks, event.nativeEvent.composedPath(), event.clientX, event.clientY);
-    if (start && end && start.offset !== end.offset && Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 3) {
-      preservedSourceSelection.current = { from: Math.min(start.offset, end.offset), to: Math.max(start.offset, end.offset) };
-    }
-    finishSelectionAfterBrowserDefault();
-  }} onClick={(event) => {
-    const selectedRange = renderedSelectionRange(host.current) ?? preservedSelection.current;
-    if (preservedSourceSelection.current || (selectedRange && renderedSourceRange(host.current, blocks, selectedRange))) {
-      event.preventDefault();
-      finishSelectionAfterBrowserDefault();
-      return;
-    }
-    const path = event.nativeEvent.composedPath();
-    const doiLink = path.find((item): item is HTMLElement => isHtmlElement(item) && item.hasAttribute('data-doi-url'));
-    if (doiLink && (event.metaKey || event.ctrlKey)) {
-      event.preventDefault();
-      openTrustedDoi(doiLink.dataset.doiUrl, doiLink.ownerDocument.defaultView ?? window);
-      return;
-    }
-    const link = path.find((item): item is HTMLElement => isHtmlElement(item) && item.localName === 'a');
-    const href = link ? linkHref(link) : '';
-    if (link && opensExternalPage(href)) {
-      // Always a new browsing context: neither the app window nor the detached viewer popup may navigate away.
-      event.preventDefault();
-      (link.ownerDocument.defaultView ?? window).open(href, '_blank', 'noopener,noreferrer');
-      return;
-    }
-    if (href.startsWith('#')) {
-      event.preventDefault();
-      navigatePreviewAnchor(host.current, decodeFragment(href.slice(1)), blocks, scrollIntent.current, onNavigate);
-      return;
-    }
-    if (link && !opensExternalPage(href) && !/^mailto:/i.test(href)) {
-      // Relative links would otherwise navigate the application window away from unsaved work.
-      event.preventDefault();
-      const target = documentPath ? resolveWorkspaceLink(href, documentPath) : undefined;
-      if (target) onOpenWorkspaceLink?.(target.path, target.fragment);
-      return;
-    }
-    if (link) return;
-    const block = path.find((item): item is HTMLElement => isHtmlElement(item) && item.hasAttribute('data-block-id'));
-    if (!block?.dataset.blockId) return;
-    if (event.detail > 1) {
-      event.preventDefault();
-      finishSelectionAfterBrowserDefault();
-      return;
-    }
-    const mapped = path.find((item): item is HTMLElement => isHtmlElement(item) && item.hasAttribute('data-source-offset'));
-    const exact = mapped?.dataset.sourceOffset ? Number(mapped.dataset.sourceOffset) : undefined;
-    const sourceBlock = blocks.find((candidate) => candidate.id === block.dataset.blockId);
-    const sourceOffset = Number.isFinite(exact) ? exact : sourceBlock ? sourceOffsetAtPoint(host.current?.shadowRoot, block, sourceBlock, event.clientX, event.clientY) : undefined;
-    const blockId = block.dataset.blockId;
-    const eventWindow = block.ownerDocument.defaultView ?? window;
-    const timer = eventWindow.setTimeout(() => {
-      pendingNavigation.current = undefined;
-      if (finalizeRenderedSelection()) return;
-      onNavigate(blockId, sourceOffset);
-    }, 400);
-    pendingNavigation.current = () => eventWindow.clearTimeout(timer);
-  }} onDoubleClick={(event) => {
-    event.preventDefault();
-    finishSelectionAfterBrowserDefault();
-  }} />;
+  return (
+    <div
+      className={`preview${comments?.threads.length ? ' has-comments' : ''}`}
+      ref={host}
+      onPointerDown={(event) => {
+        cancelPendingNavigation();
+        preservedSelection.current = undefined;
+        preservedSourceSelection.current = undefined;
+        pointerSelectionStart.current = sourcePointFromEvent(
+          host.current,
+          blocks,
+          event.nativeEvent.composedPath(),
+          event.clientX,
+          event.clientY,
+        );
+        host.current?.shadowRoot?.querySelector('.preserved-selection-layer')?.remove();
+      }}
+      onPointerUp={(event) => {
+        const capturedRange = renderedSelectionRange(host.current)?.cloneRange();
+        if (capturedRange) preservedSelection.current = capturedRange;
+        const start = pointerSelectionStart.current;
+        const end = sourcePointFromEvent(
+          host.current,
+          blocks,
+          event.nativeEvent.composedPath(),
+          event.clientX,
+          event.clientY,
+        );
+        if (
+          start &&
+          end &&
+          start.offset !== end.offset &&
+          Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 3
+        ) {
+          preservedSourceSelection.current = {
+            from: Math.min(start.offset, end.offset),
+            to: Math.max(start.offset, end.offset),
+          };
+        }
+        finishSelectionAfterBrowserDefault();
+      }}
+      onClick={(event) => {
+        const selectedRange = renderedSelectionRange(host.current) ?? preservedSelection.current;
+        if (
+          preservedSourceSelection.current ||
+          (selectedRange && renderedSourceRange(host.current, blocks, selectedRange))
+        ) {
+          event.preventDefault();
+          finishSelectionAfterBrowserDefault();
+          return;
+        }
+        const path = event.nativeEvent.composedPath();
+        const doiLink = path.find(
+          (item): item is HTMLElement => isHtmlElement(item) && item.hasAttribute('data-doi-url'),
+        );
+        if (doiLink && (event.metaKey || event.ctrlKey)) {
+          event.preventDefault();
+          openTrustedDoi(doiLink.dataset.doiUrl, doiLink.ownerDocument.defaultView ?? window);
+          return;
+        }
+        const link = path.find((item): item is HTMLElement => isHtmlElement(item) && item.localName === 'a');
+        const href = link ? linkHref(link) : '';
+        if (link && opensExternalPage(href)) {
+          // Always a new browsing context: neither the app window nor the detached viewer popup may navigate away.
+          event.preventDefault();
+          (link.ownerDocument.defaultView ?? window).open(href, '_blank', 'noopener,noreferrer');
+          return;
+        }
+        if (href.startsWith('#')) {
+          event.preventDefault();
+          navigatePreviewAnchor(host.current, decodeFragment(href.slice(1)), blocks, scrollIntent.current, onNavigate);
+          return;
+        }
+        if (link && !opensExternalPage(href) && !/^mailto:/i.test(href)) {
+          // Relative links would otherwise navigate the application window away from unsaved work.
+          event.preventDefault();
+          const target = documentPath ? resolveWorkspaceLink(href, documentPath) : undefined;
+          if (target) onOpenWorkspaceLink?.(target.path, target.fragment);
+          return;
+        }
+        if (link) return;
+        const block = path.find(
+          (item): item is HTMLElement => isHtmlElement(item) && item.hasAttribute('data-block-id'),
+        );
+        if (!block?.dataset.blockId) return;
+        if (event.detail > 1) {
+          event.preventDefault();
+          finishSelectionAfterBrowserDefault();
+          return;
+        }
+        const mapped = path.find(
+          (item): item is HTMLElement => isHtmlElement(item) && item.hasAttribute('data-source-offset'),
+        );
+        const exact = mapped?.dataset.sourceOffset ? Number(mapped.dataset.sourceOffset) : undefined;
+        const sourceBlock = blocks.find((candidate) => candidate.id === block.dataset.blockId);
+        const sourceOffset = Number.isFinite(exact)
+          ? exact
+          : sourceBlock
+            ? sourceOffsetAtPoint(host.current?.shadowRoot, block, sourceBlock, event.clientX, event.clientY)
+            : undefined;
+        const blockId = block.dataset.blockId;
+        const eventWindow = block.ownerDocument.defaultView ?? window;
+        const timer = eventWindow.setTimeout(() => {
+          pendingNavigation.current = undefined;
+          if (finalizeRenderedSelection()) return;
+          onNavigate(blockId, sourceOffset);
+        }, 400);
+        pendingNavigation.current = () => eventWindow.clearTimeout(timer);
+      }}
+      onDoubleClick={(event) => {
+        event.preventDefault();
+        finishSelectionAfterBrowserDefault();
+      }}
+    />
+  );
 }
 
 const previewStyle = `
@@ -366,11 +491,21 @@ const previewStyle = `
   @media (max-width: 640px) { .figure-layout { grid-template-columns: 1fr !important; } }
 `;
 
-function sourceOffsetAtPoint(shadow: ShadowRoot | null | undefined, blockElement: HTMLElement, block: DocumentBlock, x: number, y: number): number {
+function sourceOffsetAtPoint(
+  shadow: ShadowRoot | null | undefined,
+  blockElement: HTMLElement,
+  block: DocumentBlock,
+  x: number,
+  y: number,
+): number {
   if (!shadow) return block.from;
   const ownerDocument = blockElement.ownerDocument;
   const documentWithCaret = ownerDocument as Document & {
-    caretPositionFromPoint?(x: number, y: number, options?: { shadowRoots?: readonly ShadowRoot[] }): { offsetNode: Node; offset: number } | null;
+    caretPositionFromPoint?(
+      x: number,
+      y: number,
+      options?: { shadowRoots?: readonly ShadowRoot[] },
+    ): { offsetNode: Node; offset: number } | null;
     caretRangeFromPoint?(x: number, y: number): Range | null;
   };
   const caret = documentWithCaret.caretPositionFromPoint?.(x, y, { shadowRoots: [shadow] });
@@ -385,19 +520,34 @@ function sourceOffsetAtPoint(shadow: ShadowRoot | null | undefined, blockElement
   if (!node || offset === undefined) return block.from;
   const range = ownerDocument.createRange();
   range.selectNodeContents(blockElement);
-  try { range.setEnd(node, offset); }
-  catch { return block.from; }
+  try {
+    range.setEnd(node, offset);
+  } catch {
+    return block.from;
+  }
   return block.from + mapRenderedOffset(block.text, blockElement.textContent ?? '', range.toString().length);
 }
 
-function sourcePointFromEvent(host: HTMLDivElement | null, blocks: readonly DocumentBlock[], path: readonly EventTarget[], x: number, y: number): { offset: number; x: number; y: number; blockId: string } | undefined {
-  const blockElement = path.find((item): item is HTMLElement => isHtmlElement(item) && item.hasAttribute('data-block-id'));
+function sourcePointFromEvent(
+  host: HTMLDivElement | null,
+  blocks: readonly DocumentBlock[],
+  path: readonly EventTarget[],
+  x: number,
+  y: number,
+): { offset: number; x: number; y: number; blockId: string } | undefined {
+  const blockElement = path.find(
+    (item): item is HTMLElement => isHtmlElement(item) && item.hasAttribute('data-block-id'),
+  );
   const block = blocks.find((candidate) => candidate.id === blockElement?.dataset.blockId);
   if (!host?.shadowRoot || !blockElement || !block) return undefined;
   return { offset: sourceOffsetAtPoint(host.shadowRoot, blockElement, block, x, y), x, y, blockId: block.id };
 }
 
-function sourceRangeAroundPointer(blocks: readonly DocumentBlock[], pointer: { offset: number; blockId: string } | undefined, selectedText: string): SourceRange | undefined {
+function sourceRangeAroundPointer(
+  blocks: readonly DocumentBlock[],
+  pointer: { offset: number; blockId: string } | undefined,
+  selectedText: string,
+): SourceRange | undefined {
   const needle = selectedText.trim();
   const block = blocks.find((candidate) => candidate.id === pointer?.blockId);
   if (!pointer || !block || !needle) return undefined;
@@ -412,8 +562,18 @@ function sourceRangeAroundPointer(blocks: readonly DocumentBlock[], pointer: { o
   if (!candidates.length) return undefined;
   const localPointer = pointer.offset - block.from;
   const start = candidates.reduce((nearest, candidate) => {
-    const distance = localPointer < candidate ? candidate - localPointer : localPointer > candidate + target.length ? localPointer - candidate - target.length : 0;
-    const nearestDistance = localPointer < nearest ? nearest - localPointer : localPointer > nearest + target.length ? localPointer - nearest - target.length : 0;
+    const distance =
+      localPointer < candidate
+        ? candidate - localPointer
+        : localPointer > candidate + target.length
+          ? localPointer - candidate - target.length
+          : 0;
+    const nearestDistance =
+      localPointer < nearest
+        ? nearest - localPointer
+        : localPointer > nearest + target.length
+          ? localPointer - nearest - target.length
+          : 0;
     return distance < nearestDistance ? candidate : nearest;
   });
   return { from: block.from + start, to: block.from + start + needle.length };
@@ -428,9 +588,14 @@ function renderedSelectionRange(host: HTMLDivElement | null): Range | undefined 
   return range;
 }
 
-function renderedSourceRange(host: HTMLDivElement | null, blocks: readonly DocumentBlock[], range = renderedSelectionRange(host)): SourceRange | undefined {
+function renderedSourceRange(
+  host: HTMLDivElement | null,
+  blocks: readonly DocumentBlock[],
+  range = renderedSelectionRange(host),
+): SourceRange | undefined {
   const shadow = host?.shadowRoot;
-  if (!shadow || !range || !shadow.contains(range.startContainer) || !shadow.contains(range.endContainer)) return undefined;
+  if (!shadow || !range || !shadow.contains(range.startContainer) || !shadow.contains(range.endContainer))
+    return undefined;
   const startElement = elementForNode(range.startContainer);
   const endElement = elementForNode(range.endContainer);
   const startBlockElement = startElement?.closest<HTMLElement>('[data-block-id]');
@@ -476,16 +641,24 @@ function drawPreservedSelection(shadow: ShadowRoot, blocks: readonly DocumentBlo
   if (layer.childElementCount) article.append(layer);
 }
 
-function sourceOffsetAtDomPosition(blockElement: HTMLElement, block: DocumentBlock, node: Node, offset: number): number {
+function sourceOffsetAtDomPosition(
+  blockElement: HTMLElement,
+  block: DocumentBlock,
+  node: Node,
+  offset: number,
+): number {
   const range = blockElement.ownerDocument.createRange();
   range.selectNodeContents(blockElement);
-  try { range.setEnd(node, offset); }
-  catch { return block.from; }
+  try {
+    range.setEnd(node, offset);
+  } catch {
+    return block.from;
+  }
   return block.from + mapRenderedOffset(block.text, blockElement.textContent ?? '', range.toString().length);
 }
 
 function elementForNode(node: Node): Element | null {
-  return node.nodeType === 1 ? node as Element : node.parentElement;
+  return node.nodeType === 1 ? (node as Element) : node.parentElement;
 }
 
 function nearestTextCaret(root: HTMLElement, x: number, y: number): { node: Text; offset: number } | undefined {
@@ -526,7 +699,13 @@ function pointDistance(rect: DOMRect, x: number, y: number): number {
   return horizontal * horizontal + vertical * vertical;
 }
 
-function drawCommentGutter(shadow: ShadowRoot, comments: ParsedComments | undefined, blocks: readonly DocumentBlock[], activeCommentId: string | undefined, onActivate: (id: string) => void): void {
+function drawCommentGutter(
+  shadow: ShadowRoot,
+  comments: ParsedComments | undefined,
+  blocks: readonly DocumentBlock[],
+  activeCommentId: string | undefined,
+  onActivate: (id: string) => void,
+): void {
   shadow.querySelector('.comment-gutter')?.remove();
   const article = shadow.querySelector<HTMLElement>('article');
   if (!article) return;
@@ -544,7 +723,9 @@ function drawCommentGutter(shadow: ShadowRoot, comments: ParsedComments | undefi
     if (!sourceRange) continue;
     const domRanges = renderedDomRanges(shadow, blocks, sourceRange);
     if (!domRanges.length) continue;
-    const rectangles = domRanges.flatMap((range) => [...range.getClientRects()]).filter((rect) => rect.width > 0 && rect.height > 0);
+    const rectangles = domRanges
+      .flatMap((range) => [...range.getClientRects()])
+      .filter((rect) => rect.width > 0 && rect.height > 0);
     if (!rectangles.length) continue;
     for (const rectangle of rectangles) {
       const highlight = article.ownerDocument.createElement('span');
@@ -579,7 +760,10 @@ function drawCommentGutter(shadow: ShadowRoot, comments: ParsedComments | undefi
     };
     card.addEventListener('mouseenter', () => toggleHover(true));
     card.addEventListener('mouseleave', () => toggleHover(false));
-    card.addEventListener('click', (event) => { event.stopPropagation(); onActivate(thread.id); });
+    card.addEventListener('click', (event) => {
+      event.stopPropagation();
+      onActivate(thread.id);
+    });
     gutter.append(card);
     placements.push({ card, anchorTop: Math.max(0, rectangles[0]!.top - articleRect.top) });
   }
@@ -625,44 +809,65 @@ function markRenderedSourceRange(root: ParentNode, blocks: readonly DocumentBloc
   }
 }
 
-function updateRenderedActiveChange(article: HTMLElement, blocks: readonly DocumentBlock[], active: Props['activeTrackChange']): void {
+function updateRenderedActiveChange(
+  article: HTMLElement,
+  blocks: readonly DocumentBlock[],
+  active: Props['activeTrackChange'],
+): void {
   const wrappers = article.querySelectorAll<HTMLElement>('strong.render-review-active');
   for (const wrapper of wrappers) wrapper.replaceWith(...wrapper.childNodes);
   if (wrappers.length) article.normalize();
-  article.querySelectorAll('.render-review-active').forEach((element) => element.classList.remove('render-review-active'));
+  article
+    .querySelectorAll('.render-review-active')
+    .forEach((element) => element.classList.remove('render-review-active'));
   if (!active) return;
   if (active.range.from < active.range.to) {
     markRenderedSourceRange(article, blocks, active.range);
     return;
   }
   const block = documentBlockAt(blocks, active.range.from);
-  const blockElement = block ? article.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(block.id)}"]`) : undefined;
+  const blockElement = block
+    ? article.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(block.id)}"]`)
+    : undefined;
   if (!block || !blockElement) return;
   const normalizedBase = normalizeReviewText(active.baseText);
-  const candidates = [...blockElement.querySelectorAll<HTMLElement>('del.render-track-delete')]
-    .filter((element) => normalizedBase.includes(normalizeReviewText(element.textContent ?? '')));
+  const candidates = [...blockElement.querySelectorAll<HTMLElement>('del.render-track-delete')].filter((element) =>
+    normalizedBase.includes(normalizeReviewText(element.textContent ?? '')),
+  );
   for (const deletion of nearestRenderedDeletions(blockElement, block, active.range.from, candidates)) {
     deletion.classList.add('render-review-active');
   }
 }
 
-function captureRenderedScrollAnchor(container: HTMLElement | null | undefined, article: HTMLElement, blocks: readonly DocumentBlock[], active: Props['activeTrackChange']): () => void {
+function captureRenderedScrollAnchor(
+  container: HTMLElement | null | undefined,
+  article: HTMLElement,
+  blocks: readonly DocumentBlock[],
+  active: Props['activeTrackChange'],
+): () => void {
   if (!container) return () => undefined;
   let anchor: Range | HTMLElement | undefined;
   if (active?.range.from !== undefined && active.range.from < active.range.to) {
     anchor = renderedDomRanges(article, blocks, active.range)[0];
   } else if (active) {
     const block = documentBlockAt(blocks, active.range.from);
-    const blockElement = block ? article.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(block.id)}"]`) : undefined;
+    const blockElement = block
+      ? article.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(block.id)}"]`)
+      : undefined;
     const normalizedBase = normalizeReviewText(active.baseText);
-    const candidates = [...(blockElement?.querySelectorAll<HTMLElement>('del.render-track-delete') ?? [])]
-      .filter((element) => normalizedBase.includes(normalizeReviewText(element.textContent ?? '')));
-    anchor = block && blockElement ? nearestRenderedDeletions(blockElement, block, active.range.from, candidates)[0] : undefined;
+    const candidates = [...(blockElement?.querySelectorAll<HTMLElement>('del.render-track-delete') ?? [])].filter(
+      (element) => normalizedBase.includes(normalizeReviewText(element.textContent ?? '')),
+    );
+    anchor =
+      block && blockElement
+        ? nearestRenderedDeletions(blockElement, block, active.range.from, candidates)[0]
+        : undefined;
   }
   if (!anchor) {
     const viewport = container.getBoundingClientRect();
-    anchor = [...article.querySelectorAll<HTMLElement>('[data-block-id]')]
-      .find((element) => element.getBoundingClientRect().bottom >= viewport.top);
+    anchor = [...article.querySelectorAll<HTMLElement>('[data-block-id]')].find(
+      (element) => element.getBoundingClientRect().bottom >= viewport.top,
+    );
   }
   if (!anchor) return () => undefined;
   const scrollTop = container.scrollTop;
@@ -674,17 +879,24 @@ function captureRenderedScrollAnchor(container: HTMLElement | null | undefined, 
   };
 }
 
-function applyRenderedReviewDecision(article: HTMLElement, blocks: readonly DocumentBlock[], change: RenderedReviewChange, decision: 'accept' | 'reject'): void {
-  const domRanges = change.compareRange.from < change.compareRange.to ? renderedDomRanges(article, blocks, change.compareRange) : [];
+function applyRenderedReviewDecision(
+  article: HTMLElement,
+  blocks: readonly DocumentBlock[],
+  change: RenderedReviewChange,
+  decision: 'accept' | 'reject',
+): void {
+  const domRanges =
+    change.compareRange.from < change.compareRange.to ? renderedDomRanges(article, blocks, change.compareRange) : [];
   const affected = new Set<HTMLElement>();
   if (change.compareText) {
     for (const element of article.querySelectorAll<HTMLElement>('ins.render-track-insert')) {
       if (domRanges.some((range) => safelyIntersects(range, element))) affected.add(element);
     }
   }
-  const candidateBlocks = change.compareRange.from === change.compareRange.to
-    ? [documentBlockAt(blocks, change.compareRange.from)].filter((block): block is DocumentBlock => Boolean(block))
-    : blocks.filter((block) => change.compareRange.to > block.from && change.compareRange.from < block.to);
+  const candidateBlocks =
+    change.compareRange.from === change.compareRange.to
+      ? [documentBlockAt(blocks, change.compareRange.from)].filter((block): block is DocumentBlock => Boolean(block))
+      : blocks.filter((block) => change.compareRange.to > block.from && change.compareRange.from < block.to);
   if (!change.baseText) {
     for (const element of affected) {
       element.dataset.reviewChangeId = change.id;
@@ -699,11 +911,12 @@ function applyRenderedReviewDecision(article: HTMLElement, blocks: readonly Docu
     const deletions = [...blockElement.querySelectorAll<HTMLElement>('del.render-track-delete')];
     const matching = normalizedBase
       ? deletions.filter((element) => {
-        const value = normalizeReviewText(element.textContent ?? '');
-        return value && (normalizedBase.includes(value) || value.includes(normalizedBase));
-      })
+          const value = normalizeReviewText(element.textContent ?? '');
+          return value && (normalizedBase.includes(value) || value.includes(normalizedBase));
+        })
       : deletions;
-    for (const deletion of nearestRenderedDeletions(blockElement, block, change.compareRange.from, matching)) affected.add(deletion);
+    for (const deletion of nearestRenderedDeletions(blockElement, block, change.compareRange.from, matching))
+      affected.add(deletion);
   }
   for (const element of affected) {
     element.dataset.reviewChangeId = change.id;
@@ -712,14 +925,26 @@ function applyRenderedReviewDecision(article: HTMLElement, blocks: readonly Docu
 }
 
 function safelyIntersects(range: Range, element: HTMLElement): boolean {
-  try { return range.intersectsNode(element); }
-  catch { return false; }
+  try {
+    return range.intersectsNode(element);
+  } catch {
+    return false;
+  }
 }
 
-function nearestRenderedDeletions(blockElement: HTMLElement, block: DocumentBlock, sourceOffset: number, candidates: readonly HTMLElement[]): HTMLElement[] {
+function nearestRenderedDeletions(
+  blockElement: HTMLElement,
+  block: DocumentBlock,
+  sourceOffset: number,
+  candidates: readonly HTMLElement[],
+): HTMLElement[] {
   if (!candidates.length) return [];
   const rendered = currentRenderedText(blockElement);
-  const target = mapSourceOffset(block.text, rendered, Math.max(0, Math.min(block.text.length, sourceOffset - block.from)));
+  const target = mapSourceOffset(
+    block.text,
+    rendered,
+    Math.max(0, Math.min(block.text.length, sourceOffset - block.from)),
+  );
   let shortestDistance = Number.POSITIVE_INFINITY;
   const nearest: HTMLElement[] = [];
   for (const element of candidates) {
@@ -747,7 +972,9 @@ function visibleTextOffsetBefore(root: HTMLElement, target: HTMLElement): number
   return offset;
 }
 
-function normalizeReviewText(value: string): string { return value.replace(/[^\p{L}\p{N}]+/gu, '').toLocaleLowerCase(); }
+function normalizeReviewText(value: string): string {
+  return value.replace(/[^\p{L}\p{N}]+/gu, '').toLocaleLowerCase();
+}
 
 function renderedDomRanges(root: ParentNode, blocks: readonly DocumentBlock[], sourceRange: SourceRange): Range[] {
   const ranges: Range[] = [];
@@ -767,7 +994,9 @@ function renderedDomRanges(root: ParentNode, blocks: readonly DocumentBlock[], s
       range.setStart(start.node, start.offset);
       range.setEnd(end.node, end.offset);
       ranges.push(range);
-    } catch { /* Skip a stale layout range. */ }
+    } catch {
+      /* Skip a stale layout range. */
+    }
   }
   return ranges;
 }
@@ -784,7 +1013,11 @@ function currentRenderedText(root: HTMLElement): string {
   return value;
 }
 
-function textPositionAt(root: HTMLElement, targetOffset: number, ignoreDeleted = false): { node: Text; offset: number } | undefined {
+function textPositionAt(
+  root: HTMLElement,
+  targetOffset: number,
+  ignoreDeleted = false,
+): { node: Text; offset: number } | undefined {
   const ownerDocument = root.ownerDocument;
   const showText = ownerDocument.defaultView?.NodeFilter.SHOW_TEXT ?? 4;
   const walker = ownerDocument.createTreeWalker(root, showText);
@@ -807,19 +1040,23 @@ function prepareFigureImages(root: HTMLElement): void {
     const height = image.dataset.figureHeight;
     if (safeCssLength(width)) image.style.width = width!;
     if (safeCssLength(height)) image.style.height = height!;
-    image.addEventListener('error', () => {
-      const source = image.dataset.imageSource ?? image.getAttribute('src') ?? image.alt;
-      const placeholder = ownerDocument.createElement('span');
-      placeholder.className = 'image-missing';
-      placeholder.setAttribute('role', 'img');
-      placeholder.setAttribute('aria-label', `Image unavailable: ${image.alt || source}`);
-      const heading = ownerDocument.createElement('strong');
-      heading.textContent = 'Image unavailable';
-      const code = ownerDocument.createElement('code');
-      code.textContent = source;
-      placeholder.append(heading, code);
-      image.replaceWith(placeholder);
-    }, { once: true });
+    image.addEventListener(
+      'error',
+      () => {
+        const source = image.dataset.imageSource ?? image.getAttribute('src') ?? image.alt;
+        const placeholder = ownerDocument.createElement('span');
+        placeholder.className = 'image-missing';
+        placeholder.setAttribute('role', 'img');
+        placeholder.setAttribute('aria-label', `Image unavailable: ${image.alt || source}`);
+        const heading = ownerDocument.createElement('strong');
+        heading.textContent = 'Image unavailable';
+        const code = ownerDocument.createElement('code');
+        code.textContent = source;
+        placeholder.append(heading, code);
+        image.replaceWith(placeholder);
+      },
+      { once: true },
+    );
   }
 }
 
@@ -849,7 +1086,9 @@ function appendViewerWarnings(root: HTMLElement, warnings: readonly string[]): v
   root.prepend(details);
 }
 
-function safeCssLength(value?: string): boolean { return Boolean(value && /^(?:auto|\d+(?:\.\d+)?(?:%|px|em|rem|vw|vh)?)$/i.test(value)); }
+function safeCssLength(value?: string): boolean {
+  return Boolean(value && /^(?:auto|\d+(?:\.\d+)?(?:%|px|em|rem|vw|vh)?)$/i.test(value));
+}
 
 function secureLinks(root: HTMLElement): void {
   // Includes SVG anchors, whose target/rel are not writable reflected properties.
@@ -864,7 +1103,9 @@ function secureLinks(root: HTMLElement): void {
   }
 }
 
-function linkHref(link: Element): string { return link.getAttribute('href') ?? link.getAttribute('xlink:href') ?? ''; }
+function linkHref(link: Element): string {
+  return link.getAttribute('href') ?? link.getAttribute('xlink:href') ?? '';
+}
 
 function openTrustedDoi(value: string | undefined, targetWindow: Window): void {
   const url = trustedDoiUrl(value);
@@ -872,7 +1113,13 @@ function openTrustedDoi(value: string | undefined, targetWindow: Window): void {
   targetWindow.open(url, '_blank', 'noopener,noreferrer');
 }
 
-function navigatePreviewAnchor(host: HTMLDivElement | null, id: string, blocks: readonly DocumentBlock[], gate: ScrollIntentGate, onNavigate: Props['onNavigate']): void {
+function navigatePreviewAnchor(
+  host: HTMLDivElement | null,
+  id: string,
+  blocks: readonly DocumentBlock[],
+  gate: ScrollIntentGate,
+  onNavigate: Props['onNavigate'],
+): void {
   if (!host || !id) return;
   const target = host.shadowRoot?.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
   if (!target) return;
@@ -893,13 +1140,20 @@ function navigatePreviewAnchor(host: HTMLDivElement | null, id: string, blocks: 
 
 function highlight(root: HTMLElement, query: string, regularExpression: boolean): void {
   let expression: RegExp;
-  try { expression = new RegExp(regularExpression ? query : escapeRegExp(query), 'giu'); }
-  catch { return; }
+  try {
+    expression = new RegExp(regularExpression ? query : escapeRegExp(query), 'giu');
+  } catch {
+    return;
+  }
   const ownerDocument = root.ownerDocument;
   const showText = ownerDocument.defaultView?.NodeFilter.SHOW_TEXT ?? 4;
   const walker = ownerDocument.createTreeWalker(root, showText);
   const nodes: Text[] = [];
-  while (walker.nextNode()) if (expression.test(walker.currentNode.nodeValue ?? '')) { nodes.push(walker.currentNode as Text); expression.lastIndex = 0; }
+  while (walker.nextNode())
+    if (expression.test(walker.currentNode.nodeValue ?? '')) {
+      nodes.push(walker.currentNode as Text);
+      expression.lastIndex = 0;
+    }
   for (const node of nodes) {
     const value = node.nodeValue ?? '';
     const fragment = ownerDocument.createDocumentFragment();
@@ -908,7 +1162,9 @@ function highlight(root: HTMLElement, query: string, regularExpression: boolean)
     for (const match of value.matchAll(expression)) {
       if (!match[0]) continue;
       fragment.append(value.slice(cursor, match.index));
-      const mark = ownerDocument.createElement('mark'); mark.textContent = match[0]; fragment.append(mark);
+      const mark = ownerDocument.createElement('mark');
+      mark.textContent = match[0];
+      fragment.append(mark);
       cursor = match.index + match[0].length;
     }
     fragment.append(value.slice(cursor));
@@ -916,4 +1172,6 @@ function highlight(root: HTMLElement, query: string, regularExpression: boolean)
   }
 }
 
-function escapeRegExp(value: string): string { return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}

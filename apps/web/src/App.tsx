@@ -1,9 +1,39 @@
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 import {
-  AlignJustify, BarChart3, BookOpen, CircleAlert, CircleDot, Code2, Columns2, Download, FileCode2,
-  ExternalLink, Files, GitBranch, GitCompare, GitFork, ListTree, MessageSquare, PanelRight,
-  RefreshCw, Save, Search, Settings2, X,
+  AlignJustify,
+  BarChart3,
+  BookOpen,
+  CircleAlert,
+  CircleDot,
+  Code2,
+  Columns2,
+  Download,
+  FileCode2,
+  ExternalLink,
+  Files,
+  GitBranch,
+  GitCompare,
+  GitFork,
+  ListTree,
+  MessageSquare,
+  PanelRight,
+  RefreshCw,
+  Save,
+  Search,
+  Settings2,
+  X,
 } from 'lucide-react';
 import { isAbortError, type SourceRange, type WorkspacePath } from '@markroot/core';
 import { documentBlockAt, searchDocument, type DocumentBlock, type DocumentSnapshot } from '@markroot/document';
@@ -36,18 +66,33 @@ import { useReview } from './hooks/useReview.js';
 import { useDocumentHistory, isHistoryShortcut } from './hooks/useDocumentHistory.js';
 import { useHistoryPreview } from './hooks/useHistoryPreview.js';
 
-const VisualEditor = lazy(() => import('./components/VisualEditor.js').then((module) => ({ default: module.VisualEditor })));
-const CommitProposalDialog = lazy(() => import('./components/CommitProposalDialog.js').then((module) => ({ default: module.CommitProposalDialog })));
+const VisualEditor = lazy(() =>
+  import('./components/VisualEditor.js').then((module) => ({ default: module.VisualEditor })),
+);
+const CommitProposalDialog = lazy(() =>
+  import('./components/CommitProposalDialog.js').then((module) => ({ default: module.CommitProposalDialog })),
+);
 const GitPanel = lazy(() => import('./panels/GitPanel.js').then((module) => ({ default: module.GitPanel })));
-const HistoryPanel = lazy(() => import('./panels/HistoryPanel.js').then((module) => ({ default: module.HistoryPanel })));
+const HistoryPanel = lazy(() =>
+  import('./panels/HistoryPanel.js').then((module) => ({ default: module.HistoryPanel })),
+);
 const ExportPanel = lazy(() => import('./panels/ExportPanel.js').then((module) => ({ default: module.ExportPanel })));
 const ReviewPanel = lazy(() => import('./panels/ReviewPanel.js').then((module) => ({ default: module.ReviewPanel })));
-const CitationsPanel = lazy(() => import('./panels/CitationsPanel.js').then((module) => ({ default: module.CitationsPanel })));
-const CommentsPanel = lazy(() => import('./panels/CommentsPanel.js').then((module) => ({ default: module.CommentsPanel })));
-const SettingsPanel = lazy(() => import('./panels/SettingsPanel.js').then((module) => ({ default: module.SettingsPanel })));
-const StatisticsPanel = lazy(() => import('./panels/StatisticsPanel.js').then((module) => ({ default: module.StatisticsPanel })));
+const CitationsPanel = lazy(() =>
+  import('./panels/CitationsPanel.js').then((module) => ({ default: module.CitationsPanel })),
+);
+const CommentsPanel = lazy(() =>
+  import('./panels/CommentsPanel.js').then((module) => ({ default: module.CommentsPanel })),
+);
+const SettingsPanel = lazy(() =>
+  import('./panels/SettingsPanel.js').then((module) => ({ default: module.SettingsPanel })),
+);
+const StatisticsPanel = lazy(() =>
+  import('./panels/StatisticsPanel.js').then((module) => ({ default: module.StatisticsPanel })),
+);
 
-type Inspector = 'statistics' | 'history' | 'git' | 'review' | 'comments' | 'citations' | 'export' | 'settings' | undefined;
+type Inspector =
+  'statistics' | 'history' | 'git' | 'review' | 'comments' | 'citations' | 'export' | 'settings' | undefined;
 type RightMode = 'visual' | 'preview';
 const EMPTY_WARNINGS: readonly string[] = [];
 
@@ -79,72 +124,235 @@ export function App() {
   const detachedViewerWindow = useRef<Window | undefined>(undefined);
   const scroll = useMemo(() => new ScrollStore(), []);
   const lineInputId = useId();
-  const reportError = useCallback((error: unknown) => { if (!isAbortError(error)) setNotice(errorMessage(error)); }, []);
-  const { workspace, rootName, entries, session, snapshot, fileVersion, setFileVersion, activeSession, documentRequest, fileVersionRef, workspaceIdRef, citations, recentProjects, unavailableProject, selectProject, removeProject, chooseFolder, openFile, openWorkspaceLink, pendingWorkspace, loadCitations, refreshWorkspace } = useWorkspaceDocuments({
-    comments: () => commentState, repository: () => repo, settingsRef, setSettings, updateSettings: useEvent((next: MarkrootSettings) => updateSettings(next)), setNotice, reportError,
+  const reportError = useCallback((error: unknown) => {
+    if (!isAbortError(error)) setNotice(errorMessage(error));
+  }, []);
+  const {
+    workspace,
+    rootName,
+    entries,
+    session,
+    snapshot,
+    fileVersion,
+    setFileVersion,
+    activeSession,
+    documentRequest,
+    fileVersionRef,
+    workspaceIdRef,
+    citations,
+    recentProjects,
+    unavailableProject,
+    selectProject,
+    removeProject,
+    chooseFolder,
+    openFile,
+    openWorkspaceLink,
+    pendingWorkspace,
+    loadCitations,
+    refreshWorkspace,
+  } = useWorkspaceDocuments({
+    comments: () => commentState,
+    repository: () => repo,
+    settingsRef,
+    setSettings,
+    updateSettings: useEvent((next: MarkrootSettings) => updateSettings(next)),
+    setNotice,
+    reportError,
     saveBeforeSwitch: useEvent(() => saveDocument()),
-    onDocumentLoading: useEvent(() => { documentHistory.flush(); historyPreview.close(); resetReview(); }),
+    onDocumentLoading: useEvent(() => {
+      documentHistory.flush();
+      historyPreview.close();
+      resetReview();
+    }),
     onFolderReset: useEvent(() => {
-      documentHistory.flush(); historyPreview.close();
-      closeCommitDialog(false); resetReview(); setInspector((open) => open === 'review' ? undefined : open);
-      setTrackChangesOpen(false); setOutlineOpen(false); setPreviewAnchor(undefined); setSourceCursorTarget(undefined); setSelection({ from: 0, to: 0 });
+      documentHistory.flush();
+      historyPreview.close();
+      closeCommitDialog(false);
+      resetReview();
+      setInspector((open) => (open === 'review' ? undefined : open));
+      setTrackChangesOpen(false);
+      setOutlineOpen(false);
+      setPreviewAnchor(undefined);
+      setSourceCursorTarget(undefined);
+      setSelection({ from: 0, to: 0 });
       scroll.set({ target: undefined, progress: 0, origin: 'command', alignment: 'reveal' });
       reattachViewer();
     }),
-    onDocumentOpened: useEvent((path: WorkspacePath, base: string | undefined, firstBlock: string | undefined, fragment?: string) => {
-      setSelection({ from: 0, to: 0 }); setGitBase(base === undefined ? undefined : { path, source: base });
-      setTrackChangesOpen(false); resetReview(); scroll.set({ target: firstBlock, progress: 0, origin: 'command', alignment: 'reveal' });
-      setSourceCursorTarget(undefined); setActiveCommentId(undefined); setOutlineOpen(false);
-      setPreviewAnchor((current) => fragment ? { id: decodeFragment(fragment), request: (current?.request ?? 0) + 1 } : undefined);
+    onDocumentOpened: useEvent(
+      (path: WorkspacePath, base: string | undefined, firstBlock: string | undefined, fragment?: string) => {
+        setSelection({ from: 0, to: 0 });
+        setGitBase(base === undefined ? undefined : { path, source: base });
+        setTrackChangesOpen(false);
+        resetReview();
+        scroll.set({ target: firstBlock, progress: 0, origin: 'command', alignment: 'reveal' });
+        setSourceCursorTarget(undefined);
+        setActiveCommentId(undefined);
+        setOutlineOpen(false);
+        setPreviewAnchor((current) =>
+          fragment ? { id: decodeFragment(fragment), request: (current?.request ?? 0) + 1 } : undefined,
+        );
+      },
+    ),
+  });
+  const documentHistory = useDocumentHistory({
+    session,
+    workspaceId: workspaceIdRef.current,
+    setNotice,
+    onNavigate: useEvent((position: number) => {
+      setSourceCursorTarget(undefined);
+      window.setTimeout(() => setSourceCursorTarget(position), 0);
+      setSelection({ from: position, to: position });
+      const block = session ? documentBlockAt(session.snapshot().blocks, position) : undefined;
+      scroll.set({ target: block?.id, progress: 0, origin: 'command', alignment: 'reveal' });
     }),
   });
-  const documentHistory = useDocumentHistory({ session, workspaceId: workspaceIdRef.current, setNotice, onNavigate: useEvent((position: number) => {
-    setSourceCursorTarget(undefined); window.setTimeout(() => setSourceCursorTarget(position), 0);
-    setSelection({ from: position, to: position });
-    const block = session ? documentBlockAt(session.snapshot().blocks, position) : undefined;
-    scroll.set({ target: block?.id, progress: 0, origin: 'command', alignment: 'reveal' });
-  }) });
   const historyPreview = useHistoryPreview(documentHistory.tree, snapshot);
   const historyCommand = useEvent((action: 'undo' | 'redo' | 'previous' | 'next' | 'checkout', id?: string) => {
     if (review || commentWriteBusy.current) return false;
-    historyPreview.close(); return documentHistory.command(action, id);
+    historyPreview.close();
+    return documentHistory.command(action, id);
   });
   const reloadCommentsEvent = useEvent(() => commentState.reload());
-  const repo = useGitRepository({ openPath: snapshot?.path, dirty: snapshot?.dirty ?? false, profile: settings.profile, reloadComments: reloadCommentsEvent, setNotice, reportError });
+  const repo = useGitRepository({
+    openPath: snapshot?.path,
+    dirty: snapshot?.dirty ?? false,
+    profile: settings.profile,
+    reloadComments: reloadCommentsEvent,
+    setNotice,
+    reportError,
+  });
   const { git, gitStatus, gitBase, setGitBase } = repo;
   const saveDocumentEvent = useEvent(() => saveDocument());
   const applyReviewedSource = useEvent((source: string, origin: 'review') => applySource(source, origin));
-  const showReview = useEvent(() => { historyPreview.close(); setRightMode('preview'); setInspector('review'); });
+  const showReview = useEvent(() => {
+    historyPreview.close();
+    setRightMode('preview');
+    setInspector('review');
+  });
   const hideInspector = useCallback(() => setInspector(undefined), []);
-  const reviewState = useReview({ git, workspace, snapshot, scroll, setSelection, setSourceCursorTarget, applySource: applyReviewedSource, setNotice, reportError, onOpened: showReview, onApplied: hideInspector });
-  const { review, presentation: reviewPresentation, presentedSnapshot: reviewPresentedSnapshot, previewSnapshot: reviewPreviewSnapshot, trackChanges: reviewTrackChanges, activeTrackChange, activeSourceTrackChange, renderedChanges: renderedReviewChanges, renderedDecisions: renderedReviewDecisions, reset: resetReview, select: selectReviewChange } = reviewState;
+  const reviewState = useReview({
+    git,
+    workspace,
+    snapshot,
+    scroll,
+    setSelection,
+    setSourceCursorTarget,
+    applySource: applyReviewedSource,
+    setNotice,
+    reportError,
+    onOpened: showReview,
+    onApplied: hideInspector,
+  });
+  const {
+    review,
+    presentation: reviewPresentation,
+    presentedSnapshot: reviewPresentedSnapshot,
+    previewSnapshot: reviewPreviewSnapshot,
+    trackChanges: reviewTrackChanges,
+    activeTrackChange,
+    activeSourceTrackChange,
+    renderedChanges: renderedReviewChanges,
+    renderedDecisions: renderedReviewDecisions,
+    reset: resetReview,
+    select: selectReviewChange,
+  } = reviewState;
   const presentedSnapshot = historyPreview.snapshot ?? reviewPresentedSnapshot;
   const statistics = useDocumentStatistics(presentedSnapshot, selection, citations, includeCaptions);
   const previewSnapshot = historyPreview.snapshot ?? reviewPreviewSnapshot ?? presentedSnapshot;
-  const comparisonBaseSource = historyPreview.active ? historyPreview.base : reviewPresentation?.base ?? (gitBase?.path === presentedSnapshot?.path ? gitBase?.source : undefined);
+  const comparisonBaseSource = historyPreview.active
+    ? historyPreview.base
+    : (reviewPresentation?.base ?? (gitBase?.path === presentedSnapshot?.path ? gitBase?.source : undefined));
   const renderedComparisonBaseSource = review?.base ?? comparisonBaseSource;
   const trackedChangesVisible = historyPreview.active || Boolean(review) || trackChangesOpen;
-  const trackChangesUnavailable = Boolean(review) || (!trackChangesOpen && (gitBase?.path !== snapshot?.path || gitBase?.source === snapshot?.source));
-  const commentState = useComments({ workspace, session, snapshot, selection, reviewing: Boolean(review) || historyPreview.active, git, profile: settings.profile, saveDocument: saveDocumentEvent, setNotice, reportError, onCommentsWritten: repo.refreshStatus });
-  const { store: commentStore, located: comments, activeId: activeCommentId, setActiveId: setActiveCommentId, writeBusy: commentWriteBusy } = commentState;
-  const saveDocument = useDocumentSave({ workspace, session, activeSession, git, commentState, documentRequest, fileVersionRef, pendingWorkspace: pendingWorkspace(), setFileVersion, setNotice, reportError, onCitationsChanged: loadCitations, refreshStatus: repo.refreshStatus });
-  const matches = useMemo(() => presentedSnapshot ? searchDocument(presentedSnapshot, search, { regularExpression }) : [], [presentedSnapshot, search, regularExpression]);
-  const currentLine = useMemo(() => presentedSnapshot ? lineAt(presentedSnapshot.source, selection.from) : 1, [presentedSnapshot, selection.from]);
+  const trackChangesUnavailable =
+    Boolean(review) ||
+    (!trackChangesOpen && (gitBase?.path !== snapshot?.path || gitBase?.source === snapshot?.source));
+  const commentState = useComments({
+    workspace,
+    session,
+    snapshot,
+    selection,
+    reviewing: Boolean(review) || historyPreview.active,
+    git,
+    profile: settings.profile,
+    saveDocument: saveDocumentEvent,
+    setNotice,
+    reportError,
+    onCommentsWritten: repo.refreshStatus,
+  });
+  const {
+    store: commentStore,
+    located: comments,
+    activeId: activeCommentId,
+    setActiveId: setActiveCommentId,
+    writeBusy: commentWriteBusy,
+  } = commentState;
+  const saveDocument = useDocumentSave({
+    workspace,
+    session,
+    activeSession,
+    git,
+    commentState,
+    documentRequest,
+    fileVersionRef,
+    pendingWorkspace: pendingWorkspace(),
+    setFileVersion,
+    setNotice,
+    reportError,
+    onCitationsChanged: loadCitations,
+    refreshStatus: repo.refreshStatus,
+  });
+  const matches = useMemo(
+    () => (presentedSnapshot ? searchDocument(presentedSnapshot, search, { regularExpression }) : []),
+    [presentedSnapshot, search, regularExpression],
+  );
+  const currentLine = useMemo(
+    () => (presentedSnapshot ? lineAt(presentedSnapshot.source, selection.from) : 1),
+    [presentedSnapshot, selection.from],
+  );
   const workspacePaths = useMemo(() => entries.map((entry) => entry.path), [entries]);
   const systemDark = useSystemDark();
   const dark = settings.theme === 'dark' || (settings.theme === 'system' && systemDark);
   snapshotRef.current = presentedSnapshot;
   settingsRef.current = settings;
 
-  const { selectSource, navigateFromRight, selectFromRight, navigateFromSourceScroll, navigateOutline } = usePaneNavigation({ snapshot: presentedSnapshot, review, reviewPreviewSnapshot, scroll, setSelection, setSourceCursorTarget, setRightMode, setPreviewAnchor });
-  const { rendered, renderedSnapshot, renderedBaseHtml } = usePreviewRender({ previewSnapshot, workspace, workspacePaths, citations, allowRemoteResources: settings.allowRemoteResources, baseSource: trackedChangesVisible ? renderedComparisonBaseSource : undefined, reportError });
-  const refreshWorkspaceInBackground = useEvent(() => { void refreshWorkspace().catch(reportError); });
-  const exports = useExport({ snapshot, workspace, justified: settings.viewerJustified, setNotice, onWorkspaceChanged: refreshWorkspaceInBackground });
+  const { selectSource, navigateFromRight, selectFromRight, navigateFromSourceScroll, navigateOutline } =
+    usePaneNavigation({
+      snapshot: presentedSnapshot,
+      review,
+      reviewPreviewSnapshot,
+      scroll,
+      setSelection,
+      setSourceCursorTarget,
+      setRightMode,
+      setPreviewAnchor,
+    });
+  const { rendered, renderedSnapshot, renderedBaseHtml } = usePreviewRender({
+    previewSnapshot,
+    workspace,
+    workspacePaths,
+    citations,
+    allowRemoteResources: settings.allowRemoteResources,
+    baseSource: trackedChangesVisible ? renderedComparisonBaseSource : undefined,
+    reportError,
+  });
+  const refreshWorkspaceInBackground = useEvent(() => {
+    void refreshWorkspace().catch(reportError);
+  });
+  const exports = useExport({
+    snapshot,
+    workspace,
+    justified: settings.viewerJustified,
+    setNotice,
+    onWorkspaceChanged: refreshWorkspaceInBackground,
+  });
 
-
-  useEffect(() => () => {
-    detachedViewerWindow.current?.close();
-  }, []);
+  useEffect(
+    () => () => {
+      detachedViewerWindow.current?.close();
+    },
+    [],
+  );
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -157,22 +365,33 @@ export function App() {
 
   useEffect(() => {
     if (!settings.autosave || !snapshot?.dirty || commentState.busy) return;
-    const timer = window.setTimeout(() => { void saveDocument().catch(reportError); }, 900);
+    const timer = window.setTimeout(() => {
+      void saveDocument().catch(reportError);
+    }, 900);
     return () => window.clearTimeout(timer);
   }, [settings.autosave, snapshot, workspace, fileVersion, commentState.busy, saveDocument, reportError]);
 
   useEffect(() => {
     if (!snapshot?.dirty || rootName === 'No folder open') return;
     const timer = window.setTimeout(() => {
-      void savePendingSession({ workspaceName: rootName, ...(workspaceIdRef.current ? { workspaceId: workspaceIdRef.current } : {}), path: snapshot.path, source: snapshot.source, ...(fileVersion ? { baseVersion: fileVersion } : {}), updatedAt: new Date().toISOString() })
-        .catch(() => setNotice('Could not keep a browser-local recovery copy of unsaved edits.'));
+      void savePendingSession({
+        workspaceName: rootName,
+        ...(workspaceIdRef.current ? { workspaceId: workspaceIdRef.current } : {}),
+        path: snapshot.path,
+        source: snapshot.source,
+        ...(fileVersion ? { baseVersion: fileVersion } : {}),
+        updatedAt: new Date().toISOString(),
+      }).catch(() => setNotice('Could not keep a browser-local recovery copy of unsaved edits.'));
     }, 500);
     return () => window.clearTimeout(timer);
   }, [snapshot, rootName, fileVersion, workspaceIdRef]);
 
   useEffect(() => {
     if (!snapshot?.dirty) return;
-    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [snapshot?.dirty]);
@@ -180,12 +399,18 @@ export function App() {
   useEffect(() => {
     if (!workspace || !snapshot || !fileVersion) return;
     let disposed = false;
-    const check = () => { void (async () => {
-      const current = await workspace.stat(snapshot.path).catch(() => undefined);
-      if (!disposed && current?.version && current.version !== fileVersion) setNotice(`${snapshot.path} changed outside Markroot. Reload or compare before saving.`);
-    })().catch(reportError); };
+    const check = () => {
+      void (async () => {
+        const current = await workspace.stat(snapshot.path).catch(() => undefined);
+        if (!disposed && current?.version && current.version !== fileVersion)
+          setNotice(`${snapshot.path} changed outside Markroot. Reload or compare before saving.`);
+      })().catch(reportError);
+    };
     window.addEventListener('focus', check);
-    return () => { disposed = true; window.removeEventListener('focus', check); };
+    return () => {
+      disposed = true;
+      window.removeEventListener('focus', check);
+    };
   }, [workspace, snapshot, fileVersion, reportError]);
 
   useEffect(() => {
@@ -197,14 +422,24 @@ export function App() {
   // Cmd/Ctrl+S and Cmd/Ctrl+F outside CodeMirror (which handles and prevents them itself), including the detached viewer.
   const handleShortcut = useEvent((event: KeyboardEvent) => {
     const historyAction = isHistoryShortcut(event);
-    if (historyAction && historyCommand(historyAction)) { event.preventDefault(); return; }
+    if (historyAction && historyCommand(historyAction)) {
+      event.preventDefault();
+      return;
+    }
     if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
     const key = event.key.toLowerCase();
-    if (key === 's') { event.preventDefault(); if (snapshotRef.current) void explicitSave().catch(reportError); }
-    else if (key === 'f' && snapshotRef.current) { event.preventDefault(); openFind(); }
+    if (key === 's') {
+      event.preventDefault();
+      if (snapshotRef.current) void explicitSave().catch(reportError);
+    } else if (key === 'f' && snapshotRef.current) {
+      event.preventDefault();
+      openFind();
+    }
   });
   useEffect(() => {
-    const targets = [window, detachedViewerRoot?.ownerDocument.defaultView].filter((target): target is Window & typeof globalThis => Boolean(target));
+    const targets = [window, detachedViewerRoot?.ownerDocument.defaultView].filter(
+      (target): target is Window & typeof globalThis => Boolean(target),
+    );
     targets.forEach((target) => target.addEventListener('keydown', handleShortcut));
     return () => targets.forEach((target) => target.removeEventListener('keydown', handleShortcut));
   }, [detachedViewerRoot, handleShortcut]);
@@ -216,8 +451,9 @@ export function App() {
       const { target } = scroll.get();
       if (!navigationSnapshot || (target && navigationSnapshot.blocks.some((block) => block.id === target))) return;
       const navigationOffset = review ? mapReviewCurrentOffset(review, selection.from) : selection.from;
-      const block = documentBlockAt(navigationSnapshot.blocks, navigationOffset)
-        ?? navigationSnapshot.blocks.find((candidate) => candidate.kind !== 'frontmatter');
+      const block =
+        documentBlockAt(navigationSnapshot.blocks, navigationOffset) ??
+        navigationSnapshot.blocks.find((candidate) => candidate.kind !== 'frontmatter');
       if (block) scroll.set({ target: block.id });
     };
     ensureTarget();
@@ -228,27 +464,41 @@ export function App() {
     const context = document.modelContext;
     if (!context?.registerTool || !session) return;
     const lifecycle = new AbortController();
-    void Promise.resolve(context.registerTool({
-      name: 'start_document_search',
-      title: 'Search the open document',
-      description: 'Open Markroot search, highlight a literal phrase in both panes, and return only the number of source matches. Document text is not returned.',
-      inputSchema: {
-        type: 'object',
-        properties: { query: { type: 'string', minLength: 1, maxLength: 200 } },
-        required: ['query'],
-        additionalProperties: false,
-      },
-      annotations: { readOnlyHint: false, untrustedContentHint: true },
-      execute(input) {
-        if (typeof input !== 'object' || input === null || !('query' in input) || typeof input.query !== 'string' || !input.query.trim() || input.query.length > 200) throw new TypeError('query must be a non-empty string of at most 200 characters');
-        const query = input.query;
-        const current = snapshotRef.current;
-        if (!current) throw new Error('No document is open.');
-        setSearch(query);
-        setFindOpen(true);
-        return { matchCount: searchDocument(current, query).length };
-      },
-    }, { signal: lifecycle.signal })).catch(() => undefined);
+    void Promise.resolve(
+      context.registerTool(
+        {
+          name: 'start_document_search',
+          title: 'Search the open document',
+          description:
+            'Open Markroot search, highlight a literal phrase in both panes, and return only the number of source matches. Document text is not returned.',
+          inputSchema: {
+            type: 'object',
+            properties: { query: { type: 'string', minLength: 1, maxLength: 200 } },
+            required: ['query'],
+            additionalProperties: false,
+          },
+          annotations: { readOnlyHint: false, untrustedContentHint: true },
+          execute(input) {
+            if (
+              typeof input !== 'object' ||
+              input === null ||
+              !('query' in input) ||
+              typeof input.query !== 'string' ||
+              !input.query.trim() ||
+              input.query.length > 200
+            )
+              throw new TypeError('query must be a non-empty string of at most 200 characters');
+            const query = input.query;
+            const current = snapshotRef.current;
+            if (!current) throw new Error('No document is open.');
+            setSearch(query);
+            setFindOpen(true);
+            return { matchCount: searchDocument(current, query).length };
+          },
+        },
+        { signal: lifecycle.signal },
+      ),
+    ).catch(() => undefined);
     return () => lifecycle.abort();
   }, [session]);
 
@@ -258,65 +508,137 @@ export function App() {
     void saveSettings(next).catch(() => setNotice('Could not save browser preferences.'));
   }, []);
   const openGitPanel = useCallback(() => setInspector('git'), []);
-  const afterAiCommit = useEvent(() => { repo.setCommitMessage(''); void repo.refresh().catch(reportError); });
-  const { commitDialog, aiModelSetup, aiErrorNotice, setAiErrorNotice, updateAiCommitSuggestions, explicitSave, regenerateCommitProposal, acceptAiCommit, cancelAiCommit, closeCommitDialog, changeProposal } = useAiCommit({ git, settings, updateSettings, commentStore, saveDocument: saveDocumentEvent, setNotice, openGitPanel, onCommitted: afterAiCommit });
+  const afterAiCommit = useEvent(() => {
+    repo.setCommitMessage('');
+    void repo.refresh().catch(reportError);
+  });
+  const {
+    commitDialog,
+    aiModelSetup,
+    aiErrorNotice,
+    setAiErrorNotice,
+    updateAiCommitSuggestions,
+    explicitSave,
+    regenerateCommitProposal,
+    acceptAiCommit,
+    cancelAiCommit,
+    closeCommitDialog,
+    changeProposal,
+  } = useAiCommit({
+    git,
+    settings,
+    updateSettings,
+    commentStore,
+    saveDocument: saveDocumentEvent,
+    setNotice,
+    openGitPanel,
+    onCommitted: afterAiCommit,
+  });
 
   const copyWorkspacePath = useEvent(async (path: WorkspacePath) => {
     try {
       await copyText(path);
       setNotice(`Copied ${path}. It will paste relative to the open document.`);
-    } catch { setNotice(`Could not copy ${path}.`); }
+    } catch {
+      setNotice(`Could not copy ${path}.`);
+    }
   });
 
-  const applySource = useCallback((source: string, origin: 'source' | 'visual' | 'comment' | 'review' = 'source') => {
-    const current = session?.snapshot();
-    if (session && current && source !== current.source) session.replace(source, origin);
-  }, [session]);
+  const applySource = useCallback(
+    (source: string, origin: 'source' | 'visual' | 'comment' | 'review' = 'source') => {
+      const current = session?.snapshot();
+      if (session && current && source !== current.source) session.replace(source, origin);
+    },
+    [session],
+  );
 
-  const resizeLayout = useCallback((patch: Pick<MarkrootSettings, 'filesPaneWidth'> | Pick<MarkrootSettings, 'sourcePaneRatio'>, finished: boolean) => {
-    const next = { ...settingsRef.current, ...patch };
-    settingsRef.current = next;
-    setSettings(next);
-    if (finished) void saveSettings(next).catch(() => setNotice('Could not save the workspace layout.'));
-  }, []);
-  const resizeFilesPane = useCallback((value: number, finished: boolean) => resizeLayout({ filesPaneWidth: Math.round(value) }, finished), [resizeLayout]);
-  const resizeSourcePane = useCallback((value: number, finished: boolean) => resizeLayout({ sourcePaneRatio: value }, finished), [resizeLayout]);
+  const resizeLayout = useCallback(
+    (
+      patch: Pick<MarkrootSettings, 'filesPaneWidth'> | Pick<MarkrootSettings, 'sourcePaneRatio'>,
+      finished: boolean,
+    ) => {
+      const next = { ...settingsRef.current, ...patch };
+      settingsRef.current = next;
+      setSettings(next);
+      if (finished) void saveSettings(next).catch(() => setNotice('Could not save the workspace layout.'));
+    },
+    [],
+  );
+  const resizeFilesPane = useCallback(
+    (value: number, finished: boolean) => resizeLayout({ filesPaneWidth: Math.round(value) }, finished),
+    [resizeLayout],
+  );
+  const resizeSourcePane = useCallback(
+    (value: number, finished: boolean) => resizeLayout({ sourcePaneRatio: value }, finished),
+    [resizeLayout],
+  );
   const workspacePaneWidth = useCallback(() => workspacePane.current?.clientWidth ?? 1, []);
 
-  const applyVisualBlock = useCallback((block: DocumentBlock, replacement: string) => {
-    if (!session) return;
-    const current = session.snapshot();
-    const live = current.blocks.find((candidate) => candidate.id === block.id);
-    if (!live) { setNotice('That block changed before the visual edit could be applied.'); return; }
-    session.apply({ from: live.from, to: live.to, insert: replacement, origin: 'visual', baseRevision: current.revision });
-  }, [session]);
+  const applyVisualBlock = useCallback(
+    (block: DocumentBlock, replacement: string) => {
+      if (!session) return;
+      const current = session.snapshot();
+      const live = current.blocks.find((candidate) => candidate.id === block.id);
+      if (!live) {
+        setNotice('That block changed before the visual edit could be applied.');
+        return;
+      }
+      session.apply({
+        from: live.from,
+        to: live.to,
+        insert: replacement,
+        origin: 'visual',
+        baseRevision: current.revision,
+      });
+    },
+    [session],
+  );
 
   const checkoutBranch = useEvent(async (ref: string) => {
     if (!git) return;
-    if (commentWriteBusy.current) { setNotice('Wait for the comment to finish saving.'); return; }
-    if (snapshot?.dirty) { setNotice('Save the open document before switching branches.'); return; }
+    if (commentWriteBusy.current) {
+      setNotice('Wait for the comment to finish saving.');
+      return;
+    }
+    if (snapshot?.dirty) {
+      setNotice('Save the open document before switching branches.');
+      return;
+    }
     try {
       const openPath = snapshot?.path;
       await git.checkout(ref);
       await refreshWorkspace();
       if (openPath) await openFile(openPath);
       setNotice(`Checked out ${ref}.`);
-    } catch (error) { reportError(error); }
+    } catch (error) {
+      reportError(error);
+    }
   });
 
   const mergeBranch = useEvent(async (ref: string) => {
     if (!git) return;
-    if (commentWriteBusy.current) { setNotice('Wait for the comment to finish saving.'); return; }
-    if (snapshot?.dirty) { setNotice('Save the open document before merging.'); return; }
+    if (commentWriteBusy.current) {
+      setNotice('Wait for the comment to finish saving.');
+      return;
+    }
+    if (snapshot?.dirty) {
+      setNotice('Save the open document before merging.');
+      return;
+    }
     try {
       const preview = await git.previewMerge(ref);
-      if (!preview.clean) { setNotice(`Merge needs manual conflict resolution: ${preview.error ?? 'conflict'}`); return; }
+      if (!preview.clean) {
+        setNotice(`Merge needs manual conflict resolution: ${preview.error ?? 'conflict'}`);
+        return;
+      }
       if (!window.confirm(`Merge ${ref} into ${preview.ours}?`)) return;
       await git.merge(ref, settings.profile);
       await refreshWorkspace();
       if (snapshot?.path) await openFile(snapshot.path);
       setNotice(`Merged ${ref}.`);
-    } catch (error) { reportError(error); }
+    } catch (error) {
+      reportError(error);
+    }
   });
 
   const navigateComment = useEvent((threadId: string) => {
@@ -332,13 +654,27 @@ export function App() {
     setSourceCursorTarget(undefined);
     window.setTimeout(() => setSourceCursorTarget(range.from), 0);
     const block = snapshot.blocks.find((candidate) => range.from >= candidate.from && range.from <= candidate.to);
-    if (block) scroll.set({ origin: 'command', alignment: 'reveal', progress: blockProgress(range.from, block), target: block.id });
+    if (block)
+      scroll.set({
+        origin: 'command',
+        alignment: 'reveal',
+        progress: blockProgress(range.from, block),
+        target: block.id,
+      });
   });
-  const activateComment = useEvent((id: string) => { setInspector('comments'); navigateComment(id); });
+  const activateComment = useEvent((id: string) => {
+    setInspector('comments');
+    navigateComment(id);
+  });
 
   function navigateMatch(direction: -1 | 1) {
     if (!snapshot || !matches.length) return;
-    const nextIndex = matchCursor < 0 ? (direction > 0 ? 0 : matches.length - 1) : (matchCursor + direction + matches.length) % matches.length;
+    const nextIndex =
+      matchCursor < 0
+        ? direction > 0
+          ? 0
+          : matches.length - 1
+        : (matchCursor + direction + matches.length) % matches.length;
     const match = matches[nextIndex]!;
     setMatchCursor(nextIndex);
     setSelection({ from: match.from, to: match.to });
@@ -352,7 +688,7 @@ export function App() {
   const toggleInspector = (next: Exclude<Inspector, undefined>) => {
     if (review && next !== 'review') resetReview();
     historyPreview.close();
-    setInspector((current) => current === next ? undefined : next);
+    setInspector((current) => (current === next ? undefined : next));
     if (next === 'citations') void loadCitations();
     if (next === 'git') void repo.refresh().catch(reportError);
   };
@@ -365,9 +701,19 @@ export function App() {
 
   const detachViewer = () => {
     const existing = detachedViewerWindow.current;
-    if (existing && !existing.closed) { existing.focus(); return; }
-    const popup = window.open('', 'markroot-detached-viewer', 'popup=yes,width=1000,height=820,resizable=yes,scrollbars=yes');
-    if (!popup) { setNotice('The viewer could not open. Allow pop-ups for Markroot and try again.'); return; }
+    if (existing && !existing.closed) {
+      existing.focus();
+      return;
+    }
+    const popup = window.open(
+      '',
+      'markroot-detached-viewer',
+      'popup=yes,width=1000,height=820,resizable=yes,scrollbars=yes',
+    );
+    if (!popup) {
+      setNotice('The viewer could not open. Allow pop-ups for Markroot and try again.');
+      return;
+    }
     const root = prepareDetachedViewerDocument(document, popup.document, snapshot?.path, dark);
     detachedViewerWindow.current = popup;
     setDetachedViewerRoot(root);
@@ -389,96 +735,708 @@ export function App() {
     if (popup && !popup.closed) popup.close();
   }
 
-  const handleViewerScroll = useCallback((id: string, progress: number) => {
-    setSourceCursorTarget(undefined);
-    scroll.set({ origin: 'right', alignment: 'center', progress, target: id });
-  }, [scroll]);
+  const handleViewerScroll = useCallback(
+    (id: string, progress: number) => {
+      setSourceCursorTarget(undefined);
+      scroll.set({ origin: 'right', alignment: 'center', progress, target: id });
+    },
+    [scroll],
+  );
 
-  const saveFromEditor = useEvent(() => { void explicitSave().catch(reportError); });
-  const openFind = useCallback(() => { setFindOpen(true); window.setTimeout(() => searchInput.current?.focus(), 0); }, []);
-  const changeOutlineDepth = useEvent((outlineDepth: MarkrootSettings['outlineDepth']) => updateSettings({ ...settingsRef.current, outlineDepth }));
-  const changeOutlineFigures = useEvent((outlineShowFigures: boolean) => updateSettings({ ...settingsRef.current, outlineShowFigures }));
+  const saveFromEditor = useEvent(() => {
+    void explicitSave().catch(reportError);
+  });
+  const openFind = useCallback(() => {
+    setFindOpen(true);
+    window.setTimeout(() => searchInput.current?.focus(), 0);
+  }, []);
+  const changeOutlineDepth = useEvent((outlineDepth: MarkrootSettings['outlineDepth']) =>
+    updateSettings({ ...settingsRef.current, outlineDepth }),
+  );
+  const changeOutlineFigures = useEvent((outlineShowFigures: boolean) =>
+    updateSettings({ ...settingsRef.current, outlineShowFigures }),
+  );
   const closeOutline = useCallback(() => setOutlineOpen(false), []);
-  const openWorkspaceFile = useEvent((path: WorkspacePath) => { void openFile(path).catch(reportError); });
-  const copyPath = useEvent((path: WorkspacePath) => { void copyWorkspacePath(path); });
+  const openWorkspaceFile = useEvent((path: WorkspacePath) => {
+    void openFile(path).catch(reportError);
+  });
+  const copyPath = useEvent((path: WorkspacePath) => {
+    void copyWorkspacePath(path);
+  });
   const toggleTrackChanges = useCallback(() => setTrackChangesOpen((open) => !open), []);
-  const trackChangesToggle = <TrackChangesToggle reviewing={Boolean(review)} open={trackChangesOpen} visible={trackedChangesVisible} disabled={trackChangesUnavailable} onToggle={toggleTrackChanges}/>;
+  const trackChangesToggle = (
+    <TrackChangesToggle
+      reviewing={Boolean(review)}
+      open={trackChangesOpen}
+      visible={trackedChangesVisible}
+      disabled={trackChangesUnavailable}
+      onToggle={toggleTrackChanges}
+    />
+  );
 
   const viewerWidthStyle = { '--viewer-max-width': viewerMaxWidth(settings.viewerWidth) } as CSSProperties;
-  const renderViewerContent = () => presentedSnapshot ? <ScrollBound store={scroll} render={(position) => rightMode === 'visual' && !review && !historyPreview.active
-    ? <Suspense fallback={null}><VisualEditor snapshot={presentedSnapshot} activeBlock={position.target} scrollTarget={position.origin === 'right' ? undefined : position.target} scrollProgress={position.progress} scrollAlignment={position.alignment} fontFamily={settings.viewerFont} fontSize={settings.viewerFontSize} justified={settings.viewerJustified} onApply={applyVisualBlock} onNavigate={navigateFromRight} onScroll={handleViewerScroll}/></Suspense>
-    : <Preview html={rendered?.html ?? ''} objectUrls={rendered?.objectUrls ?? EMPTY_WARNINGS} warnings={rendered?.warnings ?? EMPTY_WARNINGS} blocks={previewSnapshot?.blocks ?? presentedSnapshot.blocks} search={search} regularExpression={regularExpression} activeBlock={position.target} scrollTarget={position.origin === 'right' ? undefined : position.target} scrollProgress={position.progress} scrollAlignment={position.alignment} anchorTarget={renderedSnapshot === previewSnapshot ? previewAnchor : undefined} allowRemoteResources={settings.allowRemoteResources} fontFamily={settings.viewerFont} fontSize={settings.viewerFontSize} justified={settings.viewerJustified} trackChangesBaseHtml={trackedChangesVisible ? renderedBaseHtml : undefined} activeTrackChange={activeTrackChange} reviewChanges={renderedReviewChanges} reviewDecisions={renderedReviewDecisions} comments={review || historyPreview.active ? undefined : comments} activeCommentId={review || historyPreview.active ? undefined : activeCommentId} onNavigate={navigateFromRight} documentPath={presentedSnapshot.path} onOpenWorkspaceLink={openWorkspaceLink} onSelect={selectFromRight} onCommentActivate={activateComment} onScroll={handleViewerScroll}/>}/> : null;
+  const renderViewerContent = () =>
+    presentedSnapshot ? (
+      <ScrollBound
+        store={scroll}
+        render={(position) =>
+          rightMode === 'visual' && !review && !historyPreview.active ? (
+            <Suspense fallback={null}>
+              <VisualEditor
+                snapshot={presentedSnapshot}
+                activeBlock={position.target}
+                scrollTarget={position.origin === 'right' ? undefined : position.target}
+                scrollProgress={position.progress}
+                scrollAlignment={position.alignment}
+                fontFamily={settings.viewerFont}
+                fontSize={settings.viewerFontSize}
+                justified={settings.viewerJustified}
+                onApply={applyVisualBlock}
+                onNavigate={navigateFromRight}
+                onScroll={handleViewerScroll}
+              />
+            </Suspense>
+          ) : (
+            <Preview
+              html={rendered?.html ?? ''}
+              objectUrls={rendered?.objectUrls ?? EMPTY_WARNINGS}
+              warnings={rendered?.warnings ?? EMPTY_WARNINGS}
+              blocks={previewSnapshot?.blocks ?? presentedSnapshot.blocks}
+              search={search}
+              regularExpression={regularExpression}
+              activeBlock={position.target}
+              scrollTarget={position.origin === 'right' ? undefined : position.target}
+              scrollProgress={position.progress}
+              scrollAlignment={position.alignment}
+              anchorTarget={renderedSnapshot === previewSnapshot ? previewAnchor : undefined}
+              allowRemoteResources={settings.allowRemoteResources}
+              fontFamily={settings.viewerFont}
+              fontSize={settings.viewerFontSize}
+              justified={settings.viewerJustified}
+              trackChangesBaseHtml={trackedChangesVisible ? renderedBaseHtml : undefined}
+              activeTrackChange={activeTrackChange}
+              reviewChanges={renderedReviewChanges}
+              reviewDecisions={renderedReviewDecisions}
+              comments={review || historyPreview.active ? undefined : comments}
+              activeCommentId={review || historyPreview.active ? undefined : activeCommentId}
+              onNavigate={navigateFromRight}
+              documentPath={presentedSnapshot.path}
+              onOpenWorkspaceLink={openWorkspaceLink}
+              onSelect={selectFromRight}
+              onCommentActivate={activateComment}
+              onScroll={handleViewerScroll}
+            />
+          )
+        }
+      />
+    ) : null;
 
-  const switchRightMode = (mode: RightMode) => { scroll.set({ origin: 'command', alignment: 'reveal' }); setRightMode(mode); };
-  const viewerToolbar = (detached: boolean) => <div className="pane-title viewer-toolbar">
-    <div className="segmented" role="group" aria-label="Viewer mode"><button disabled={Boolean(review) || historyPreview.active} className={rightMode === 'visual' && !review && !historyPreview.active ? 'active' : ''} aria-pressed={rightMode === 'visual' && !review && !historyPreview.active} onClick={() => switchRightMode('visual')}>Visual</button><button className={rightMode === 'preview' || Boolean(review) || historyPreview.active ? 'active' : ''} aria-pressed={rightMode === 'preview' || Boolean(review) || historyPreview.active} onClick={() => switchRightMode('preview')}>Rendered</button></div>
-    <button className={settings.viewerJustified ? 'viewer-option active' : 'viewer-option'} onClick={() => updateSettings({ ...settings, viewerJustified: !settings.viewerJustified })} title="Justify viewer text" aria-label="Justify viewer text" aria-pressed={settings.viewerJustified}><AlignJustify size={14}/></button>
-    {(rightMode === 'preview' || review) && trackChangesToggle}
-    <span className="spacer"/>
-    <span>{Math.round(settings.viewerFontSize / 17 * 100)}% view · {rendered?.engine ?? 'source model'}</span>
-    <button className="viewer-option" onClick={detached ? reattachViewer : detachViewer} title={detached ? 'Return viewer to the main window' : 'Detach viewer to another window'} aria-label={detached ? 'Reattach viewer' : 'Detach viewer'}>{detached ? <Columns2 size={15}/> : <ExternalLink size={15}/>}</button>
-  </div>;
-
-  if (!('showDirectoryPicker' in window)) return <main className="unsupported-browser"><BrandMark className="welcome-symbol"/><h1>Markroot needs Chromium desktop</h1><p>This browser cannot grant direct access to a real local folder. Use a current Chromium-based desktop browser over HTTPS or localhost; Markroot does not offer an upload fallback.</p></main>;
-
-  const inspectorToggle = (panel: Exclude<Inspector, undefined>, label: string, icon: ReactNode) => <button onClick={() => toggleInspector(panel)} className={inspector === panel ? 'selected' : ''} title={label} aria-label={label} aria-pressed={inspector === panel}>{icon}</button>;
-
-  return <><div className={`app ${inspector ? 'with-inspector' : ''}`} style={{ '--files-width': `${settings.filesPaneWidth}px` } as CSSProperties}>
-    <header className="topbar">
-      <div className="brand" aria-label="Markroot"><BrandMark className="brand-mark"/><strong>Markroot</strong></div>
-      <ProjectSwitcher projects={recentProjects} currentId={workspace ? workspaceIdRef.current : undefined} rootName={rootName} onSelect={(project) => void selectProject(project).catch(reportError)} onRemove={(id) => void removeProject(id).catch(reportError)} onOpen={() => void chooseFolder().catch(reportError)}/>
-      <div className="document-title"><FileCode2 size={16}/><span>{snapshot?.path ?? 'Open a Markdown or QMD file'}</span>{snapshot?.dirty && <CircleDot size={13} aria-label="Unsaved"/>}</div>
-      <div className="top-actions">
-        {snapshot && <button onClick={saveFromEditor} title="Save (Ctrl/Cmd+S)" aria-label="Save"><Save size={17}/></button>}
-        <button onClick={() => setFindOpen((open) => !open)} title="Find (Ctrl/Cmd+F)" aria-label="Find" aria-expanded={findOpen}><Search size={17}/></button>
-        {inspectorToggle('comments', comments?.threads.length ? `Comments (${comments.threads.length})` : 'Comments', <><MessageSquare size={17}/>{comments?.threads.length ? <small>{comments.threads.length}</small> : null}</>)}
-        {inspectorToggle('history', 'History', <GitFork size={17}/>)}
-        {inspectorToggle('git', 'Git', <GitBranch size={17}/>)}
-        {inspectorToggle('export', 'Export', <Download size={17}/>)}
-        {inspectorToggle('statistics', 'Statistics', <BarChart3 size={17}/>)}
-        {inspectorToggle('settings', 'Settings', <Settings2 size={17}/>)}
+  const switchRightMode = (mode: RightMode) => {
+    scroll.set({ origin: 'command', alignment: 'reveal' });
+    setRightMode(mode);
+  };
+  const viewerToolbar = (detached: boolean) => (
+    <div className="pane-title viewer-toolbar">
+      <div className="segmented" role="group" aria-label="Viewer mode">
+        <button
+          disabled={Boolean(review) || historyPreview.active}
+          className={rightMode === 'visual' && !review && !historyPreview.active ? 'active' : ''}
+          aria-pressed={rightMode === 'visual' && !review && !historyPreview.active}
+          onClick={() => switchRightMode('visual')}
+        >
+          Visual
+        </button>
+        <button
+          className={rightMode === 'preview' || Boolean(review) || historyPreview.active ? 'active' : ''}
+          aria-pressed={rightMode === 'preview' || Boolean(review) || historyPreview.active}
+          onClick={() => switchRightMode('preview')}
+        >
+          Rendered
+        </button>
       </div>
-    </header>
+      <button
+        className={settings.viewerJustified ? 'viewer-option active' : 'viewer-option'}
+        onClick={() => updateSettings({ ...settings, viewerJustified: !settings.viewerJustified })}
+        title="Justify viewer text"
+        aria-label="Justify viewer text"
+        aria-pressed={settings.viewerJustified}
+      >
+        <AlignJustify size={14} />
+      </button>
+      {(rightMode === 'preview' || review) && trackChangesToggle}
+      <span className="spacer" />
+      <span>
+        {Math.round((settings.viewerFontSize / 17) * 100)}% view · {rendered?.engine ?? 'source model'}
+      </span>
+      <button
+        className="viewer-option"
+        onClick={detached ? reattachViewer : detachViewer}
+        title={detached ? 'Return viewer to the main window' : 'Detach viewer to another window'}
+        aria-label={detached ? 'Reattach viewer' : 'Detach viewer'}
+      >
+        {detached ? <Columns2 size={15} /> : <ExternalLink size={15} />}
+      </button>
+    </div>
+  );
 
-    {findOpen && <div className="findbar" role="search"><Search size={15}/><input ref={searchInput} aria-label="Find in source and rendered view" value={search} onChange={(event) => { setSearch(event.target.value); setMatchCursor(-1); }} placeholder="Find in source and rendered view"/><button className={regularExpression ? 'find-option active' : 'find-option'} onClick={() => { setRegularExpression((value) => !value); setMatchCursor(-1); }} title="Use regular expression" aria-label="Use regular expression" aria-pressed={regularExpression}>.*</button><button className="find-step" disabled={!matches.length} onClick={() => navigateMatch(-1)} title="Previous match" aria-label="Previous match">↑</button><button className="find-step" disabled={!matches.length} onClick={() => navigateMatch(1)} title="Next match" aria-label="Next match">↓</button><span aria-live="polite">{matches.length} source matches</span><form className="goto-line" onSubmit={(event) => { event.preventDefault(); const line = Number.parseInt(lineInput, 10); if (Number.isFinite(line) && line > 0) { setGoToLine(undefined); window.setTimeout(() => setGoToLine(line), 0); } }}><label htmlFor={lineInputId}>Line</label><input id={lineInputId} inputMode="numeric" value={lineInput} onChange={(event) => setLineInput(event.target.value.replace(/\D/g, ''))} placeholder="#"/><button type="submit">Go</button></form><button onClick={() => { setSearch(''); setFindOpen(false); }} title="Close find" aria-label="Close find"><X size={15}/></button></div>}
-    {notice && <div className="notice" role="status"><span>{notice}</span>{unavailableProject && <button className="project-notice-remove" onClick={() => void removeProject(unavailableProject.id).catch(reportError)}>Remove from list</button>}<button onClick={() => setNotice(undefined)} aria-label="Dismiss notice"><X size={14}/></button></div>}
-    {aiErrorNotice && <div className="notice error-notice" role="alert"><CircleAlert size={18}/><span>{aiErrorNotice}</span><button onClick={() => setAiErrorNotice(undefined)} aria-label="Dismiss error"><X size={14}/></button></div>}
+  if (!('showDirectoryPicker' in window))
+    return (
+      <main className="unsupported-browser">
+        <BrandMark className="welcome-symbol" />
+        <h1>Markroot needs Chromium desktop</h1>
+        <p>
+          This browser cannot grant direct access to a real local folder. Use a current Chromium-based desktop browser
+          over HTTPS or localhost; Markroot does not offer an upload fallback.
+        </p>
+      </main>
+    );
 
-    <aside className="files-panel">
-      <div className="panel-heading"><span>Workspace</span><div className="panel-heading-actions"><button className={outlineOpen ? 'selected' : ''} disabled={!rendered?.outline?.length} onClick={() => setOutlineOpen((open) => !open)} title="Document outline" aria-label="Document outline" aria-expanded={outlineOpen}><ListTree size={14}/></button><button onClick={() => void refreshWorkspace().catch(reportError)} title="Refresh" aria-label="Refresh workspace"><RefreshCw size={14}/></button></div></div>
-      {outlineOpen && <ScrollBound store={scroll} render={(position) => <DocumentOutline items={rendered?.outline ?? []} activeBlock={position.target} maxLevel={settings.outlineDepth} showFigures={settings.outlineShowFigures} onSelect={navigateOutline} onMaxLevelChange={changeOutlineDepth} onShowFiguresChange={changeOutlineFigures} onClose={closeOutline}/>}/>}
-      {!workspace ? <div className="empty-files"><div className="folder-illustration"><Files size={28}/></div><h2>Open a working folder</h2><p>Markroot reads and writes the folder directly. Nothing is uploaded.</p><button className="primary" onClick={() => void chooseFolder().catch(reportError)}>Choose folder</button></div>
-      : <WorkspaceTree key={workspaceIdRef.current ?? rootName} entries={entries} activePath={snapshot?.path} gitStatus={gitStatus} onOpen={openWorkspaceFile} onCopy={copyPath}/>}
-      <div className="side-footer"><button onClick={() => toggleInspector('citations')} aria-pressed={inspector === 'citations'}><BookOpen size={15}/>Citations</button><span>Local only</span></div>
-      <PaneResizer className="files-resizer" label="Resize workspace tree" value={settings.filesPaneWidth} min={180} max={420} keyboardStep={12} onChange={resizeFilesPane}/>
-    </aside>
+  const inspectorToggle = (panel: Exclude<Inspector, undefined>, label: string, icon: ReactNode) => (
+    <button
+      onClick={() => toggleInspector(panel)}
+      className={inspector === panel ? 'selected' : ''}
+      title={label}
+      aria-label={label}
+      aria-pressed={inspector === panel}
+    >
+      {icon}
+    </button>
+  );
 
-    <main className={`workspace ${detachedViewerRoot ? 'viewer-detached' : ''}`} ref={workspacePane} style={{ '--source-width': `${settings.sourcePaneRatio * 100}%` } as CSSProperties}>
-      {!presentedSnapshot ? <div className="welcome"><BrandMark className="welcome-symbol"/><h1>Your local writing workspace</h1><p>Choose a folder, then open a Markdown or QMD file. Source, preview, comments, and Git stay together on this device.</p>{!workspace && <><button className="primary" onClick={() => void chooseFolder().catch(reportError)}>Open folder</button><RecentProjects projects={recentProjects} onSelect={(project) => void selectProject(project).catch(reportError)} onRemove={(id) => void removeProject(id).catch(reportError)}/></>}<footer className="welcome-footer"><BuildInfo full/></footer></div>
-      : <>
-        <section className="pane source-pane"><div className="pane-title"><Code2 size={15}/><span>{review ? 'Source · branch review' : 'Source'}</span>{trackChangesToggle}<span className="spacer"/>{detachedViewerRoot && <><button className="detached-indicator" onClick={() => detachedViewerWindow.current?.focus()} title="Focus the detached viewer"><ExternalLink size={13}/>Viewer detached</button><button className="viewer-option" onClick={reattachViewer} title="Return viewer to this window" aria-label="Reattach viewer"><Columns2 size={15}/></button></>}<span>{settings.sourceFontSize}px · Ln {currentLine}</span></div><ScrollBound store={scroll} render={(position) => { const location = sourceScrollLocation(position, review, reviewPreviewSnapshot, presentedSnapshot); return <SourceEditor key={presentedSnapshot.path} path={presentedSnapshot.path} workspacePaths={workspacePaths} value={presentedSnapshot.source} comparisonBase={review ? undefined : comparisonBaseSource} trackChangesOverride={reviewTrackChanges} showTrackChanges={trackedChangesVisible} activeTrackChange={activeSourceTrackChange} readOnly={Boolean(review) || historyPreview.active} blocks={presentedSnapshot.blocks} search={search} regularExpression={regularExpression} dark={dark} fontFamily={settings.sourceFont} fontSize={settings.sourceFontSize} activeBlock={location.target} scrollTarget={position.origin === 'source' ? undefined : location.target} scrollProgress={location.progress} scrollAlignment={position.alignment} cursorTarget={sourceCursorTarget} goToLine={goToLine} onChange={applySource} onSelection={selectSource} onTrackChangeActivate={selectReviewChange} onScroll={navigateFromSourceScroll} onSave={saveFromEditor} onFind={openFind}/>; }}/></section>
-        {!detachedViewerRoot && <><PaneResizer label="Resize source and viewer panes" value={settings.sourcePaneRatio} min={0.25} max={0.75} keyboardStep={0.02} pixelsPerUnit={workspacePaneWidth} onChange={resizeSourcePane}/><section className="pane right-pane">{viewerToolbar(false)}<div className="right-scroll" style={viewerWidthStyle}>{renderViewerContent()}</div></section></>}
-      </>}
-    </main>
+  return (
+    <>
+      <div
+        className={`app ${inspector ? 'with-inspector' : ''}`}
+        style={{ '--files-width': `${settings.filesPaneWidth}px` } as CSSProperties}
+      >
+        <header className="topbar">
+          <div className="brand" aria-label="Markroot">
+            <BrandMark className="brand-mark" />
+            <strong>Markroot</strong>
+          </div>
+          <ProjectSwitcher
+            projects={recentProjects}
+            currentId={workspace ? workspaceIdRef.current : undefined}
+            rootName={rootName}
+            onSelect={(project) => void selectProject(project).catch(reportError)}
+            onRemove={(id) => void removeProject(id).catch(reportError)}
+            onOpen={() => void chooseFolder().catch(reportError)}
+          />
+          <div className="document-title">
+            <FileCode2 size={16} />
+            <span>{snapshot?.path ?? 'Open a Markdown or QMD file'}</span>
+            {snapshot?.dirty && <CircleDot size={13} aria-label="Unsaved" />}
+          </div>
+          <div className="top-actions">
+            {snapshot && (
+              <button onClick={saveFromEditor} title="Save (Ctrl/Cmd+S)" aria-label="Save">
+                <Save size={17} />
+              </button>
+            )}
+            <button
+              onClick={() => setFindOpen((open) => !open)}
+              title="Find (Ctrl/Cmd+F)"
+              aria-label="Find"
+              aria-expanded={findOpen}
+            >
+              <Search size={17} />
+            </button>
+            {inspectorToggle(
+              'comments',
+              comments?.threads.length ? `Comments (${comments.threads.length})` : 'Comments',
+              <>
+                <MessageSquare size={17} />
+                {comments?.threads.length ? <small>{comments.threads.length}</small> : null}
+              </>,
+            )}
+            {inspectorToggle('history', 'History', <GitFork size={17} />)}
+            {inspectorToggle('git', 'Git', <GitBranch size={17} />)}
+            {inspectorToggle('export', 'Export', <Download size={17} />)}
+            {inspectorToggle('statistics', 'Statistics', <BarChart3 size={17} />)}
+            {inspectorToggle('settings', 'Settings', <Settings2 size={17} />)}
+          </div>
+        </header>
 
-    {inspector && <aside className="inspector" aria-label={panelTitle(inspector)}><div className="inspector-head"><strong>{panelTitle(inspector)}</strong><button onClick={closeInspector} title="Close panel" aria-label={`Close ${panelTitle(inspector)} panel`}><PanelRight size={16}/></button></div>
-      <Suspense fallback={null}>
-      {inspector === 'history' && <HistoryPanel tree={documentHistory.tree} ready={documentHistory.ready && !review} selectedId={historyPreview.selectedId} compareId={historyPreview.compareId} onSelect={(id) => { resetReview(); historyPreview.select(id); }} onCompare={historyPreview.compare} onCheckout={(id) => historyCommand('checkout', id)} onStar={documentHistory.star} onClose={historyPreview.close} onUndo={() => historyCommand('undo')} onRedo={() => historyCommand('redo')}/>}
-      {inspector === 'git' && <GitPanel git={git} error={repo.gitError} status={gitStatus} branches={repo.branches} currentBranch={repo.currentBranch} history={repo.history} dirty={snapshot?.dirty ?? false} message={repo.commitMessage} setMessage={repo.setCommitMessage} onStage={repo.stage} onCommit={repo.createCommit} onRefresh={repo.refreshPanel} onCheckout={checkoutBranch} onCreateBranch={repo.createBranch} onRenameBranch={repo.renameBranch} onDeleteBranch={repo.deleteBranch} onMerge={mergeBranch} onCompare={reviewState.compare} onError={reportError}/>}
-      {inspector === 'review' && <ReviewPanel draft={review} activeChangeId={reviewState.activeChangeId} attributionBusy={reviewState.attributionBusy} onSelect={selectReviewChange} onDecide={reviewState.decide} onDecideAll={reviewState.decideAll} onApply={() => { void reviewState.apply().catch(reportError); }}/>}
-      {inspector === 'comments' && <CommentsPanel parsed={comments} activeId={activeCommentId} selection={selection} body={commentState.body} setBody={commentState.setBody} replies={commentState.replies} setReplies={commentState.setReplies} onAdd={() => { void commentState.add().catch(reportError); }} onNavigate={navigateComment} busy={commentState.busy || Boolean(review) || historyPreview.active} onRepair={commentState.repair} onReply={commentState.reply} onStatus={commentState.setStatus} onDelete={commentState.remove}/>}
-      {inspector === 'citations' && <CitationsPanel records={citations} query={citationQuery} setQuery={setCitationQuery}/>}
-      {inspector === 'export' && <ExportPanel disabled={!snapshot} busy={exports.busy} progress={exports.progress} onCancel={exports.cancel} onExport={exports.exportDocument}/>}
-      {inspector === 'statistics' && <StatisticsPanel document={statistics?.document} selection={statistics?.selection} includeCaptions={includeCaptions} pending={Boolean(presentedSnapshot) && !statistics} onIncludeCaptionsChange={setIncludeCaptions} onNavigate={(section) => {
-        const item = renderedSnapshot?.source === presentedSnapshot?.source ? rendered?.outline?.find((entry) => entry.kind === 'section' && entry.from === section.from) : undefined;
-        if (item) navigateOutline(item);
-        else navigateFromRight(section.blockId, section.from);
-      }}/>}
-      {inspector === 'settings' && <SettingsPanel settings={settings} aiModelSetup={aiModelSetup} onChange={updateSettings} onAiCommitSuggestionsChange={updateAiCommitSuggestions}/>}
-      </Suspense>
-    </aside>}
-    <footer className="status-bar"><span>{presentedSnapshot ? (presentedSnapshot.dirty ? 'Unsaved changes' : 'Saved locally') : 'Local writing workspace'}</span><span className="spacer"/>{presentedSnapshot && <button onClick={() => setInspector('statistics')} title="Open document statistics" aria-label="Open document statistics">{statistics ? `${statistics.document.textOnly.words.toLocaleString()} words` : 'Counting…'}</button>}<BuildInfo/></footer>
-  </div>{commitDialog && <Suspense fallback={null}><CommitProposalDialog phase={commitDialog.phase} progress={commitDialog.progress} proposal={commitDialog.proposal} fileCount={commitDialog.candidate?.paths.length ?? 0} ignored={commitDialog.candidate?.ignored} onProposalChange={changeProposal} onAccept={() => void acceptAiCommit().catch(reportError)} onRegenerate={() => void regenerateCommitProposal().catch(reportError)} onCancel={cancelAiCommit}/></Suspense>} {detachedViewerRoot && createPortal(<main className="detached-viewer"><div className="detached-viewer-title"><BrandMark className="detached-viewer-mark"/><strong>Markroot</strong><span>{snapshot?.path ?? 'Viewer'}</span></div>{viewerToolbar(true)}<div className="right-scroll" style={viewerWidthStyle}>{renderViewerContent()}</div></main>, detachedViewerRoot)}</>;
+        {findOpen && (
+          <div className="findbar" role="search">
+            <Search size={15} />
+            <input
+              ref={searchInput}
+              aria-label="Find in source and rendered view"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setMatchCursor(-1);
+              }}
+              placeholder="Find in source and rendered view"
+            />
+            <button
+              className={regularExpression ? 'find-option active' : 'find-option'}
+              onClick={() => {
+                setRegularExpression((value) => !value);
+                setMatchCursor(-1);
+              }}
+              title="Use regular expression"
+              aria-label="Use regular expression"
+              aria-pressed={regularExpression}
+            >
+              .*
+            </button>
+            <button
+              className="find-step"
+              disabled={!matches.length}
+              onClick={() => navigateMatch(-1)}
+              title="Previous match"
+              aria-label="Previous match"
+            >
+              ↑
+            </button>
+            <button
+              className="find-step"
+              disabled={!matches.length}
+              onClick={() => navigateMatch(1)}
+              title="Next match"
+              aria-label="Next match"
+            >
+              ↓
+            </button>
+            <span aria-live="polite">{matches.length} source matches</span>
+            <form
+              className="goto-line"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const line = Number.parseInt(lineInput, 10);
+                if (Number.isFinite(line) && line > 0) {
+                  setGoToLine(undefined);
+                  window.setTimeout(() => setGoToLine(line), 0);
+                }
+              }}
+            >
+              <label htmlFor={lineInputId}>Line</label>
+              <input
+                id={lineInputId}
+                inputMode="numeric"
+                value={lineInput}
+                onChange={(event) => setLineInput(event.target.value.replace(/\D/g, ''))}
+                placeholder="#"
+              />
+              <button type="submit">Go</button>
+            </form>
+            <button
+              onClick={() => {
+                setSearch('');
+                setFindOpen(false);
+              }}
+              title="Close find"
+              aria-label="Close find"
+            >
+              <X size={15} />
+            </button>
+          </div>
+        )}
+        {notice && (
+          <div className="notice" role="status">
+            <span>{notice}</span>
+            {unavailableProject && (
+              <button
+                className="project-notice-remove"
+                onClick={() => void removeProject(unavailableProject.id).catch(reportError)}
+              >
+                Remove from list
+              </button>
+            )}
+            <button onClick={() => setNotice(undefined)} aria-label="Dismiss notice">
+              <X size={14} />
+            </button>
+          </div>
+        )}
+        {aiErrorNotice && (
+          <div className="notice error-notice" role="alert">
+            <CircleAlert size={18} />
+            <span>{aiErrorNotice}</span>
+            <button onClick={() => setAiErrorNotice(undefined)} aria-label="Dismiss error">
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
+        <aside className="files-panel">
+          <div className="panel-heading">
+            <span>Workspace</span>
+            <div className="panel-heading-actions">
+              <button
+                className={outlineOpen ? 'selected' : ''}
+                disabled={!rendered?.outline?.length}
+                onClick={() => setOutlineOpen((open) => !open)}
+                title="Document outline"
+                aria-label="Document outline"
+                aria-expanded={outlineOpen}
+              >
+                <ListTree size={14} />
+              </button>
+              <button
+                onClick={() => void refreshWorkspace().catch(reportError)}
+                title="Refresh"
+                aria-label="Refresh workspace"
+              >
+                <RefreshCw size={14} />
+              </button>
+            </div>
+          </div>
+          {outlineOpen && (
+            <ScrollBound
+              store={scroll}
+              render={(position) => (
+                <DocumentOutline
+                  items={rendered?.outline ?? []}
+                  activeBlock={position.target}
+                  maxLevel={settings.outlineDepth}
+                  showFigures={settings.outlineShowFigures}
+                  onSelect={navigateOutline}
+                  onMaxLevelChange={changeOutlineDepth}
+                  onShowFiguresChange={changeOutlineFigures}
+                  onClose={closeOutline}
+                />
+              )}
+            />
+          )}
+          {!workspace ? (
+            <div className="empty-files">
+              <div className="folder-illustration">
+                <Files size={28} />
+              </div>
+              <h2>Open a working folder</h2>
+              <p>Markroot reads and writes the folder directly. Nothing is uploaded.</p>
+              <button className="primary" onClick={() => void chooseFolder().catch(reportError)}>
+                Choose folder
+              </button>
+            </div>
+          ) : (
+            <WorkspaceTree
+              key={workspaceIdRef.current ?? rootName}
+              entries={entries}
+              activePath={snapshot?.path}
+              gitStatus={gitStatus}
+              onOpen={openWorkspaceFile}
+              onCopy={copyPath}
+            />
+          )}
+          <div className="side-footer">
+            <button onClick={() => toggleInspector('citations')} aria-pressed={inspector === 'citations'}>
+              <BookOpen size={15} />
+              Citations
+            </button>
+            <span>Local only</span>
+          </div>
+          <PaneResizer
+            className="files-resizer"
+            label="Resize workspace tree"
+            value={settings.filesPaneWidth}
+            min={180}
+            max={420}
+            keyboardStep={12}
+            onChange={resizeFilesPane}
+          />
+        </aside>
+
+        <main
+          className={`workspace ${detachedViewerRoot ? 'viewer-detached' : ''}`}
+          ref={workspacePane}
+          style={{ '--source-width': `${settings.sourcePaneRatio * 100}%` } as CSSProperties}
+        >
+          {!presentedSnapshot ? (
+            <div className="welcome">
+              <BrandMark className="welcome-symbol" />
+              <h1>Your local writing workspace</h1>
+              <p>
+                Choose a folder, then open a Markdown or QMD file. Source, preview, comments, and Git stay together on
+                this device.
+              </p>
+              {!workspace && (
+                <>
+                  <button className="primary" onClick={() => void chooseFolder().catch(reportError)}>
+                    Open folder
+                  </button>
+                  <RecentProjects
+                    projects={recentProjects}
+                    onSelect={(project) => void selectProject(project).catch(reportError)}
+                    onRemove={(id) => void removeProject(id).catch(reportError)}
+                  />
+                </>
+              )}
+              <footer className="welcome-footer">
+                <BuildInfo full />
+              </footer>
+            </div>
+          ) : (
+            <>
+              <section className="pane source-pane">
+                <div className="pane-title">
+                  <Code2 size={15} />
+                  <span>{review ? 'Source · branch review' : 'Source'}</span>
+                  {trackChangesToggle}
+                  <span className="spacer" />
+                  {detachedViewerRoot && (
+                    <>
+                      <button
+                        className="detached-indicator"
+                        onClick={() => detachedViewerWindow.current?.focus()}
+                        title="Focus the detached viewer"
+                      >
+                        <ExternalLink size={13} />
+                        Viewer detached
+                      </button>
+                      <button
+                        className="viewer-option"
+                        onClick={reattachViewer}
+                        title="Return viewer to this window"
+                        aria-label="Reattach viewer"
+                      >
+                        <Columns2 size={15} />
+                      </button>
+                    </>
+                  )}
+                  <span>
+                    {settings.sourceFontSize}px · Ln {currentLine}
+                  </span>
+                </div>
+                <ScrollBound
+                  store={scroll}
+                  render={(position) => {
+                    const location = sourceScrollLocation(position, review, reviewPreviewSnapshot, presentedSnapshot);
+                    return (
+                      <SourceEditor
+                        key={presentedSnapshot.path}
+                        path={presentedSnapshot.path}
+                        workspacePaths={workspacePaths}
+                        value={presentedSnapshot.source}
+                        comparisonBase={review ? undefined : comparisonBaseSource}
+                        trackChangesOverride={reviewTrackChanges}
+                        showTrackChanges={trackedChangesVisible}
+                        activeTrackChange={activeSourceTrackChange}
+                        readOnly={Boolean(review) || historyPreview.active}
+                        blocks={presentedSnapshot.blocks}
+                        search={search}
+                        regularExpression={regularExpression}
+                        dark={dark}
+                        fontFamily={settings.sourceFont}
+                        fontSize={settings.sourceFontSize}
+                        activeBlock={location.target}
+                        scrollTarget={position.origin === 'source' ? undefined : location.target}
+                        scrollProgress={location.progress}
+                        scrollAlignment={position.alignment}
+                        cursorTarget={sourceCursorTarget}
+                        goToLine={goToLine}
+                        onChange={applySource}
+                        onSelection={selectSource}
+                        onTrackChangeActivate={selectReviewChange}
+                        onScroll={navigateFromSourceScroll}
+                        onSave={saveFromEditor}
+                        onFind={openFind}
+                      />
+                    );
+                  }}
+                />
+              </section>
+              {!detachedViewerRoot && (
+                <>
+                  <PaneResizer
+                    label="Resize source and viewer panes"
+                    value={settings.sourcePaneRatio}
+                    min={0.25}
+                    max={0.75}
+                    keyboardStep={0.02}
+                    pixelsPerUnit={workspacePaneWidth}
+                    onChange={resizeSourcePane}
+                  />
+                  <section className="pane right-pane">
+                    {viewerToolbar(false)}
+                    <div className="right-scroll" style={viewerWidthStyle}>
+                      {renderViewerContent()}
+                    </div>
+                  </section>
+                </>
+              )}
+            </>
+          )}
+        </main>
+
+        {inspector && (
+          <aside className="inspector" aria-label={panelTitle(inspector)}>
+            <div className="inspector-head">
+              <strong>{panelTitle(inspector)}</strong>
+              <button onClick={closeInspector} title="Close panel" aria-label={`Close ${panelTitle(inspector)} panel`}>
+                <PanelRight size={16} />
+              </button>
+            </div>
+            <Suspense fallback={null}>
+              {inspector === 'history' && (
+                <HistoryPanel
+                  tree={documentHistory.tree}
+                  ready={documentHistory.ready && !review}
+                  selectedId={historyPreview.selectedId}
+                  compareId={historyPreview.compareId}
+                  onSelect={(id) => {
+                    resetReview();
+                    historyPreview.select(id);
+                  }}
+                  onCompare={historyPreview.compare}
+                  onCheckout={(id) => historyCommand('checkout', id)}
+                  onStar={documentHistory.star}
+                  onClose={historyPreview.close}
+                  onUndo={() => historyCommand('undo')}
+                  onRedo={() => historyCommand('redo')}
+                />
+              )}
+              {inspector === 'git' && (
+                <GitPanel
+                  git={git}
+                  error={repo.gitError}
+                  status={gitStatus}
+                  branches={repo.branches}
+                  currentBranch={repo.currentBranch}
+                  history={repo.history}
+                  dirty={snapshot?.dirty ?? false}
+                  message={repo.commitMessage}
+                  setMessage={repo.setCommitMessage}
+                  onStage={repo.stage}
+                  onCommit={repo.createCommit}
+                  onRefresh={repo.refreshPanel}
+                  onCheckout={checkoutBranch}
+                  onCreateBranch={repo.createBranch}
+                  onRenameBranch={repo.renameBranch}
+                  onDeleteBranch={repo.deleteBranch}
+                  onMerge={mergeBranch}
+                  onCompare={reviewState.compare}
+                  onError={reportError}
+                />
+              )}
+              {inspector === 'review' && (
+                <ReviewPanel
+                  draft={review}
+                  activeChangeId={reviewState.activeChangeId}
+                  attributionBusy={reviewState.attributionBusy}
+                  onSelect={selectReviewChange}
+                  onDecide={reviewState.decide}
+                  onDecideAll={reviewState.decideAll}
+                  onApply={() => {
+                    void reviewState.apply().catch(reportError);
+                  }}
+                />
+              )}
+              {inspector === 'comments' && (
+                <CommentsPanel
+                  parsed={comments}
+                  activeId={activeCommentId}
+                  selection={selection}
+                  body={commentState.body}
+                  setBody={commentState.setBody}
+                  replies={commentState.replies}
+                  setReplies={commentState.setReplies}
+                  onAdd={() => {
+                    void commentState.add().catch(reportError);
+                  }}
+                  onNavigate={navigateComment}
+                  busy={commentState.busy || Boolean(review) || historyPreview.active}
+                  onRepair={commentState.repair}
+                  onReply={commentState.reply}
+                  onStatus={commentState.setStatus}
+                  onDelete={commentState.remove}
+                />
+              )}
+              {inspector === 'citations' && (
+                <CitationsPanel records={citations} query={citationQuery} setQuery={setCitationQuery} />
+              )}
+              {inspector === 'export' && (
+                <ExportPanel
+                  disabled={!snapshot}
+                  busy={exports.busy}
+                  progress={exports.progress}
+                  onCancel={exports.cancel}
+                  onExport={exports.exportDocument}
+                />
+              )}
+              {inspector === 'statistics' && (
+                <StatisticsPanel
+                  document={statistics?.document}
+                  selection={statistics?.selection}
+                  includeCaptions={includeCaptions}
+                  pending={Boolean(presentedSnapshot) && !statistics}
+                  onIncludeCaptionsChange={setIncludeCaptions}
+                  onNavigate={(section) => {
+                    const item =
+                      renderedSnapshot?.source === presentedSnapshot?.source
+                        ? rendered?.outline?.find((entry) => entry.kind === 'section' && entry.from === section.from)
+                        : undefined;
+                    if (item) navigateOutline(item);
+                    else navigateFromRight(section.blockId, section.from);
+                  }}
+                />
+              )}
+              {inspector === 'settings' && (
+                <SettingsPanel
+                  settings={settings}
+                  aiModelSetup={aiModelSetup}
+                  onChange={updateSettings}
+                  onAiCommitSuggestionsChange={updateAiCommitSuggestions}
+                />
+              )}
+            </Suspense>
+          </aside>
+        )}
+        <footer className="status-bar">
+          <span>
+            {presentedSnapshot
+              ? presentedSnapshot.dirty
+                ? 'Unsaved changes'
+                : 'Saved locally'
+              : 'Local writing workspace'}
+          </span>
+          <span className="spacer" />
+          {presentedSnapshot && (
+            <button
+              onClick={() => setInspector('statistics')}
+              title="Open document statistics"
+              aria-label="Open document statistics"
+            >
+              {statistics ? `${statistics.document.textOnly.words.toLocaleString()} words` : 'Counting…'}
+            </button>
+          )}
+          <BuildInfo />
+        </footer>
+      </div>
+      {commitDialog && (
+        <Suspense fallback={null}>
+          <CommitProposalDialog
+            phase={commitDialog.phase}
+            progress={commitDialog.progress}
+            proposal={commitDialog.proposal}
+            fileCount={commitDialog.candidate?.paths.length ?? 0}
+            ignored={commitDialog.candidate?.ignored}
+            onProposalChange={changeProposal}
+            onAccept={() => void acceptAiCommit().catch(reportError)}
+            onRegenerate={() => void regenerateCommitProposal().catch(reportError)}
+            onCancel={cancelAiCommit}
+          />
+        </Suspense>
+      )}{' '}
+      {detachedViewerRoot &&
+        createPortal(
+          <main className="detached-viewer">
+            <div className="detached-viewer-title">
+              <BrandMark className="detached-viewer-mark" />
+              <strong>Markroot</strong>
+              <span>{snapshot?.path ?? 'Viewer'}</span>
+            </div>
+            {viewerToolbar(true)}
+            <div className="right-scroll" style={viewerWidthStyle}>
+              {renderViewerContent()}
+            </div>
+          </main>,
+          detachedViewerRoot,
+        )}
+    </>
+  );
 }
 
 /** Re-renders only its pane when the shared scroll position changes, instead of the whole app. */
@@ -486,31 +1444,84 @@ function ScrollBound({ store, render }: { store: ScrollStore; render(position: S
   return <>{render(useScrollState(store))}</>;
 }
 
-function TrackChangesToggle({ reviewing, open, visible, disabled, onToggle }: { reviewing: boolean; open: boolean; visible: boolean; disabled: boolean; onToggle(): void }) {
-  const label = reviewing ? 'Branch changes are shown inline during review' : open ? 'Hide tracked changes in both panes' : 'Show tracked changes in both panes';
-  return <button className={visible ? 'viewer-option active' : 'viewer-option'} disabled={disabled} onClick={onToggle} title={label} aria-label={reviewing ? 'Branch changes shown in both panes' : label} aria-pressed={visible}><GitCompare size={14}/></button>;
+function TrackChangesToggle({
+  reviewing,
+  open,
+  visible,
+  disabled,
+  onToggle,
+}: {
+  reviewing: boolean;
+  open: boolean;
+  visible: boolean;
+  disabled: boolean;
+  onToggle(): void;
+}) {
+  const label = reviewing
+    ? 'Branch changes are shown inline during review'
+    : open
+      ? 'Hide tracked changes in both panes'
+      : 'Show tracked changes in both panes';
+  return (
+    <button
+      className={visible ? 'viewer-option active' : 'viewer-option'}
+      disabled={disabled}
+      onClick={onToggle}
+      title={label}
+      aria-label={reviewing ? 'Branch changes shown in both panes' : label}
+      aria-pressed={visible}
+    >
+      <GitCompare size={14} />
+    </button>
+  );
 }
 
 /** Maps the viewer's scroll position (in compared-branch offsets during review) onto the source pane's document. */
-function sourceScrollLocation(position: ScrollState, review: ReviewDraft | undefined, reviewSnapshot: DocumentSnapshot | undefined, presented: DocumentSnapshot): { target: string | undefined; progress: number } {
+function sourceScrollLocation(
+  position: ScrollState,
+  review: ReviewDraft | undefined,
+  reviewSnapshot: DocumentSnapshot | undefined,
+  presented: DocumentSnapshot,
+): { target: string | undefined; progress: number } {
   if (!review || !reviewSnapshot || !position.target) return { target: position.target, progress: position.progress };
   const compareBlock = reviewSnapshot.blocks.find((block) => block.id === position.target);
   if (!compareBlock) return { target: position.target, progress: position.progress };
   const compareOffset = compareBlock.from + Math.round((compareBlock.to - compareBlock.from) * position.progress);
   const currentOffset = mapReviewCompareOffset(review, compareOffset);
   const currentBlock = documentBlockAt(presented.blocks, currentOffset);
-  return currentBlock ? { target: currentBlock.id, progress: blockProgress(currentOffset, currentBlock) } : { target: undefined, progress: 0 };
+  return currentBlock
+    ? { target: currentBlock.id, progress: blockProgress(currentOffset, currentBlock) }
+    : { target: undefined, progress: 0 };
 }
 
-function errorMessage(error: unknown): string { return error instanceof Error ? error.message : String(error); }
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 // The default measure (47.059em ≈ 800px at 17px) scales with the viewer font size.
-function viewerMaxWidth(percent: number): string { return percent === 0 ? 'none' : `${(47.059 * percent / 100).toFixed(3)}em`; }
-function panelTitle(panel: Exclude<Inspector, undefined>): string { return ({ statistics: 'Statistics', history: 'History', git: 'Local Git', review: 'Track Changes', comments: 'Comments', citations: 'Citations', export: 'Export', settings: 'Settings' })[panel]; }
-function lineAt(source: string, offset: number): number { return source.slice(0, offset).split('\n').length; }
-
+function viewerMaxWidth(percent: number): string {
+  return percent === 0 ? 'none' : `${((47.059 * percent) / 100).toFixed(3)}em`;
+}
+function panelTitle(panel: Exclude<Inspector, undefined>): string {
+  return {
+    statistics: 'Statistics',
+    history: 'History',
+    git: 'Local Git',
+    review: 'Track Changes',
+    comments: 'Comments',
+    citations: 'Citations',
+    export: 'Export',
+    settings: 'Settings',
+  }[panel];
+}
+function lineAt(source: string, offset: number): number {
+  return source.slice(0, offset).split('\n').length;
+}
 
 async function copyText(value: string): Promise<void> {
-  if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(value); return; }
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(value);
+    return;
+  }
   const input = document.createElement('textarea');
   input.value = value;
   input.style.position = 'fixed';
@@ -521,4 +1532,3 @@ async function copyText(value: string): Promise<void> {
   input.remove();
   if (!copied) throw new Error('Clipboard is unavailable.');
 }
-

@@ -24,7 +24,10 @@ export interface CommitMessageGenerator {
 }
 
 export class CommitMessageUnavailableError extends Error {
-  constructor(message = 'Chrome on-device AI is unavailable.') { super(message); this.name = 'CommitMessageUnavailableError'; }
+  constructor(message = 'Chrome on-device AI is unavailable.') {
+    super(message);
+    this.name = 'CommitMessageUnavailableError';
+  }
 }
 
 const EXPECTED_IO = {
@@ -38,7 +41,10 @@ Allowed types: feat, fix, docs, refactor, test, chore, style, perf, build, ci, r
 const PROPOSAL_SCHEMA = {
   type: 'object',
   properties: {
-    type: { type: 'string', enum: ['feat', 'fix', 'docs', 'refactor', 'test', 'chore', 'style', 'perf', 'build', 'ci', 'revert'] },
+    type: {
+      type: 'string',
+      enum: ['feat', 'fix', 'docs', 'refactor', 'test', 'chore', 'style', 'perf', 'build', 'ci', 'revert'],
+    },
     scope: { type: 'string' },
     subject: { type: 'string' },
     body: { type: 'string' },
@@ -64,9 +70,13 @@ export class ChromeCommitMessageGenerator implements CommitMessageGenerator {
     if (!this.factory) throw new CommitMessageUnavailableError();
     options.onProgress?.({ phase: 'checking', message: 'Checking Chrome on-device AI' });
     const availability = await this.factory.availability(EXPECTED_IO);
-    if (availability === 'unavailable') throw new CommitMessageUnavailableError('Chrome reports that on-device AI is unavailable on this device or profile.');
+    if (availability === 'unavailable')
+      throw new CommitMessageUnavailableError(
+        'Chrome reports that on-device AI is unavailable on this device or profile.',
+      );
     const needsDownload = availability === 'downloadable' || availability === 'downloading';
-    if (needsDownload) options.onProgress?.({ phase: 'downloading', message: 'Chrome is starting the on-device AI model download' });
+    if (needsDownload)
+      options.onProgress?.({ phase: 'downloading', message: 'Chrome is starting the on-device AI model download' });
     try {
       const session = await this.createSession(options);
       return new ChromePreparedGenerator(this.factory, session, options);
@@ -84,9 +94,19 @@ export class ChromeCommitMessageGenerator implements CommitMessageGenerator {
       initialPrompts: [{ role: 'system', content: SYSTEM_PROMPT }],
       monitor(monitor) {
         monitor.addEventListener('downloadprogress', (event) => {
-          const reported = typeof (event as Event & { loaded?: unknown }).loaded === 'number' ? (event as Event & { loaded: number }).loaded : 0;
+          const reported =
+            typeof (event as Event & { loaded?: unknown }).loaded === 'number'
+              ? (event as Event & { loaded: number }).loaded
+              : 0;
           const loaded = Math.max(0, Math.min(1, reported));
-          options.onProgress?.({ phase: 'downloading', message: loaded >= 1 ? 'Chrome is installing and loading the on-device AI model' : 'Chrome is downloading the on-device AI model', loaded });
+          options.onProgress?.({
+            phase: 'downloading',
+            message:
+              loaded >= 1
+                ? 'Chrome is installing and loading the on-device AI model'
+                : 'Chrome is downloading the on-device AI model',
+            loaded,
+          });
         });
       },
     });
@@ -98,7 +118,11 @@ class ChromePreparedGenerator implements PreparedCommitMessageGenerator {
   private prompts = 0;
   private destroyed = false;
 
-  constructor(private readonly factory: ChromeLanguageModelFactory, initial: ChromeLanguageModelSession, private readonly preparation: CommitGenerationOptions) {
+  constructor(
+    private readonly factory: ChromeLanguageModelFactory,
+    initial: ChromeLanguageModelSession,
+    private readonly preparation: CommitGenerationOptions,
+  ) {
     this.sessions.add(initial);
   }
 
@@ -118,7 +142,8 @@ class ChromePreparedGenerator implements PreparedCommitMessageGenerator {
     onProgress?.({ phase: 'summarizing', message: 'Summarizing a large Git diff locally' });
     let summaries: string[] = [];
     const chunks = await fitChunks(measurement, splitDiff(diff), SUMMARY_SCHEMA);
-    if (chunks.length > MAX_PROMPTS - 1) throw new CommitMessageUnavailableError('The Git diff needs too many local AI passes.');
+    if (chunks.length > MAX_PROMPTS - 1)
+      throw new CommitMessageUnavailableError('The Git diff needs too many local AI passes.');
     for (let index = 0; index < chunks.length; index += 1) {
       throwIfAborted(signal);
       onProgress?.({ phase: 'summarizing', message: `Summarizing diff part ${index + 1} of ${chunks.length}` });
@@ -135,13 +160,16 @@ class ChromePreparedGenerator implements PreparedCommitMessageGenerator {
         return parseProposal(await this.ask(session, finalPrompt, PROPOSAL_SCHEMA, signal));
       }
       const groups = await groupSummaries(measurement, summaries);
-      if (groups.length >= summaries.length) throw new CommitMessageUnavailableError('Local summaries could not be reduced to fit the model context.');
+      if (groups.length >= summaries.length)
+        throw new CommitMessageUnavailableError('Local summaries could not be reduced to fit the model context.');
       const reduced: string[] = [];
       for (let index = 0; index < groups.length; index += 1) {
         throwIfAborted(signal);
         onProgress?.({ phase: 'summarizing', message: `Reducing summary group ${index + 1} of ${groups.length}` });
         const session = await this.createSession(signal);
-        reduced.push(parseSummary(await this.ask(session, summaryPrompt(groups[index]!, true), SUMMARY_SCHEMA, signal)));
+        reduced.push(
+          parseSummary(await this.ask(session, summaryPrompt(groups[index]!, true), SUMMARY_SCHEMA, signal)),
+        );
       }
       summaries = reduced;
     }
@@ -163,32 +191,59 @@ class ChromePreparedGenerator implements PreparedCommitMessageGenerator {
 
   private async createSession(signal?: AbortSignal): Promise<ChromeLanguageModelSession> {
     throwIfAborted(signal);
-    const session = await this.factory.create({ ...EXPECTED_IO, ...(signal ? { signal } : {}), initialPrompts: [{ role: 'system', content: SYSTEM_PROMPT }] });
+    const session = await this.factory.create({
+      ...EXPECTED_IO,
+      ...(signal ? { signal } : {}),
+      initialPrompts: [{ role: 'system', content: SYSTEM_PROMPT }],
+    });
     this.sessions.add(session);
     return session;
   }
 
-  private async ask(session: ChromeLanguageModelSession, prompt: string, schema: object, signal?: AbortSignal): Promise<string> {
-    if (this.prompts >= MAX_PROMPTS) throw new CommitMessageUnavailableError('The Git diff needs too many local AI passes.');
+  private async ask(
+    session: ChromeLanguageModelSession,
+    prompt: string,
+    schema: object,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    if (this.prompts >= MAX_PROMPTS)
+      throw new CommitMessageUnavailableError('The Git diff needs too many local AI passes.');
     this.prompts += 1;
-    return session.prompt(prompt, { ...(signal ? { signal } : {}), responseConstraint: schema, omitResponseConstraintInput: true });
+    return session.prompt(prompt, {
+      ...(signal ? { signal } : {}),
+      responseConstraint: schema,
+      omitResponseConstraintInput: true,
+    });
   }
 }
 
 async function fits(session: ChromeLanguageModelSession, prompt: string, schema: object): Promise<boolean> {
-  const usage = await session.measureContextUsage(prompt, { responseConstraint: schema, omitResponseConstraintInput: true });
+  const usage = await session.measureContextUsage(prompt, {
+    responseConstraint: schema,
+    omitResponseConstraintInput: true,
+  });
   return usage <= Math.max(1, Math.floor((session.contextWindow - session.contextUsage) * CONTEXT_FRACTION));
 }
 
-async function fitChunks(session: ChromeLanguageModelSession, inputs: readonly string[], schema: object, summaries = false): Promise<string[]> {
+async function fitChunks(
+  session: ChromeLanguageModelSession,
+  inputs: readonly string[],
+  schema: object,
+  summaries = false,
+): Promise<string[]> {
   const fitted: string[] = [];
   for (const input of inputs) {
     const prompt = summaryPrompt(input, summaries);
-    if (await fits(session, prompt, schema)) { fitted.push(input); continue; }
+    if (await fits(session, prompt, schema)) {
+      fitted.push(input);
+      continue;
+    }
     const halves = splitNearMiddle(input);
-    if (halves.length < 2) throw new CommitMessageUnavailableError('A diff section is too large for Chrome on-device AI.');
-    fitted.push(...await fitChunks(session, halves, schema, summaries));
-    if (fitted.length > MAX_PROMPTS) throw new CommitMessageUnavailableError('The Git diff needs too many local AI passes.');
+    if (halves.length < 2)
+      throw new CommitMessageUnavailableError('A diff section is too large for Chrome on-device AI.');
+    fitted.push(...(await fitChunks(session, halves, schema, summaries)));
+    if (fitted.length > MAX_PROMPTS)
+      throw new CommitMessageUnavailableError('The Git diff needs too many local AI passes.');
   }
   return fitted;
 }
@@ -198,7 +253,10 @@ async function groupSummaries(session: ChromeLanguageModelSession, summaries: re
   let current = '';
   for (const summary of summaries) {
     const combined = current ? `${current}\n${summary}` : summary;
-    if (await fits(session, summaryPrompt(combined, true), SUMMARY_SCHEMA)) { current = combined; continue; }
+    if (await fits(session, summaryPrompt(combined, true), SUMMARY_SCHEMA)) {
+      current = combined;
+      continue;
+    }
     if (!current) throw new CommitMessageUnavailableError('A local diff summary is too large for Chrome on-device AI.');
     groups.push(current);
     current = summary;
@@ -208,7 +266,10 @@ async function groupSummaries(session: ChromeLanguageModelSession, summaries: re
 }
 
 function splitDiff(diff: string): string[] {
-  const files = diff.split(/(?=^diff --git )/m).map((part) => part.trim()).filter(Boolean);
+  const files = diff
+    .split(/(?=^diff --git )/m)
+    .map((part) => part.trim())
+    .filter(Boolean);
   const sections = files.flatMap((file) => {
     const parts = file.split(/(?=^@@ )/m);
     if (parts.length < 2) return [file];
@@ -241,24 +302,29 @@ function parseProposal(raw: string): CommitProposal {
   const scope = typeof value.scope === 'string' ? value.scope.trim() : '';
   const detail = typeof value.subject === 'string' ? oneLine(value.subject) : '';
   const body = typeof value.body === 'string' ? value.body.trim() : '';
-  if (!TYPES.has(type) || !detail || detail.length > 120 || body.length > 2_000) throw new Error('Chrome AI returned an invalid commit message.');
+  if (!TYPES.has(type) || !detail || detail.length > 120 || body.length > 2_000)
+    throw new Error('Chrome AI returned an invalid commit message.');
   if (scope && !/^[a-z0-9][a-z0-9._/-]*$/.test(scope)) throw new Error('Chrome AI returned an invalid commit scope.');
   return { subject: `${type}${scope ? `(${scope})` : ''}: ${detail}`, body };
 }
 
 function parseSummary(raw: string): string {
   const value = parseObject(raw);
-  if (typeof value.summary !== 'string' || !value.summary.trim()) throw new Error('Chrome AI returned an invalid diff summary.');
+  if (typeof value.summary !== 'string' || !value.summary.trim())
+    throw new Error('Chrome AI returned an invalid diff summary.');
   return value.summary.trim();
 }
 
 function parseObject(raw: string): Record<string, unknown> {
   const value = JSON.parse(raw) as unknown;
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Chrome AI returned invalid structured output.');
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new Error('Chrome AI returned invalid structured output.');
   return value as Record<string, unknown>;
 }
 
-function oneLine(value: string): string { return value.replace(/\s+/g, ' ').trim().replace(/[.]$/, ''); }
+function oneLine(value: string): string {
+  return value.replace(/\s+/g, ' ').trim().replace(/[.]$/, '');
+}
 
 function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');

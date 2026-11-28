@@ -1,10 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { commentRevision, createSelector, locateComments, locateSelector, parseComments, stripCommentMarkup, type CommentThread } from './index.js';
+import {
+  commentRevision,
+  createSelector,
+  locateComments,
+  locateSelector,
+  parseComments,
+  stripCommentMarkup,
+  type CommentThread,
+} from './index.js';
 
 const source = '# Title\n\nComment this prose.\n';
 const from = source.indexOf('this');
 const selector = createSelector(source, { from, to: from + 4 });
-const thread: CommentThread = { id: 'abc-123', selector, status: 'open', createdAt: '2026-01-01', updatedAt: '2026-01-01', messages: [{ id: 'msg-1', author: { actorId: 'ada', displayName: 'Ada' }, body: 'Check wording', createdAt: '2026-01-01' }] };
+const thread: CommentThread = {
+  id: 'abc-123',
+  selector,
+  status: 'open',
+  createdAt: '2026-01-01',
+  updatedAt: '2026-01-01',
+  messages: [
+    { id: 'msg-1', author: { actorId: 'ada', displayName: 'Ada' }, body: 'Check wording', createdAt: '2026-01-01' },
+  ],
+};
 
 describe('sidecar anchors', () => {
   it('follows an unchanged passage across insertions without changing metadata', () => {
@@ -17,12 +34,18 @@ describe('sidecar anchors', () => {
   it('detaches edited, deleted and ambiguous passages instead of trusting stale offsets', () => {
     expect(locateComments(source.replace('this', 'that'), [thread]).orphans).toEqual([thread.id]);
     expect(locateSelector('this and this', { ...selector, prefix: '', suffix: '' })).toBeUndefined();
-    expect(locateSelector('prefix this suffix; this other', { ...selector, prefix: 'prefix ', suffix: ' suffix' })).toEqual({ from: 7, to: 11 });
+    expect(
+      locateSelector('prefix this suffix; this other', { ...selector, prefix: 'prefix ', suffix: ' suffix' }),
+    ).toEqual({ from: 7, to: 11 });
   });
 
   it('flags a merged resolution when the reviewed context changes', async () => {
     const revision = await commentRevision(source, 'a'.repeat(40));
-    const resolved: CommentThread = { ...thread, status: 'resolved', resolution: { revision, selector, at: '2026-01-02', author: thread.messages[0]!.author } };
+    const resolved: CommentThread = {
+      ...thread,
+      status: 'resolved',
+      resolution: { revision, selector, at: '2026-01-02', author: thread.messages[0]!.author },
+    };
     expect(locateComments(source, [resolved]).needsReview).toEqual([]);
     expect(locateComments(source.replace('prose', 'claim'), [resolved]).needsReview).toEqual([thread.id]);
     expect((await commentRevision(source + 'changed', revision.commit)).contentHash).not.toBe(revision.contentHash);

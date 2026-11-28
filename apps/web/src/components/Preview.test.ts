@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { mapRenderedOffset, mapSourceOffset, opensExternalPage, protectLocalObjectUrls, trustedDoiUrl } from './preview-utils.js';
+import {
+  mapRenderedOffset,
+  mapSourceOffset,
+  opensExternalPage,
+  protectLocalObjectUrls,
+  trustedDoiUrl,
+} from './preview-utils.js';
 
 describe('preview local resources', () => {
   it('protects only Markroot-created object URLs while HTML is sanitized', () => {
@@ -30,9 +36,13 @@ describe('preview local resources', () => {
     const to = from + 'carefully written'.length;
 
     expect(mapRenderedOffset(source, rendered, from)).toBe(source.indexOf('carefully'));
-    expect(mapRenderedOffset(source, rendered, to)).toBe(source.indexOf('carefully written') + 'carefully written'.length);
+    expect(mapRenderedOffset(source, rendered, to)).toBe(
+      source.indexOf('carefully written') + 'carefully written'.length,
+    );
     expect(mapSourceOffset(source, rendered, source.indexOf('carefully'))).toBe(from);
-    expect(mapSourceOffset(source, rendered, source.indexOf('carefully written') + 'carefully written'.length)).toBe(to);
+    expect(mapSourceOffset(source, rendered, source.indexOf('carefully written') + 'carefully written'.length)).toBe(
+      to,
+    );
   });
 });
 
@@ -40,7 +50,10 @@ describe('preview workspace links', () => {
   it('resolves document-relative links inside the folder only', async () => {
     const { resolveWorkspaceLink } = await import('./preview-utils.js');
     expect(resolveWorkspaceLink('chapter2.md', 'docs/chapter1.md')).toEqual({ path: 'docs/chapter2.md' });
-    expect(resolveWorkspaceLink('../notes/a%20b.qmd?x=1#sec-intro', 'docs/chapter1.md')).toEqual({ path: 'notes/a b.qmd', fragment: 'sec-intro' });
+    expect(resolveWorkspaceLink('../notes/a%20b.qmd?x=1#sec-intro', 'docs/chapter1.md')).toEqual({
+      path: 'notes/a b.qmd',
+      fragment: 'sec-intro',
+    });
     expect(resolveWorkspaceLink('../../outside.md', 'docs/chapter1.md')).toBeUndefined();
     expect(resolveWorkspaceLink('https://example.org', 'a.md')).toBeUndefined();
     expect(resolveWorkspaceLink('javascript:alert(1)', 'a.md')).toBeUndefined();

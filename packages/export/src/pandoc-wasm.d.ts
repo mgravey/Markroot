@@ -6,5 +6,9 @@ declare module 'pandoc-wasm' {
     files: Record<string, string | Blob>;
     mediaFiles: Record<string, Blob>;
   }
-  export function convert(options: Record<string, unknown>, stdin: string | null, files: Record<string, string | Blob>): Promise<PandocResult>;
+  export function convert(
+    options: Record<string, unknown>,
+    stdin: string | null,
+    files: Record<string, string | Blob>,
+  ): Promise<PandocResult>;
 }

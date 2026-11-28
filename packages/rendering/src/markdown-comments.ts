@@ -59,4 +59,3 @@ export function maskMarkdownHtmlComments(source: string): string {
   }
   return output;
 }
-

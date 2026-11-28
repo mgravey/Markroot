@@ -9,15 +9,40 @@ import { mapDocumentBlocks, splitLines, type DocumentBlockKind, type DocumentSna
 import { maskMarkdownHtmlComments } from './markdown-comments.js';
 import { citationTextLabel } from './citation-label.js';
 export { maskMarkdownHtmlComments } from './markdown-comments.js';
-export { documentStatistics, DocumentStatisticsCalculator, countWords, type DocumentStatistics, type StatisticsOptions, type TextStatistics, type SectionStatistics } from './statistics.js';
+export {
+  documentStatistics,
+  DocumentStatisticsCalculator,
+  countWords,
+  type DocumentStatistics,
+  type StatisticsOptions,
+  type TextStatistics,
+  type SectionStatistics,
+} from './statistics.js';
 
 export { IMAGE_REFERENCE, documentResourceReferences, type DocumentResourceReference } from './quarto.js';
 
-export interface RenderDependency { readonly path: string; readonly content: string | Blob; /** Borrowed URL; the caller owns its lifetime. */ readonly objectUrl?: string }
+export interface RenderDependency {
+  readonly path: string;
+  readonly content: string | Blob;
+  /** Borrowed URL; the caller owns its lifetime. */ readonly objectUrl?: string;
+}
 export type RenderCitationName = { readonly family: string; readonly given?: string } | { readonly literal: string };
-export interface RenderCitation { readonly key: string; readonly title?: string; readonly author?: string; readonly authors?: readonly RenderCitationName[]; readonly year?: string; readonly doi?: string }
+export interface RenderCitation {
+  readonly key: string;
+  readonly title?: string;
+  readonly author?: string;
+  readonly authors?: readonly RenderCitationName[];
+  readonly year?: string;
+  readonly doi?: string;
+}
 /** `allowRemoteResources` must be `true` for remote http(s) images to keep their `src`; otherwise they become placeholders. */
-export interface RenderRequest { readonly snapshot: DocumentSnapshot; readonly workspacePaths?: readonly string[]; readonly dependencies?: readonly RenderDependency[]; readonly citations?: readonly RenderCitation[]; readonly allowRemoteResources?: boolean }
+export interface RenderRequest {
+  readonly snapshot: DocumentSnapshot;
+  readonly workspacePaths?: readonly string[];
+  readonly dependencies?: readonly RenderDependency[];
+  readonly citations?: readonly RenderCitation[];
+  readonly allowRemoteResources?: boolean;
+}
 export interface DocumentOutlineItem {
   readonly id: string;
   readonly blockId: string;
@@ -46,13 +71,20 @@ const markdown = new MarkdownIt({ html: false, linkify: true, typographer: true,
 markdown.renderer.rules.code_inline = (tokens, index) => {
   const content = tokens[index]!.content;
   const expression = /^(?:r|\{r\})\s+([\s\S]*)$/.exec(content);
-  return expression ? `<code class="inline-expression" title="Inline R expression — not executed">${escapeHtml(expression[1]!)}</code>` : `<code>${escapeHtml(content)}</code>`;
+  return expression
+    ? `<code class="inline-expression" title="Inline R expression — not executed">${escapeHtml(expression[1]!)}</code>`
+    : `<code>${escapeHtml(content)}</code>`;
 };
 const REFERENCES_PLACEHOLDER = '<div data-markroot-references-placeholder="true"></div>';
 const RENDER_CACHE_LIMIT = 4000;
 
 type OutlineDraft = Omit<DocumentOutlineItem, 'blockId'>;
-interface Counters { readonly figure: number; readonly table: number; readonly equation: number; readonly sections: readonly number[] }
+interface Counters {
+  readonly figure: number;
+  readonly table: number;
+  readonly equation: number;
+  readonly sections: readonly number[];
+}
 /** A block rendered at source offset 0, plus every side effect needed to replay it against the document state. */
 interface BlockRender {
   readonly html: string;
@@ -76,7 +108,13 @@ interface ScholarlyState {
   labels: [string, string][];
 }
 
-interface RenderContext { readonly citations: ReadonlyMap<string, RenderCitation>; readonly state: ScholarlyState; readonly quarto: QuartoDocument; readonly nested?: boolean; readonly figureBody?: boolean }
+interface RenderContext {
+  readonly citations: ReadonlyMap<string, RenderCitation>;
+  readonly state: ScholarlyState;
+  readonly quarto: QuartoDocument;
+  readonly nested?: boolean;
+  readonly figureBody?: boolean;
+}
 
 const citationGenerations = new WeakMap<readonly RenderCitation[], number>();
 let nextCitationGeneration = 1;
@@ -95,9 +133,16 @@ export class BasicDocumentEngine implements DocumentEngine {
     const citationGeneration = citationGenerations.get(citationList)!;
     const quarto = prepareQuartoDocument(request.snapshot, request.workspacePaths ?? []);
     const state: ScholarlyState = {
-      figure: 0, table: 0, equation: 0, sections: [0, 0, 0, 0, 0, 0],
+      figure: 0,
+      table: 0,
+      equation: 0,
+      sections: [0, 0, 0, 0, 0, 0],
       numberSections: quarto.numberSections,
-      usedIds: new Set(), citations: [], outline: [], ids: [], labels: [],
+      usedIds: new Set(),
+      citations: [],
+      outline: [],
+      ids: [],
+      labels: [],
     };
     const citations = new Set<string>();
     const outline: DocumentOutlineItem[] = [];
@@ -106,24 +151,34 @@ export class BasicDocumentEngine implements DocumentEngine {
     let lastYield = Date.now();
     for (const block of blocks) {
       if (block.kind === 'frontmatter') continue;
-      if (Date.now() - lastYield > 12) { await new Promise((resolve) => setTimeout(resolve, 0)); lastYield = Date.now(); }
+      if (Date.now() - lastYield > 12) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        lastYield = Date.now();
+      }
       throwIfAborted(context);
       const blockSource = stripCommentMarkup(block.text);
       const renderable = block.kind === 'code' ? blockSource : maskMarkdownHtmlComments(blockSource);
       const rendered = this.renderCached(block.kind, renderable, citationGeneration, citationMap, state, quarto);
       rendered.citations.forEach((key) => citations.add(key));
       rendered.outline.forEach((item) => outline.push({ ...item, blockId: block.id, from: item.from + block.from }));
-      rendered.labels.forEach(([id, label]) => { if (!labels.has(id)) labels.set(id, label); });
+      rendered.labels.forEach(([id, label]) => {
+        if (!labels.has(id)) labels.set(id, label);
+      });
       // Fallback IDs historically counted all preceding outline entries (including figures/tables).
-      const headingHtml = rendered.html.replace(/data-markroot-legacy-heading=""/g, `data-markroot-legacy-heading="mr-section-${outline.length - rendered.outline.length + 1}"`);
-      sections.push(`<section class="mr-block mr-${block.kind}${rendered.html ? '' : ' mr-hidden'}" data-block-id="${block.id}" data-source-from="${block.from}" data-source-to="${block.to}">${shiftSourceOffsets(headingHtml, block.from)}</section>`);
+      const headingHtml = rendered.html.replace(
+        /data-markroot-legacy-heading=""/g,
+        `data-markroot-legacy-heading="mr-section-${outline.length - rendered.outline.length + 1}"`,
+      );
+      sections.push(
+        `<section class="mr-block mr-${block.kind}${rendered.html ? '' : ' mr-hidden'}" data-block-id="${block.id}" data-source-from="${block.from}" data-source-to="${block.to}">${shiftSourceOffsets(headingHtml, block.from)}</section>`,
+      );
     }
     const bodyHtml = sections.join('\n');
     const explicitReferences = bodyHtml.includes(REFERENCES_PLACEHOLDER);
     const references = renderReferences(citations, citationMap, explicitReferences);
     let placed = false;
     const placedHtml = explicitReferences
-      ? bodyHtml.replaceAll(REFERENCES_PLACEHOLDER, () => placed ? '' : (placed = true, references))
+      ? bodyHtml.replaceAll(REFERENCES_PLACEHOLDER, () => (placed ? '' : ((placed = true), references)))
       : bodyHtml + references;
     const html = resolveCrossReferences(resolveLegacyHeadingAliases(placedHtml, state.usedIds, labels), labels);
     const resources = createResourceUrls(request.dependencies ?? []);
@@ -142,7 +197,14 @@ export class BasicDocumentEngine implements DocumentEngine {
   }
 
   /** Renders one block, reusing a cached result when its text and the numbering state it observes are unchanged. */
-  private renderCached(kind: DocumentBlockKind, source: string, citationGeneration: number, citations: ReadonlyMap<string, RenderCitation>, state: ScholarlyState, quarto: QuartoDocument): BlockRender {
+  private renderCached(
+    kind: DocumentBlockKind,
+    source: string,
+    citationGeneration: number,
+    citations: ReadonlyMap<string, RenderCitation>,
+    state: ScholarlyState,
+    quarto: QuartoDocument,
+  ): BlockRender {
     const key = `${kind}\u0000${state.numberSections ? 1 : 0}:${state.figure}:${state.table}:${state.equation}:${state.sections.join('.')}:${citationGeneration}\u0000${kind === 'code' || kind === 'div' ? chunkCacheKey(source, quarto) : ''}\u0000${source}`;
     let entry = this.cache.get(key);
     if (entry && identifiersStillResolve(entry.ids, state.usedIds)) {
@@ -151,11 +213,23 @@ export class BasicDocumentEngine implements DocumentEngine {
     } else {
       Object.assign(state, { citations: [], outline: [], ids: [], labels: [] });
       const html = renderBlock(kind, source, 0, { citations, state, quarto });
-      entry = { html, outline: state.outline, citations: state.citations, ids: state.ids, labels: state.labels, after: { figure: state.figure, table: state.table, equation: state.equation, sections: [...state.sections] } };
+      entry = {
+        html,
+        outline: state.outline,
+        citations: state.citations,
+        ids: state.ids,
+        labels: state.labels,
+        after: { figure: state.figure, table: state.table, equation: state.equation, sections: [...state.sections] },
+      };
     }
     this.cache.set(key, entry);
     if (this.cache.size > RENDER_CACHE_LIMIT) this.cache.delete(this.cache.keys().next().value!);
-    Object.assign(state, { figure: entry.after.figure, table: entry.after.table, equation: entry.after.equation, sections: [...entry.after.sections] });
+    Object.assign(state, {
+      figure: entry.after.figure,
+      table: entry.after.table,
+      equation: entry.after.equation,
+      sections: [...entry.after.sections],
+    });
     return entry;
   }
 }
@@ -172,34 +246,51 @@ function identifiersStillResolve(ids: BlockRender['ids'], used: ReadonlySet<stri
 }
 
 function shiftSourceOffsets(html: string, from: number): string {
-  return from ? html.replace(/ data-source-offset="(\d+)"/g, (_whole, offset: string) => ` data-source-offset="${Number(offset) + from}"`) : html;
+  return from
+    ? html.replace(
+        / data-source-offset="(\d+)"/g,
+        (_whole, offset: string) => ` data-source-offset="${Number(offset) + from}"`,
+      )
+    : html;
 }
 
 /** Real ID spans work with Preview's querySelector and preserve block/source navigation. */
-function resolveLegacyHeadingAliases(html: string, primaryIds: ReadonlySet<string>, labels: Map<string, string>): string {
+function resolveLegacyHeadingAliases(
+  html: string,
+  primaryIds: ReadonlySet<string>,
+  labels: Map<string, string>,
+): string {
   // Bibliography and other generated ids must be reserved as well as numbered block ids.
   const used = new Set([...primaryIds, ...[...html.matchAll(/ id="([^"]*)"/g)].map((match) => match[1]!)]);
-  return html.replace(/<span data-markroot-legacy-heading="([^"]*)" data-primary-id="([^"]*)" data-source-offset="(\d+)"><\/span>/g, (_whole, base: string, primary: string, offset: string) => {
-    const legacy = decodeURIComponent(base);
-    const id = decodeURIComponent(primary);
-    if (legacy === id) return '';
-    let alias = legacy;
-    let suffix = 2;
-    while (used.has(alias)) alias = `${legacy}-${suffix++}`;
-    used.add(alias);
-    const label = labels.get(id);
-    if (label) labels.set(alias, label);
-    return `<span id="${escapeAttribute(alias)}" data-source-offset="${offset}" aria-hidden="true"></span>`;
-  });
+  return html.replace(
+    /<span data-markroot-legacy-heading="([^"]*)" data-primary-id="([^"]*)" data-source-offset="(\d+)"><\/span>/g,
+    (_whole, base: string, primary: string, offset: string) => {
+      const legacy = decodeURIComponent(base);
+      const id = decodeURIComponent(primary);
+      if (legacy === id) return '';
+      let alias = legacy;
+      let suffix = 2;
+      while (used.has(alias)) alias = `${legacy}-${suffix++}`;
+      used.add(alias);
+      const label = labels.get(id);
+      if (label) labels.set(alias, label);
+      return `<span id="${escapeAttribute(alias)}" data-source-offset="${offset}" aria-hidden="true"></span>`;
+    },
+  );
 }
 
 /** Cross-references are resolved after all blocks render, from the numbers the renderer actually assigned. */
 function resolveCrossReferences(html: string, labels: ReadonlyMap<string, string>): string {
-  return html.replace(/<a class="crossref" data-xref="([^"]*)" data-source-offset="(\d+)"><\/a>/g, (_whole, encoded: string, offset: string) => {
-    const key = decodeURIComponent(encoded);
-    const label = labels.get(key);
-    return label ? `<a class="crossref" href="#${escapeAttribute(key)}" data-source-offset="${offset}">${escapeHtml(label)}</a>` : escapeHtml(`@${key}`);
-  });
+  return html.replace(
+    /<a class="crossref" data-xref="([^"]*)" data-source-offset="(\d+)"><\/a>/g,
+    (_whole, encoded: string, offset: string) => {
+      const key = decodeURIComponent(encoded);
+      const label = labels.get(key);
+      return label
+        ? `<a class="crossref" href="#${escapeAttribute(key)}" data-source-offset="${offset}">${escapeHtml(label)}</a>`
+        : escapeHtml(`@${key}`);
+    },
+  );
 }
 
 const CODE_OR_LINK = String.raw`(?<!\x60)(?<ticks>\x60+)(?!\x60)[\s\S]*?(?<!\x60)\k<ticks>(?!\x60)|<[A-Za-z][A-Za-z0-9+.\-]{1,31}:[^\s<>]*>|\]\((?:<[^>\n]*>|[^\s()<>]*(?:\([^\s()<>]*\)[^\s()<>]*)*)(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)|^ {0,3}\[[^\]\n]+\]:[ \t]*\S+|\b(?:https?|ftp):\/\/[^\s<>]+`;
@@ -212,20 +303,33 @@ const INLINE_MATH = String.raw`(?<![\\$])\$(?![\s$])(?<math>[^$\n]*?[^\s\\$])\$(
 const BRACKET_CITATION = String.raw`\[(?<cites>[^\[\]]*?(?<![\p{L}\p{N}_])@${CITATION_KEY}[^\[\]]*)\](?![(\[])`;
 const TEXT_CITATION = String.raw`(?<![\p{L}\p{N}_\\@])@(?<key>${CITATION_KEY})`;
 /** Code spans, autolinks and link destinations come first so they are copied verbatim instead of being scanned. */
-const SCHOLARLY_PATTERN = new RegExp(`${CODE_OR_LINK}|${IMAGE}|${DISPLAY_MATH}|${INLINE_MATH}|${BRACKET_CITATION}|${TEXT_CITATION}`, 'gmu');
+const SCHOLARLY_PATTERN = new RegExp(
+  `${CODE_OR_LINK}|${IMAGE}|${DISPLAY_MATH}|${INLINE_MATH}|${BRACKET_CITATION}|${TEXT_CITATION}`,
+  'gmu',
+);
 const CAPTION_PATTERN = new RegExp(`${CODE_OR_LINK}|${INLINE_MATH}|${BRACKET_CITATION}|${TEXT_CITATION}`, 'gmu');
 const CITATION_KEYS = new RegExp(String.raw`(?<![\p{L}\p{N}_])@(${CITATION_KEY})`, 'gu');
 const CROSSREF_PREFIX = /^(?:fig|tbl|eq|sec)-/;
 
-interface Token { readonly html: string; readonly raw: string }
+interface Token {
+  readonly html: string;
+  readonly raw: string;
+}
 
 /**
  * Substitutes placeholder tokens in text content only. Inside tags (attribute values)
  * and code elements a token is restored as its escaped source text.
  */
 function restoreTokens(html: string, tokens: readonly Token[]): string {
-  const raw = (value: string) => value.replace(/\ue000(\d+)\ue001/g, (marker, index: string) => tokens[Number(index)] ? escapeHtml(tokens[Number(index)]!.raw) : marker);
-  return html.replace(/<(code|pre)\b[^>]*>[\s\S]*?<\/\1>|<[^>]*>|\ue000(\d+)\ue001/g, (whole, _tag: string | undefined, index: string | undefined) => index !== undefined ? tokens[Number(index)]?.html ?? whole : raw(whole));
+  const raw = (value: string) =>
+    value.replace(/\ue000(\d+)\ue001/g, (marker, index: string) =>
+      tokens[Number(index)] ? escapeHtml(tokens[Number(index)]!.raw) : marker,
+    );
+  return html.replace(
+    /<(code|pre)\b[^>]*>[\s\S]*?<\/\1>|<[^>]*>|\ue000(\d+)\ue001/g,
+    (whole, _tag: string | undefined, index: string | undefined) =>
+      index !== undefined ? (tokens[Number(index)]?.html ?? whole) : raw(whole),
+  );
 }
 
 function renderBlock(kind: string, source: string, from: number, context: RenderContext): string {
@@ -241,24 +345,50 @@ function renderChunk(source: string, from: number, context: RenderContext): stri
   if (!chunk) return markdown.render(source);
   const { options, label } = chunk;
   if (options.include === false) return '';
-  const sourceHtml = options.echo === false ? '' : options.echo === 'fenced'
-    ? `<pre><code>${escapeHtml(source.trimEnd())}</code></pre>`
-    : `<pre><code class="language-${escapeAttribute(chunk.language)}">${escapeHtml(chunk.code)}</code></pre>`;
+  const sourceHtml =
+    options.echo === false
+      ? ''
+      : options.echo === 'fenced'
+        ? `<pre><code>${escapeHtml(source.trimEnd())}</code></pre>`
+        : `<pre><code class="language-${escapeAttribute(chunk.language)}">${escapeHtml(chunk.code)}</code></pre>`;
   if (options.eval === false || options.output === false || options.results === 'hide') return sourceHtml;
   if (label?.startsWith('fig-')) {
     const { state } = context;
     state.figure += 1;
     const id = uniqueIdentifier(label, state);
     state.labels.push([id, `Figure ${state.figure}`]);
-    const caption = chunk.caption ? renderCaptionInline(chunk.caption, from, context).replace(/ data-source-offset="\d+"/g, ` data-source-offset="${from}"`) : chunk.computedCaption ? '<span class="computed-caption">Caption computed by code (not executed)</span>' : '';
-    state.outline.push({ id, from, kind: 'figure', label: stripInlineMarkup(chunk.caption ?? '') || `Figure ${state.figure}`, number: String(state.figure) });
-    const width = typeof options['out-width'] === 'string' && /^\d+(?:\.\d+)?%$/.test(options['out-width']) ? ` data-figure-width="${options['out-width']}"` : '';
-    const image = chunk.image ? `<img src="${escapeHtml(chunk.image.reference)}" alt="${escapeHtml(stripInlineMarkup(chunk.caption ?? label))}"${width}>` : '<div class="chunk-figure-placeholder">Figure produced by code (not executed)</div>';
+    const caption = chunk.caption
+      ? renderCaptionInline(chunk.caption, from, context).replace(
+          / data-source-offset="\d+"/g,
+          ` data-source-offset="${from}"`,
+        )
+      : chunk.computedCaption
+        ? '<span class="computed-caption">Caption computed by code (not executed)</span>'
+        : '';
+    state.outline.push({
+      id,
+      from,
+      kind: 'figure',
+      label: stripInlineMarkup(chunk.caption ?? '') || `Figure ${state.figure}`,
+      number: String(state.figure),
+    });
+    const width =
+      typeof options['out-width'] === 'string' && /^\d+(?:\.\d+)?%$/.test(options['out-width'])
+        ? ` data-figure-width="${options['out-width']}"`
+        : '';
+    const image = chunk.image
+      ? `<img src="${escapeHtml(chunk.image.reference)}" alt="${escapeHtml(stripInlineMarkup(chunk.caption ?? label))}"${width}>`
+      : '<div class="chunk-figure-placeholder">Figure produced by code (not executed)</div>';
     return `${sourceHtml}<figure id="${escapeAttribute(id)}" data-source-offset="${from}">${image}<figcaption><span class="figure-label">Figure ${state.figure}.</span>${caption ? ` ${caption}` : ''}</figcaption></figure>`;
   }
   // Labels signal intentional output, except conventional setup/configuration chunks.
-  const outputIntent = options.results === 'asis' || (label && !/^(?:setup|settings|config|options|packages|libraries|helpers|init)(?:[-_]|$)/i.test(label)) || options.output === true;
-  return sourceHtml || !outputIntent ? sourceHtml : `<p class="chunk-output-placeholder">Output of chunk${label ? ` ‘${escapeHtml(label)}’` : ''} is not available — code is not executed</p>`;
+  const outputIntent =
+    options.results === 'asis' ||
+    (label && !/^(?:setup|settings|config|options|packages|libraries|helpers|init)(?:[-_]|$)/i.test(label)) ||
+    options.output === true;
+  return sourceHtml || !outputIntent
+    ? sourceHtml
+    : `<p class="chunk-output-placeholder">Output of chunk${label ? ` ‘${escapeHtml(label)}’` : ''} is not available — code is not executed</p>`;
 }
 
 function renderCaptionReference(key: string, offset: number, context: RenderContext): string | undefined {
@@ -267,7 +397,9 @@ function renderCaptionReference(key: string, offset: number, context: RenderCont
     context.state.citations.push(key);
     return `<span class="citation citation-text" data-source-offset="${offset}">${citationAnchor(citation, key, citationLabel(citation, key, true))}</span>`;
   }
-  return CROSSREF_PREFIX.test(key) ? `<a class="crossref" data-xref="${encodeURIComponent(key)}" data-source-offset="${offset}"></a>` : undefined;
+  return CROSSREF_PREFIX.test(key)
+    ? `<a class="crossref" data-xref="${encodeURIComponent(key)}" data-source-offset="${offset}"></a>`
+    : undefined;
 }
 
 /** Renders a fenced div's body as nested blocks so code, tables and inner divs keep their own rules. */
@@ -288,14 +420,30 @@ function renderDiv(source: string, from: number, context: RenderContext): string
     const last = blocks.at(-1);
     const captionBlock = last?.kind === 'paragraph' && !/!\[/.test(last.text) && blocks.length > 1 ? last : undefined;
     const captionSource = attributes.values.get('fig-cap') ?? captionBlock?.text.trim() ?? '';
-    state.outline.push({ id, from, kind: 'figure', label: stripInlineMarkup(captionSource) || `Figure ${number}`, number: String(number) });
-    const content = blocks.filter((block) => block !== captionBlock)
-      .map((block) => renderBlock(block.kind, block.text, from + opening.length + block.from, { ...context, nested: true, figureBody: true })).join('');
+    state.outline.push({
+      id,
+      from,
+      kind: 'figure',
+      label: stripInlineMarkup(captionSource) || `Figure ${number}`,
+      number: String(number),
+    });
+    const content = blocks
+      .filter((block) => block !== captionBlock)
+      .map((block) =>
+        renderBlock(block.kind, block.text, from + opening.length + block.from, {
+          ...context,
+          nested: true,
+          figureBody: true,
+        }),
+      )
+      .join('');
     const caption = renderCaptionInline(captionSource, from + opening.length + (captionBlock?.from ?? 0), context);
     return `<figure id="${escapeAttribute(id)}" data-source-offset="${from}">${content}<figcaption><span class="figure-label">Figure ${number}.</span>${caption ? ` ${caption}` : ''}</figcaption></figure>`;
   }
   const content = blocks
-    .map((block) => renderBlock(block.kind, block.text, from + opening.length + block.from, { ...context, nested: true }))
+    .map((block) =>
+      renderBlock(block.kind, block.text, from + opening.length + block.from, { ...context, nested: true }),
+    )
     .join('');
   const columns = attributes.values.get('layout-ncol');
   if (columns && /^[2-4]$/.test(columns)) return `<div class="figure-layout layout-cols-${columns}">${content}</div>`;
@@ -321,17 +469,31 @@ function renderScholarlyMarkdown(source: string, blockFrom: number, context: Ren
       if (context.figureBody && !parsePandocAttributes(groups.attrs).id) {
         const attrs = parsePandocAttributes(groups.attrs);
         const title = groups.title ? ` title="${escapeHtml(groups.title)}"` : '';
-        const width = safeCssLength(attrs.values.get('width')) ? ` data-figure-width="${escapeHtml(attrs.values.get('width')!)}"` : '';
-        prepared += token(`<img src="${escapeHtml(unwrapReference(groups.src!))}" alt="${escapeHtml(attrs.values.get('fig-alt') ?? stripInlineMarkup(groups.alt))}" data-source-offset="${offset}"${width}${title}>`, match[0]);
+        const width = safeCssLength(attrs.values.get('width'))
+          ? ` data-figure-width="${escapeHtml(attrs.values.get('width')!)}"`
+          : '';
+        prepared += token(
+          `<img src="${escapeHtml(unwrapReference(groups.src!))}" alt="${escapeHtml(attrs.values.get('fig-alt') ?? stripInlineMarkup(groups.alt))}" data-source-offset="${offset}"${width}${title}>`,
+          match[0],
+        );
         continue;
       }
-      if (!groups.alt && !groups.attrs) { prepared += match[0]; continue; }
+      if (!groups.alt && !groups.attrs) {
+        prepared += match[0];
+        continue;
+      }
       state.figure += 1;
       const attributes = parsePandocAttributes(groups.attrs);
       const figureId = uniqueIdentifier(attributes.id ?? `mr-figure-${state.figure}`, state);
       if (attributes.id && CROSSREF_PREFIX.test(attributes.id)) state.labels.push([figureId, `Figure ${state.figure}`]);
       const figureLabel = stripInlineMarkup(groups.alt) || `Figure ${state.figure}`;
-      state.outline.push({ id: figureId, from: offset, kind: 'figure', label: figureLabel, number: String(state.figure) });
+      state.outline.push({
+        id: figureId,
+        from: offset,
+        kind: 'figure',
+        label: figureLabel,
+        number: String(state.figure),
+      });
       const caption = renderCaptionInline(groups.alt, offset + 2, context);
       const title = groups.title ? `title="${escapeHtml(groups.title)}"` : '';
       const alignment = figureAlignment(attributes.values.get('fig-align'));
@@ -341,20 +503,35 @@ function renderScholarlyMarkdown(source: string, blockFrom: number, context: Ren
         `src="${escapeHtml(unwrapReference(groups.src!))}"`,
         `alt="${escapeHtml(attributes.values.get('fig-alt') ?? stripInlineMarkup(groups.alt))}"`,
         title,
-        safeCssLength(attributes.values.get('width')) ? `data-figure-width="${escapeHtml(attributes.values.get('width')!)}"` : '',
-        safeCssLength(attributes.values.get('height')) ? `data-figure-height="${escapeHtml(attributes.values.get('height')!)}"` : '',
-      ].filter(Boolean).join(' ');
+        safeCssLength(attributes.values.get('width'))
+          ? `data-figure-width="${escapeHtml(attributes.values.get('width')!)}"`
+          : '',
+        safeCssLength(attributes.values.get('height'))
+          ? `data-figure-height="${escapeHtml(attributes.values.get('height')!)}"`
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
       const image = `<img ${imageAttributes}>`;
       const figureCaption = `<figcaption><span class="figure-label">Figure ${state.figure}.</span>${caption ? ` ${caption}` : ''}</figcaption>`;
       const content = captionLocation === 'top' ? `${figureCaption}${image}` : `${image}${figureCaption}`;
-      prepared += token(`<figure id="${escapeAttribute(figureId)}"${figureClass} data-source-offset="${offset}" data-caption-location="${captionLocation}">${content}</figure>`, match[0]);
+      prepared += token(
+        `<figure id="${escapeAttribute(figureId)}"${figureClass} data-source-offset="${offset}" data-caption-location="${captionLocation}">${content}</figure>`,
+        match[0],
+      );
     } else if (groups.display !== undefined) {
       state.equation += 1;
       const id = groups.eqid ? uniqueIdentifier(groups.eqid, state) : undefined;
       if (id && CROSSREF_PREFIX.test(groups.eqid!)) state.labels.push([id, `Equation ${state.equation}`]);
-      prepared += token(`<span class="math-display"${id ? ` id="${escapeAttribute(id)}"` : ''} data-source-offset="${offset}">${renderMath(groups.display.trim(), true)}<span class="equation-number">(${state.equation})</span></span>`, match[0]);
+      prepared += token(
+        `<span class="math-display"${id ? ` id="${escapeAttribute(id)}"` : ''} data-source-offset="${offset}">${renderMath(groups.display.trim(), true)}<span class="equation-number">(${state.equation})</span></span>`,
+        match[0],
+      );
     } else if (groups.math !== undefined) {
-      prepared += token(`<span class="math-inline" data-source-offset="${offset}">${renderMath(groups.math, false)}</span>`, match[0]);
+      prepared += token(
+        `<span class="math-inline" data-source-offset="${offset}">${renderMath(groups.math, false)}</span>`,
+        match[0],
+      );
     } else if (groups.cites !== undefined) {
       prepared += token(renderBracketCitation(groups.cites, offset, context, true), match[0]);
     } else if (groups.key !== undefined) {
@@ -362,8 +539,15 @@ function renderScholarlyMarkdown(source: string, blockFrom: number, context: Ren
       const citation = citations.get(key);
       if (citation) {
         state.citations.push(key);
-        prepared += token(`<span class="citation citation-text" data-source-offset="${offset}" title="${escapeHtml(displayText(citation.title ?? key))}">${citationAnchor(citation, key, citationLabel(citation, key, true))}</span>`, match[0]);
-      } else if (CROSSREF_PREFIX.test(key)) prepared += token(`<a class="crossref" data-xref="${encodeURIComponent(key)}" data-source-offset="${offset}"></a>`, match[0]);
+        prepared += token(
+          `<span class="citation citation-text" data-source-offset="${offset}" title="${escapeHtml(displayText(citation.title ?? key))}">${citationAnchor(citation, key, citationLabel(citation, key, true))}</span>`,
+          match[0],
+        );
+      } else if (CROSSREF_PREFIX.test(key))
+        prepared += token(
+          `<a class="crossref" data-xref="${encodeURIComponent(key)}" data-source-offset="${offset}"></a>`,
+          match[0],
+        );
       else prepared += match[0];
     } else prepared += match[0];
   }
@@ -372,15 +556,24 @@ function renderScholarlyMarkdown(source: string, blockFrom: number, context: Ren
   html = html
     .replace(/<p>\s*(<figure[\s\S]*?<\/figure>)\s*<\/p>/g, '$1')
     .replace(/<p>\s*(<span class="math-display"[\s\S]*?<\/span>)\s*<\/p>/g, '$1');
-  return context.figureBody ? renderHeadingIdentifiers(html) : renderFigures(renderHeadingIdentifiers(html), blockFrom, state);
+  return context.figureBody
+    ? renderHeadingIdentifiers(html)
+    : renderFigures(renderHeadingIdentifiers(html), blockFrom, state);
 }
 
 function renderBracketCitation(body: string, offset: number, context: RenderContext, withTitle: boolean): string {
   const { citations, state } = context;
   const keys = [...body.matchAll(CITATION_KEYS)].map((item) => item[1]!);
   state.citations.push(...keys);
-  const labels = keys.map((key) => citationAnchor(citations.get(key), key, citationLabel(citations.get(key), key, false)));
-  const title = withTitle ? keys.map((key) => displayText(citations.get(key)?.title ?? '')).filter(Boolean).join('; ') : '';
+  const labels = keys.map((key) =>
+    citationAnchor(citations.get(key), key, citationLabel(citations.get(key), key, false)),
+  );
+  const title = withTitle
+    ? keys
+        .map((key) => displayText(citations.get(key)?.title ?? ''))
+        .filter(Boolean)
+        .join('; ')
+    : '';
   return `<span class="citation" data-source-offset="${offset}"${title ? ` title="${escapeHtml(title)}"` : ''}>(${labels.join('; ')})</span>`;
 }
 
@@ -389,10 +582,14 @@ function renderCaptionInline(source: string, sourceFrom: number, context: Render
   const prepared = source.replace(CAPTION_PATTERN, (whole: string, ...args: unknown[]) => {
     const groups = args.at(-1) as Record<string, string | undefined>;
     const offset = args.at(-3) as number;
-    const html = groups.math !== undefined
-      ? `<span class="math-inline" data-source-offset="${sourceFrom + offset}">${renderMath(groups.math, false)}</span>`
-      : groups.cites !== undefined ? renderBracketCitation(groups.cites, sourceFrom + offset, context, false)
-        : groups.key !== undefined ? renderCaptionReference(groups.key, sourceFrom + offset, context) : undefined;
+    const html =
+      groups.math !== undefined
+        ? `<span class="math-inline" data-source-offset="${sourceFrom + offset}">${renderMath(groups.math, false)}</span>`
+        : groups.cites !== undefined
+          ? renderBracketCitation(groups.cites, sourceFrom + offset, context, false)
+          : groups.key !== undefined
+            ? renderCaptionReference(groups.key, sourceFrom + offset, context)
+            : undefined;
     return html === undefined ? whole : `\ue000${tokens.push({ html, raw: whole }) - 1}\ue001`;
   });
   return restoreTokens(markdown.renderInline(prepared), tokens);
@@ -417,7 +614,10 @@ function renderHeading(source: string, blockFrom: number, context: RenderContext
   if (state.numberSections && !unnumbered) {
     state.sections[level - 1] = (state.sections[level - 1] ?? 0) + 1;
     for (let index = level; index < state.sections.length; index += 1) state.sections[index] = 0;
-    number = state.sections.slice(0, level).filter((value) => value > 0).join('.');
+    number = state.sections
+      .slice(0, level)
+      .filter((value) => value > 0)
+      .join('.');
   }
   state.labels.push([id, number ? `Section ${number}` : 'Section']);
   state.outline.push({ id, from: blockFrom, kind: 'section', label, level, ...(number ? { number } : {}) });
@@ -425,7 +625,10 @@ function renderHeading(source: string, blockFrom: number, context: RenderContext
   const numberHtml = number ? `<span class="section-number">${number}</span> ` : '';
   // Allocate aliases after all primary IDs are known, so an alias cannot change another heading's ID.
   const legacyBase = legacySlugify(label);
-  const legacy = attributes.id || legacyBase === (slugify(label) || 'mr-section') ? '' : `<span data-markroot-legacy-heading="${encodeURIComponent(legacyBase)}" data-primary-id="${encodeURIComponent(id)}" data-source-offset="${blockFrom}"></span>`;
+  const legacy =
+    attributes.id || legacyBase === (slugify(label) || 'mr-section')
+      ? ''
+      : `<span data-markroot-legacy-heading="${encodeURIComponent(legacyBase)}" data-primary-id="${encodeURIComponent(id)}" data-source-offset="${blockFrom}"></span>`;
   return `<h${level} id="${escapeAttribute(id)}"${classes} data-source-offset="${blockFrom}">${legacy}${numberHtml}${renderCaptionInline(headingSource, blockFrom + source.indexOf(headingSource), context)}</h${level}>`;
 }
 
@@ -445,23 +648,37 @@ function renderTableBlock(source: string, blockFrom: number, context: RenderCont
   const fallbackLabel = tableHeaderLabel(lines[0] ?? '') || `Table ${state.table}`;
   const label = stripInlineMarkup(captionSource) || fallbackLabel;
   state.outline.push({ id: tableId, from: blockFrom, kind: 'table', label, number: String(state.table) });
-  const caption = captionSource ? ` ${renderCaptionInline(captionSource, blockFrom + source.lastIndexOf(captionSource), context)}` : '';
+  const caption = captionSource
+    ? ` ${renderCaptionInline(captionSource, blockFrom + source.lastIndexOf(captionSource), context)}`
+    : '';
   tableHtml = tableHtml.trim();
   return `<figure class="table-figure" id="${escapeAttribute(tableId)}" data-source-offset="${blockFrom}"><figcaption><span class="table-label">Table ${state.table}.</span>${caption}</figcaption><div class="table-scroll">${tableHtml}</div></figure>`;
 }
 
 function renderFigures(html: string, blockFrom: number, state: ScholarlyState): string {
-  return html.replace(/<p>\s*(<img\s+[^>]*alt="([^"]*)"[^>]*>)\s*(?:\{#([\p{L}\p{N}_:.\-]+)[^}]*\})?\s*<\/p>/gu, (whole, image: string, caption: string, id: string | undefined) => {
-    if (!caption && !id) return whole;
-    state.figure += 1;
-    const figureId = uniqueIdentifier(id ?? `mr-figure-${state.figure}`, state);
-    if (id && CROSSREF_PREFIX.test(id)) state.labels.push([figureId, `Figure ${state.figure}`]);
-    state.outline.push({ id: figureId, from: blockFrom, kind: 'figure', label: stripInlineMarkup(caption) || `Figure ${state.figure}`, number: String(state.figure) });
-    return `<figure id="${escapeAttribute(figureId)}" data-source-offset="${blockFrom}">${image}<figcaption><span class="figure-label">Figure ${state.figure}.</span> ${caption}</figcaption></figure>`;
-  });
+  return html.replace(
+    /<p>\s*(<img\s+[^>]*alt="([^"]*)"[^>]*>)\s*(?:\{#([\p{L}\p{N}_:.\-]+)[^}]*\})?\s*<\/p>/gu,
+    (whole, image: string, caption: string, id: string | undefined) => {
+      if (!caption && !id) return whole;
+      state.figure += 1;
+      const figureId = uniqueIdentifier(id ?? `mr-figure-${state.figure}`, state);
+      if (id && CROSSREF_PREFIX.test(id)) state.labels.push([figureId, `Figure ${state.figure}`]);
+      state.outline.push({
+        id: figureId,
+        from: blockFrom,
+        kind: 'figure',
+        label: stripInlineMarkup(caption) || `Figure ${state.figure}`,
+        number: String(state.figure),
+      });
+      return `<figure id="${escapeAttribute(figureId)}" data-source-offset="${blockFrom}">${image}<figcaption><span class="figure-label">Figure ${state.figure}.</span> ${caption}</figcaption></figure>`;
+    },
+  );
 }
 
-function createResourceUrls(dependencies: readonly RenderDependency[]): { urls: ReadonlyMap<string, string>; objectUrls: readonly string[] } {
+function createResourceUrls(dependencies: readonly RenderDependency[]): {
+  urls: ReadonlyMap<string, string>;
+  objectUrls: readonly string[];
+} {
   const urls = new Map<string, string>();
   const objectUrls: string[] = [];
   if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return { urls, objectUrls };
@@ -477,26 +694,43 @@ function createResourceUrls(dependencies: readonly RenderDependency[]): { urls: 
 }
 
 /** Maps local images to object URLs, flags missing ones and, unless allowed, blocks remote images without fetching them. */
-function replaceResourceUrls(html: string, resources: ReadonlyMap<string, string>, allowRemoteResources: boolean): string {
-  return html.replace(/<img\b([^>]*?)\bsrc="([^"]+)"([^>]*)>/g, (whole, before: string, path: string, after: string) => {
-    const local = resources.get(path.replace(/^\.\//, ''));
-    if (local) return `<img${before}src="${local}" data-image-source="${escapeHtml(path)}"${after}>`;
-    const alt = /\balt="([^"]*)"/.exec(whole)?.[1] ?? '';
-    if (/^(?:https?:)?\/\//i.test(path)) {
-      return allowRemoteResources ? whole : `<span class="remote-resource-placeholder" role="img" data-remote-resource-blocked="true" aria-label="${alt ? `Remote image blocked: ${alt}` : 'Remote image blocked'}">${alt ? `Remote image blocked: ${alt}` : 'Remote image blocked'}</span>`;
-    }
-    if (/^(?:[a-z][a-z0-9+.-]*:|#)/i.test(path)) return whole;
-    return `<span class="image-missing" role="img" aria-label="Image unavailable: ${escapeHtml(alt || path)}"><strong>Image unavailable</strong><code>${escapeHtml(path)}</code></span>`;
-  });
+function replaceResourceUrls(
+  html: string,
+  resources: ReadonlyMap<string, string>,
+  allowRemoteResources: boolean,
+): string {
+  return html.replace(
+    /<img\b([^>]*?)\bsrc="([^"]+)"([^>]*)>/g,
+    (whole, before: string, path: string, after: string) => {
+      const local = resources.get(path.replace(/^\.\//, ''));
+      if (local) return `<img${before}src="${local}" data-image-source="${escapeHtml(path)}"${after}>`;
+      const alt = /\balt="([^"]*)"/.exec(whole)?.[1] ?? '';
+      if (/^(?:https?:)?\/\//i.test(path)) {
+        return allowRemoteResources
+          ? whole
+          : `<span class="remote-resource-placeholder" role="img" data-remote-resource-blocked="true" aria-label="${alt ? `Remote image blocked: ${alt}` : 'Remote image blocked'}">${alt ? `Remote image blocked: ${alt}` : 'Remote image blocked'}</span>`;
+      }
+      if (/^(?:[a-z][a-z0-9+.-]*:|#)/i.test(path)) return whole;
+      return `<span class="image-missing" role="img" aria-label="Image unavailable: ${escapeHtml(alt || path)}"><strong>Image unavailable</strong><code>${escapeHtml(path)}</code></span>`;
+    },
+  );
 }
 
-function renderReferences(keys: ReadonlySet<string>, citations: ReadonlyMap<string, RenderCitation>, explicitPlacement = false): string {
-  const entries = [...keys].map((key) => citations.get(key)).filter((citation): citation is RenderCitation => Boolean(citation));
+function renderReferences(
+  keys: ReadonlySet<string>,
+  citations: ReadonlyMap<string, RenderCitation>,
+  explicitPlacement = false,
+): string {
+  const entries = [...keys]
+    .map((key) => citations.get(key))
+    .filter((citation): citation is RenderCitation => Boolean(citation));
   if (!entries.length) return '';
-  const list = `<ol>${entries.map((citation) => {
-    const url = doiUrl(citation.doi);
-    return `<li id="ref-${escapeAttribute(citation.key)}">${escapeHtml(referenceLabel(citation))}${url ? ` <a class="doi-link" href="${escapeHtml(url)}">https://doi.org/${escapeHtml(citation.doi!)}</a>` : ''}</li>`;
-  }).join('')}</ol>`;
+  const list = `<ol>${entries
+    .map((citation) => {
+      const url = doiUrl(citation.doi);
+      return `<li id="ref-${escapeAttribute(citation.key)}">${escapeHtml(referenceLabel(citation))}${url ? ` <a class="doi-link" href="${escapeHtml(url)}">https://doi.org/${escapeHtml(citation.doi!)}</a>` : ''}</li>`;
+    })
+    .join('')}</ol>`;
   return explicitPlacement
     ? `<div class="references references-explicit" id="refs" aria-label="References">${list}</div>`
     : `<section class="references" aria-label="References"><h2>References</h2>${list}</section>`;
@@ -506,11 +740,20 @@ function isReferencesPlaceholder(source: string): boolean {
   const lines = source.trim().split(/\r\n|\r|\n/);
   const opening = /^:{3,}\s*\{([^}]*)\}\s*$/.exec(lines[0] ?? '');
   const closing = /^:{3,}\s*$/.test(lines.at(-1) ?? '');
-  return Boolean(opening && closing && lines.length >= 2 && parsePandocAttributes(opening[1]).id === 'refs' && !lines.slice(1, -1).join('\n').trim());
+  return Boolean(
+    opening &&
+    closing &&
+    lines.length >= 2 &&
+    parsePandocAttributes(opening[1]).id === 'refs' &&
+    !lines.slice(1, -1).join('\n').trim(),
+  );
 }
 
 function renderHeadingIdentifiers(html: string): string {
-  return html.replace(/<(h[1-6])>([\s\S]*?)\s*\{#([\p{L}\p{N}_:.\-]+)\}<\/h[1-6]>/gu, (_whole, tag: string, content: string, id: string) => `<${tag} id="${escapeAttribute(id)}">${content}</${tag}>`);
+  return html.replace(
+    /<(h[1-6])>([\s\S]*?)\s*\{#([\p{L}\p{N}_:.\-]+)\}<\/h[1-6]>/gu,
+    (_whole, tag: string, content: string, id: string) => `<${tag} id="${escapeAttribute(id)}">${content}</${tag}>`,
+  );
 }
 
 function citationLabel(citation: RenderCitation | undefined, key: string, textual: boolean): string {
@@ -524,7 +767,10 @@ function citationAnchor(citation: RenderCitation | undefined, key: string, label
 }
 
 export function doiUrl(doi?: string): string | undefined {
-  const normalized = doi?.trim().replace(/^doi:\s*/i, '').replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '');
+  const normalized = doi
+    ?.trim()
+    .replace(/^doi:\s*/i, '')
+    .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '');
   if (!normalized || !/^10\.\d{4,9}\/\S+$/i.test(normalized)) return undefined;
   const url = new URL('https://doi.org/');
   url.pathname = `/${normalized}`;
@@ -532,20 +778,39 @@ export function doiUrl(doi?: string): string | undefined {
 }
 
 function referenceLabel(citation: RenderCitation): string {
-  return [displayText(citation.author ?? ''), citation.year ? `(${citation.year}).` : undefined, displayText(citation.title ?? '')].filter(Boolean).join(' ');
+  return [
+    displayText(citation.author ?? ''),
+    citation.year ? `(${citation.year}).` : undefined,
+    displayText(citation.title ?? ''),
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
-function stripInlineMarkup(value: string): string { return value.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*_~`]/g, '').replace(/\s+/g, ' ').trim(); }
-function unwrapReference(value: string): string { return value.replace(/^<([\s\S]*)>$/, '$1'); }
+function stripInlineMarkup(value: string): string {
+  return value
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[*_~`]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+function unwrapReference(value: string): string {
+  return value.replace(/^<([\s\S]*)>$/, '$1');
+}
 
-interface PandocAttributes { readonly id?: string; readonly classes: readonly string[]; readonly values: ReadonlyMap<string, string> }
+interface PandocAttributes {
+  readonly id?: string;
+  readonly classes: readonly string[];
+  readonly values: ReadonlyMap<string, string>;
+}
 
 function parsePandocAttributes(source?: string): PandocAttributes {
   let id: string | undefined;
   const classes: string[] = [];
   const values = new Map<string, string>();
   if (source) {
-    const pattern = /(?:^|\s)(#[\p{L}\p{N}_:.\-]+|\.[\p{L}\p{N}_:\-]+|([\p{L}\p{N}_:\-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s]+)))/gu;
+    const pattern =
+      /(?:^|\s)(#[\p{L}\p{N}_:.\-]+|\.[\p{L}\p{N}_:\-]+|([\p{L}\p{N}_:\-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s]+)))/gu;
     for (const match of source.matchAll(pattern)) {
       const token = match[1]!;
       if (token.startsWith('#')) id = token.slice(1);
@@ -560,7 +825,9 @@ function figureAlignment(value?: string): 'left' | 'center' | 'right' | undefine
   return value === 'left' || value === 'center' || value === 'right' ? value : undefined;
 }
 
-function safeCssLength(value?: string): boolean { return Boolean(value && /^(?:auto|\d+(?:\.\d+)?(?:%|px|em|rem|vw|vh)?)$/i.test(value)); }
+function safeCssLength(value?: string): boolean {
+  return Boolean(value && /^(?:auto|\d+(?:\.\d+)?(?:%|px|em|rem|vw|vh)?)$/i.test(value));
+}
 
 /** Claims a document-unique id (escaped only when written) and records the claim for render-cache replay. */
 function uniqueIdentifier(preferred: string, state: ScholarlyState): string {
@@ -574,20 +841,38 @@ function uniqueIdentifier(preferred: string, state: ScholarlyState): string {
 }
 
 function slugify(value: string): string {
-  return value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+  return value
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .normalize('NFC')
+    .toLocaleLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
+    .replace(/^-|-$/g, '');
 }
 
 /** Previous ASCII-only slugs remain addressable through collision-aware aliases. */
 function legacySlugify(value: string): string {
-  return value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return value
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
 }
 
 function tableHeaderLabel(line: string): string {
-  return line.split('|').map((cell) => stripInlineMarkup(cell)).filter(Boolean).slice(0, 3).join(' / ');
+  return line
+    .split('|')
+    .map((cell) => stripInlineMarkup(cell))
+    .filter(Boolean)
+    .slice(0, 3)
+    .join(' / ');
 }
 
 /** Avoid touching ordinary punctuation in names already decoded by the citation provider. */
-function displayText(value: string): string { return /[{}\\]/.test(value) ? decodeLatex(value) : value; }
+function displayText(value: string): string {
+  return /[{}\\]/.test(value) ? decodeLatex(value) : value;
+}
 
 function findMissingImageWarnings(source: string, dependencies: readonly RenderDependency[]): readonly string[] {
   const available = new Set(dependencies.map((dependency) => dependency.path.replace(/^\.\//, '')));
@@ -606,5 +891,9 @@ function findExecutableWarnings(source: string): readonly string[] {
     : [];
 }
 
-function escapeAttribute(value: string): string { return escapeHtml(value).replaceAll("'", '&#39;'); }
-function escapeHtml(value: string): string { return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;'); }
+function escapeAttribute(value: string): string {
+  return escapeHtml(value).replaceAll("'", '&#39;');
+}
+function escapeHtml(value: string): string {
+  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+}

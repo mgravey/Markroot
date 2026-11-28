@@ -4,7 +4,13 @@ import type { RecentProject } from '@markroot/settings';
 export function projectLabels(projects: readonly RecentProject[], parents: ReadonlyMap<string, string> = new Map()) {
   const counts = new Map<string, number>();
   for (const project of projects) counts.set(project.name, (counts.get(project.name) ?? 0) + 1);
-  return projects.map((project) => ({ project, hint: (counts.get(project.name) ?? 0) > 1 ? parents.get(project.id) ?? `Local folder · ${project.id.slice(0, 8)}` : undefined }));
+  return projects.map((project) => ({
+    project,
+    hint:
+      (counts.get(project.name) ?? 0) > 1
+        ? (parents.get(project.id) ?? `Local folder · ${project.id.slice(0, 8)}`)
+        : undefined,
+  }));
 }
 
 export async function projectParentHints(projects: readonly RecentProject[]): Promise<ReadonlyMap<string, string>> {
@@ -14,7 +20,10 @@ export async function projectParentHints(projects: readonly RecentProject[]): Pr
     for (const ancestor of projects) {
       if (ancestor.id === project.id) continue;
       const path = await ancestor.handle.resolve(project.handle).catch(() => null);
-      if (path?.length) { hints.set(project.id, [ancestor.handle.name, ...path.slice(0, -1)].join('/')); break; }
+      if (path?.length) {
+        hints.set(project.id, [ancestor.handle.name, ...path.slice(0, -1)].join('/'));
+        break;
+      }
     }
   }
   return hints;

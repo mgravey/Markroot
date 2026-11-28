@@ -19,7 +19,12 @@ export function blockProgress(position: number, block: { from: number; to: numbe
  * Returns the scroll position that places a point at the viewport midpoint.
  * Browser-like clamping keeps the beginning and end of the document reachable.
  */
-export function centeredScrollTop(currentScrollTop: number, pointInViewport: number, viewportHeight: number, scrollHeight: number): number {
+export function centeredScrollTop(
+  currentScrollTop: number,
+  pointInViewport: number,
+  viewportHeight: number,
+  scrollHeight: number,
+): number {
   const contentPoint = currentScrollTop + pointInViewport;
   const maximum = Math.max(0, scrollHeight - viewportHeight);
   return Math.max(0, Math.min(maximum, contentPoint - viewportHeight / 2));

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { centerPoint, fontStack, isHtmlElement, revealPoint } from './dom-utils.js';
 
-const rect = (top: number, height: number) => ({ top, height, bottom: top + height, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+const rect = (top: number, height: number) =>
+  ({ top, height, bottom: top + height, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
 const element = (top: number, height: number) => ({ getBoundingClientRect: () => rect(top, height) }) as HTMLElement;
-const container = (scrollTop: number) => ({ scrollTop, scrollHeight: 4_000, getBoundingClientRect: () => rect(0, 600) }) as HTMLElement;
+const container = (scrollTop: number) =>
+  ({ scrollTop, scrollHeight: 4_000, getBoundingClientRect: () => rect(0, 600) }) as HTMLElement;
 
 describe('viewer DOM helpers', () => {
   it('maps viewer fonts to stacks', () => {

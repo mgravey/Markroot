@@ -22,7 +22,11 @@ describe('IsomorphicGitRepository', () => {
     await repository.validate();
     expect((await repository.status()).find((item) => item.path === 'paper.md')?.state).toBe('untracked');
     await repository.stage(workspacePath('paper.md'));
-    const oid = await repository.commit('Initial paper', { actorId: 'ada', displayName: 'Ada', email: 'ada@example.test' });
+    const oid = await repository.commit('Initial paper', {
+      actorId: 'ada',
+      displayName: 'Ada',
+      email: 'ada@example.test',
+    });
     expect(oid).toHaveLength(40);
     expect(await repository.readFileAtRef(workspacePath('paper.md'), 'HEAD')).toBe('# First\n');
     expect((await repository.history())[0]?.message).toBe('Initial paper');
@@ -53,7 +57,11 @@ describe('IsomorphicGitRepository', () => {
     expect(candidate?.diff).toContain('Revised guide');
     expect(candidate?.diff).not.toContain('Private notes');
 
-    const oid = await repository.commitCandidate(candidate!, 'docs: revise paper and guide', { actorId: 'ada', displayName: 'Ada', email: 'ada@example.test' });
+    const oid = await repository.commitCandidate(candidate!, 'docs: revise paper and guide', {
+      actorId: 'ada',
+      displayName: 'Ada',
+      email: 'ada@example.test',
+    });
     expect(oid).toHaveLength(40);
     expect(await repository.readFileAtRef(workspacePath('paper.md'), 'HEAD')).toBe('# Revised paper\n');
     expect(await repository.readFileAtRef(workspacePath('guide.md'), 'HEAD')).toBe('# Revised guide\n');
@@ -79,7 +87,9 @@ describe('IsomorphicGitRepository', () => {
     expect(candidate?.diff).toContain('First reply');
     expect(candidate?.diff).not.toContain('other.md');
     await workspace.writeFile(comment, 'body: Changed reply\n');
-    await expect(repository.commitCandidate(candidate!, 'Add comment', author)).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(repository.commitCandidate(candidate!, 'Add comment', author)).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
     expect((await repository.status()).find((entry) => entry.path === comment)?.state).toBe('untracked');
     const fresh = await repository.prepareCommitCandidate(paper, [comment]);
     await repository.commitCandidate(fresh!, 'Add comment', author);
@@ -98,12 +108,24 @@ describe('IsomorphicGitRepository', () => {
     await workspace.writeFile(workspacePath('paper.md'), '# Revised\n');
 
     const candidate = await repository.prepareCommitCandidate(workspacePath('paper.md'));
-    await expect(repository.commitCandidate({ ...candidate!, diffOid: '0'.repeat(40) }, 'docs: revise paper', { actorId: 'ada', displayName: 'Ada', email: 'ada@example.test' })).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(
+      repository.commitCandidate({ ...candidate!, diffOid: '0'.repeat(40) }, 'docs: revise paper', {
+        actorId: 'ada',
+        displayName: 'Ada',
+        email: 'ada@example.test',
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
     expect((await repository.status()).find((item) => item.path === 'paper.md')?.state).toBe('modified');
 
     const fresh = await repository.prepareCommitCandidate(workspacePath('paper.md'));
     await workspace.writeFile(workspacePath('paper.md'), '# Changed again\n');
-    await expect(repository.commitCandidate(fresh!, 'docs: revise paper', { actorId: 'ada', displayName: 'Ada', email: 'ada@example.test' })).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(
+      repository.commitCandidate(fresh!, 'docs: revise paper', {
+        actorId: 'ada',
+        displayName: 'Ada',
+        email: 'ada@example.test',
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
     expect((await repository.history())[0]?.message).toBe('docs: add paper');
   });
 
@@ -113,7 +135,11 @@ describe('IsomorphicGitRepository', () => {
     await workspace.writeFile(workspacePath('paper.md'), '# First\n');
     const repository = new IsomorphicGitRepository(workspace);
     await repository.stage(workspacePath('paper.md'));
-    const first = await repository.commit('docs: add paper', { actorId: 'ada', displayName: 'Ada', email: 'ada@example.test' });
+    const first = await repository.commit('docs: add paper', {
+      actorId: 'ada',
+      displayName: 'Ada',
+      email: 'ada@example.test',
+    });
     await workspace.writeFile(workspacePath('guide.md'), '# Guide\n');
     await repository.stage(workspacePath('guide.md'));
     await repository.commit('docs: add guide', { actorId: 'ada', displayName: 'Ada', email: 'ada@example.test' });
@@ -122,7 +148,13 @@ describe('IsomorphicGitRepository', () => {
     const candidate = await repository.prepareCommitCandidate(workspacePath('paper.md'));
     await workspace.writeFile(workspacePath('.git/refs/heads/main'), `${first}\n`);
 
-    await expect(repository.commitCandidate(candidate!, 'docs: revise paper', { actorId: 'ada', displayName: 'Ada', email: 'ada@example.test' })).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(
+      repository.commitCandidate(candidate!, 'docs: revise paper', {
+        actorId: 'ada',
+        displayName: 'Ada',
+        email: 'ada@example.test',
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
     expect((await repository.status()).find((item) => item.path === 'paper.md')?.state).toBe('modified');
   });
 
@@ -155,7 +187,10 @@ describe('IsomorphicGitRepository', () => {
     const workspace = new MemoryWorkspace();
     await init({ fs: createGitFs(workspace), dir: '/repo', defaultBranch: 'main' });
     const repository = new IsomorphicGitRepository(workspace);
-    for (const [path, content] of Object.entries(files)) { await workspace.writeFile(workspacePath(path), content); await repository.stage(workspacePath(path)); }
+    for (const [path, content] of Object.entries(files)) {
+      await workspace.writeFile(workspacePath(path), content);
+      await repository.stage(workspacePath(path));
+    }
     await repository.commit('Initial', ada);
     return { workspace, repository };
   }
@@ -183,7 +218,10 @@ describe('IsomorphicGitRepository', () => {
     await repository.stage(workspacePath('notes.md'));
     await repository.commit('Main edit', ada);
     const merged = await repository.merge('feature', ada);
-    expect((await repository.history(1))[0]).toMatchObject({ oid: merged, parents: expect.arrayContaining([expect.any(String), expect.any(String)]) });
+    expect((await repository.history(1))[0]).toMatchObject({
+      oid: merged,
+      parents: expect.arrayContaining([expect.any(String), expect.any(String)]),
+    });
     expect(await workspace.readFile(paper)).toBe('# Feature 2\n');
     expect(await workspace.readFile(workspacePath('notes.md'))).toBe('# Main notes\n');
     expect((await repository.status()).every((item) => item.state === 'unmodified')).toBe(true);
@@ -215,7 +253,8 @@ describe('IsomorphicGitRepository', () => {
   it('keeps the executable bit recorded in the index when restaging', async () => {
     const { workspace, repository } = await repo({ 'run.sh': 'echo 1\n' });
     const fs = createGitFs(workspace);
-    const oid = (await readTree({ fs, dir: '/repo', oid: await resolveRef({ fs, dir: '/repo', ref: 'HEAD' }) })).tree[0]!.oid;
+    const oid = (await readTree({ fs, dir: '/repo', oid: await resolveRef({ fs, dir: '/repo', ref: 'HEAD' }) }))
+      .tree[0]!.oid;
     await updateIndex({ fs, dir: '/repo', filepath: 'run.sh', oid, mode: 0o100755 });
     await repository.commit('Make executable', ada);
     await workspace.writeFile(workspacePath('run.sh'), 'echo 2\n');
@@ -269,8 +308,12 @@ describe('IsomorphicGitRepository', () => {
     const stat = workspace.stat.bind(workspace);
     const write = workspace.writeFile.bind(workspace);
     vi.spyOn(workspace, 'stat').mockImplementation(async (path) => {
-      try { return await stat(path); }
-      catch (error) { if (path === lock) await write(lock, 'native owner'); throw error; }
+      try {
+        return await stat(path);
+      } catch (error) {
+        if (path === lock) await write(lock, 'native owner');
+        throw error;
+      }
     });
     await expect(repository.stage(workspacePath('paper.md'))).rejects.toMatchObject({ code: 'CONFLICT' });
     expect(await workspace.readFile(lock)).toBe('native owner');
@@ -296,7 +339,10 @@ describe('IsomorphicGitRepository', () => {
     let replaced = false;
     vi.spyOn(workspace, 'writeBytes').mockImplementation(async (path, bytes) => {
       const result = await write(path, bytes);
-      if (path === '.git/index') { replaced = true; await write(lock, new TextEncoder().encode('native owner')); }
+      if (path === '.git/index') {
+        replaced = true;
+        await write(lock, new TextEncoder().encode('native owner'));
+      }
       return result;
     });
     await workspace.writeFile(workspacePath('paper.md'), '# Revised');
@@ -331,13 +377,18 @@ describe('IsomorphicGitRepository', () => {
     const modes = new Map<string, number>([['run.sh', 0o100755]]);
     const fs = createGitFs(workspace, {
       modeFor: (path) => modes.get(path),
-      modeChanged: (path, mode) => { if (mode === undefined) modes.delete(path); else modes.set(path, mode); },
-    }) as unknown as { promises: {
-      writeFile(path: string, text: string, options?: { mode: number }): Promise<void>;
-      chmod(path: string, mode: number): Promise<void>;
-      unlink(path: string): Promise<void>;
-      stat(path: string): Promise<{ mode: number }>;
-    } };
+      modeChanged: (path, mode) => {
+        if (mode === undefined) modes.delete(path);
+        else modes.set(path, mode);
+      },
+    }) as unknown as {
+      promises: {
+        writeFile(path: string, text: string, options?: { mode: number }): Promise<void>;
+        chmod(path: string, mode: number): Promise<void>;
+        unlink(path: string): Promise<void>;
+        stat(path: string): Promise<{ mode: number }>;
+      };
+    };
     await fs.promises.writeFile('/repo/run.sh', 'echo plain', { mode: 0o644 });
     expect((await fs.promises.stat('/repo/run.sh')).mode).toBe(0o100644);
     await fs.promises.chmod('/repo/run.sh', 0o755);
@@ -347,10 +398,14 @@ describe('IsomorphicGitRepository', () => {
     expect(modes.has('run.sh')).toBe(false);
   });
 
-  it.each([[0o100755, 0o100644], [0o100644, 0o100755]])('honours checkout modes %s → %s in the index and next commit', async (from, to) => {
+  it.each([
+    [0o100755, 0o100644],
+    [0o100644, 0o100755],
+  ])('honours checkout modes %s → %s in the index and next commit', async (from, to) => {
     const { workspace, repository } = await repo({ 'run.sh': 'echo same\n' });
     const fs = createGitFs(workspace);
-    const oid = (await readTree({ fs, dir: '/repo', oid: await resolveRef({ fs, dir: '/repo', ref: 'HEAD' }) })).tree[0]!.oid;
+    const oid = (await readTree({ fs, dir: '/repo', oid: await resolveRef({ fs, dir: '/repo', ref: 'HEAD' }) }))
+      .tree[0]!.oid;
     await updateIndex({ fs, dir: '/repo', filepath: 'run.sh', oid, mode: to });
     await repository.commit('Target mode', ada);
     await repository.createBranch('target');
@@ -363,7 +418,9 @@ describe('IsomorphicGitRepository', () => {
     await workspace.writeFile(workspacePath('run.sh'), 'echo edited\n');
     await repository.stage(workspacePath('run.sh'));
     await repository.commit('After restaging', ada);
-    expect((await readTree({ fs, dir: '/repo', oid: await resolveRef({ fs, dir: '/repo', ref: 'HEAD' }) })).tree[0]?.mode).toBe(to.toString(8));
+    expect(
+      (await readTree({ fs, dir: '/repo', oid: await resolveRef({ fs, dir: '/repo', ref: 'HEAD' }) })).tree[0]?.mode,
+    ).toBe(to.toString(8));
   });
 
   it('rejects a candidate prepared on another branch at the same commit', async () => {
@@ -391,12 +448,19 @@ describe('IsomorphicGitRepository', () => {
     expect(await repository.diff(workspacePath('figure.bin'))).toContain('Binary files');
     expect(await repository.diff(workspacePath('missing.md'))).not.toContain('@@');
     const read = workspace.readBytes.bind(workspace);
-    vi.spyOn(workspace, 'readBytes').mockImplementation(async (path) => { if (path === 'paper.md') throw new MarkrootError('PERMISSION_DENIED', 'denied'); return read(path); });
+    vi.spyOn(workspace, 'readBytes').mockImplementation(async (path) => {
+      if (path === 'paper.md') throw new MarkrootError('PERMISSION_DENIED', 'denied');
+      return read(path);
+    });
     await expect(repository.diff(workspacePath('paper.md'))).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
   });
 
   it('never aliases a backslash file name to a nested path', async () => {
     const workspace = new MemoryWorkspace({ 'a/b': 'nested' });
-    await expect((createGitFs(workspace) as unknown as { promises: { stat(path: string): Promise<unknown> } }).promises.stat('/repo/a\\b')).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(
+      (createGitFs(workspace) as unknown as { promises: { stat(path: string): Promise<unknown> } }).promises.stat(
+        '/repo/a\\b',
+      ),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
   });
 });

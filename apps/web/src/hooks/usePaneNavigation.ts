@@ -14,11 +14,24 @@ interface Options {
   setSelection(range: SourceRange): void;
   setSourceCursorTarget(offset: number | undefined): void;
   setRightMode(mode: 'preview'): void;
-  setPreviewAnchor(update: (current: Readonly<{ id: string; request: number }> | undefined) => Readonly<{ id: string; request: number }>): void;
+  setPreviewAnchor(
+    update: (
+      current: Readonly<{ id: string; request: number }> | undefined,
+    ) => Readonly<{ id: string; request: number }>,
+  ): void;
 }
 
 /** Stable pane callbacks always navigate the currently presented document. */
-export function usePaneNavigation({ snapshot, review, reviewPreviewSnapshot, scroll, setSelection, setSourceCursorTarget, setRightMode, setPreviewAnchor }: Options) {
+export function usePaneNavigation({
+  snapshot,
+  review,
+  reviewPreviewSnapshot,
+  scroll,
+  setSelection,
+  setSourceCursorTarget,
+  setRightMode,
+  setPreviewAnchor,
+}: Options) {
   const selectSource = useEvent((range: SourceRange) => {
     setSelection(range);
     setSourceCursorTarget(undefined);
@@ -27,7 +40,12 @@ export function usePaneNavigation({ snapshot, review, reviewPreviewSnapshot, scr
     const navigationOffset = draft ? mapReviewCurrentOffset(draft, range.from) : range.from;
     const block = navigationSnapshot ? documentBlockAt(navigationSnapshot.blocks, navigationOffset) : undefined;
     if (!block) return;
-    scroll.set({ origin: 'source', alignment: 'reveal', target: block.id, progress: blockProgress(navigationOffset, block) });
+    scroll.set({
+      origin: 'source',
+      alignment: 'reveal',
+      target: block.id,
+      progress: blockProgress(navigationOffset, block),
+    });
   });
 
   const navigateFromRight = useEvent((blockId: string, sourceOffset?: number) => {
@@ -35,8 +53,14 @@ export function usePaneNavigation({ snapshot, review, reviewPreviewSnapshot, scr
     const navigationSnapshot = draft ? reviewPreviewSnapshot : snapshot;
     const block = navigationSnapshot?.blocks.find((candidate) => candidate.id === blockId);
     const comparePosition = block ? Math.max(block.from, Math.min(sourceOffset ?? block.from, block.to)) : sourceOffset;
-    const position = draft && comparePosition !== undefined ? mapReviewCompareOffset(draft, comparePosition) : comparePosition;
-    scroll.set({ origin: 'right', alignment: 'reveal', target: blockId, progress: block && comparePosition !== undefined ? blockProgress(comparePosition, block) : 0 });
+    const position =
+      draft && comparePosition !== undefined ? mapReviewCompareOffset(draft, comparePosition) : comparePosition;
+    scroll.set({
+      origin: 'right',
+      alignment: 'reveal',
+      target: blockId,
+      progress: block && comparePosition !== undefined ? blockProgress(comparePosition, block) : 0,
+    });
     setSourceCursorTarget(undefined);
     if (position !== undefined) window.setTimeout(() => setSourceCursorTarget(position), 0);
   });
@@ -61,11 +85,20 @@ export function usePaneNavigation({ snapshot, review, reviewPreviewSnapshot, scr
       ? sourceBlock.from + Math.round((sourceBlock.to - sourceBlock.from) * progress)
       : undefined;
     const draft = review;
-    const compareOffset = draft && currentOffset !== undefined ? mapReviewCurrentOffset(draft, currentOffset) : currentOffset;
+    const compareOffset =
+      draft && currentOffset !== undefined ? mapReviewCurrentOffset(draft, currentOffset) : currentOffset;
     const navigationSnapshot = draft ? reviewPreviewSnapshot : currentSnapshot;
-    const block = navigationSnapshot && compareOffset !== undefined ? documentBlockAt(navigationSnapshot.blocks, compareOffset) : undefined;
+    const block =
+      navigationSnapshot && compareOffset !== undefined
+        ? documentBlockAt(navigationSnapshot.blocks, compareOffset)
+        : undefined;
     setSourceCursorTarget(undefined);
-    scroll.set({ origin: 'source', alignment: 'center', progress: block && compareOffset !== undefined ? blockProgress(compareOffset, block) : progress, target: block?.id ?? blockId });
+    scroll.set({
+      origin: 'source',
+      alignment: 'center',
+      progress: block && compareOffset !== undefined ? blockProgress(compareOffset, block) : progress,
+      target: block?.id ?? blockId,
+    });
   });
 
   const navigateOutline = useEvent((item: DocumentOutlineItem) => {

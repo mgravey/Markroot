@@ -5,10 +5,21 @@ import { documentBlockAt, DocumentSession, mapDocumentBlocks, searchDocument, sp
 describe('DocumentSession', () => {
   it('maps mixed Markdown and guards revisions', () => {
     const source = '---\ntitle: Demo\n---\n\n# Heading\n\nText with **bold**.\n\n```{python}\n1 + 1\n```\n';
-    expect(mapDocumentBlocks(source).map((block) => block.kind)).toEqual(['frontmatter', 'heading', 'paragraph', 'code']);
+    expect(mapDocumentBlocks(source).map((block) => block.kind)).toEqual([
+      'frontmatter',
+      'heading',
+      'paragraph',
+      'code',
+    ]);
     const session = new DocumentSession(workspacePath('demo.qmd'), source);
     const first = session.snapshot();
-    session.apply({ from: source.indexOf('Text'), to: source.indexOf('Text') + 4, insert: 'Prose', origin: 'visual', baseRevision: first.revision });
+    session.apply({
+      from: source.indexOf('Text'),
+      to: source.indexOf('Text') + 4,
+      insert: 'Prose',
+      origin: 'visual',
+      baseRevision: first.revision,
+    });
     expect(session.snapshot().source).toContain('Prose with');
     expect(searchDocument(session.snapshot(), 'prose')).toHaveLength(1);
     expect(() => session.apply({ from: 0, to: 0, insert: 'x', origin: 'source', baseRevision: 0 })).toThrow(/stale/i);
@@ -44,9 +55,15 @@ describe('DocumentSession', () => {
   });
 
   it('only treats a leading --- as front matter when a closing fence exists', () => {
-    expect(mapDocumentBlocks('---\ntitle: Draft\n\n# Heading\n').map((block) => block.kind)).toEqual(['paragraph', 'heading']);
+    expect(mapDocumentBlocks('---\ntitle: Draft\n\n# Heading\n').map((block) => block.kind)).toEqual([
+      'paragraph',
+      'heading',
+    ]);
     expect(mapDocumentBlocks('---\n\ntitle: x\n---\n').map((block) => block.kind)).not.toContain('frontmatter');
-    expect(mapDocumentBlocks('---\ntitle: x\n...\nBody\n').map((block) => block.kind)).toEqual(['frontmatter', 'paragraph']);
+    expect(mapDocumentBlocks('---\ntitle: x\n...\nBody\n').map((block) => block.kind)).toEqual([
+      'frontmatter',
+      'paragraph',
+    ]);
   });
 
   it('tracks nested divs and closes code only on a bare, long-enough fence', () => {
@@ -60,7 +77,8 @@ describe('DocumentSession', () => {
 });
 
 it('keeps blank lines and label offsets inside display equations', () => {
-  const source = '---\nmetadata-files: [shared.yml]\n---\n# Background\n\n$$\ny = x\n\n\\text{example}\n$$ {#eq-demo}\n\n**Policy.** Synthetic.\n';
+  const source =
+    '---\nmetadata-files: [shared.yml]\n---\n# Background\n\n$$\ny = x\n\n\\text{example}\n$$ {#eq-demo}\n\n**Policy.** Synthetic.\n';
   const blocks = mapDocumentBlocks(source);
   expect(blocks.map((block) => block.kind)).toEqual(['frontmatter', 'heading', 'paragraph', 'paragraph']);
   expect(blocks[2]?.text).toBe('$$\ny = x\n\n\\text{example}\n$$ {#eq-demo}\n');

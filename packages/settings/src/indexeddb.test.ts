@@ -1,7 +1,17 @@
 import 'fake-indexeddb/auto';
 import { forceCloseDatabase, IDBFactory } from 'fake-indexeddb';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { defaultSettings, listRecentProjects, loadPendingSession, loadSettings, rememberProject, savePendingSession, saveSettings, setSettingsBackend, workspaceIdFor } from './index.js';
+import {
+  defaultSettings,
+  listRecentProjects,
+  loadPendingSession,
+  loadSettings,
+  rememberProject,
+  savePendingSession,
+  saveSettings,
+  setSettingsBackend,
+  workspaceIdFor,
+} from './index.js';
 
 // Real directory handles are structured-cloneable and compare asynchronously; keep fakes by reference.
 const HANDLE = Symbol('fake-handle');
@@ -9,17 +19,32 @@ const nativeClone = globalThis.structuredClone;
 const cloneKeepingHandles = (value: unknown): unknown => {
   if (value && typeof value === 'object' && HANDLE in value) return value;
   if (Array.isArray(value)) return value.map(cloneKeepingHandles);
-  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cloneKeepingHandles(item)]));
+  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype)
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cloneKeepingHandles(item)]));
   return nativeClone(value);
 };
-beforeAll(() => { globalThis.structuredClone = cloneKeepingHandles; });
-afterAll(() => { globalThis.structuredClone = nativeClone; });
-beforeEach(() => { setSettingsBackend(); vi.stubGlobal('indexedDB', new IDBFactory()); vi.stubGlobal('navigator', {}); });
-afterEach(() => { setSettingsBackend(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+beforeAll(() => {
+  globalThis.structuredClone = cloneKeepingHandles;
+});
+afterAll(() => {
+  globalThis.structuredClone = nativeClone;
+});
+beforeEach(() => {
+  setSettingsBackend();
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  vi.stubGlobal('navigator', {});
+});
+afterEach(() => {
+  setSettingsBackend();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 function folder(name: string): FileSystemDirectoryHandle {
   const handle = {
-    [HANDLE]: true, kind: 'directory', name,
+    [HANDLE]: true,
+    kind: 'directory',
+    name,
     // Browsers resolve isSameEntry outside IndexedDB, which lets an open transaction auto-commit.
     isSameEntry: (other: unknown) => new Promise<boolean>((resolve) => setTimeout(() => resolve(other === handle), 0)),
   };
@@ -46,7 +71,13 @@ describe('recent projects in IndexedDB', () => {
     const compare = vi.spyOn(first, 'isSameEntry').mockImplementation(async () => {
       for (let index = 0; index < 12; index++) {
         await Promise.all([
-          savePendingSession({ workspaceName: 'paper', workspaceId: project.id, path: 'a.md', source: `draft ${index}`, updatedAt: 'now' }),
+          savePendingSession({
+            workspaceName: 'paper',
+            workspaceId: project.id,
+            path: 'a.md',
+            source: `draft ${index}`,
+            updatedAt: 'now',
+          }),
           saveSettings(defaultSettings()),
         ]);
       }
@@ -71,14 +102,19 @@ describe('recent projects in IndexedDB', () => {
       await rememberProject(folder('notes'));
       expect(compare).toHaveBeenCalledTimes(2);
       expect((await listRecentProjects()).map((item) => item.name)).toEqual(['notes', 'Renamed']);
-    } finally { tabB.setSettingsBackend(); }
+    } finally {
+      tabB.setSettingsBackend();
+    }
   });
 });
 
 describe('IndexedDB connection', () => {
   it('reuses one connection across concurrent reads, writes and registry operations', async () => {
     const open = vi.spyOn(indexedDB, 'open');
-    await Promise.all([loadSettings(), savePendingSession({ workspaceName: 'paper', path: 'a.md', source: 'draft', updatedAt: 'now' })]);
+    await Promise.all([
+      loadSettings(),
+      savePendingSession({ workspaceName: 'paper', path: 'a.md', source: 'draft', updatedAt: 'now' }),
+    ]);
     await listRecentProjects();
     await loadSettings();
     expect(open).toHaveBeenCalledOnce();
@@ -123,7 +159,11 @@ describe('IndexedDB connection', () => {
 
   it('closes a late connection after a blocked open and lets a later open succeed', async () => {
     const close = vi.fn();
-    const request = { result: { close }, onblocked: undefined as (() => void) | undefined, onsuccess: undefined as (() => void) | undefined };
+    const request = {
+      result: { close },
+      onblocked: undefined as (() => void) | undefined,
+      onsuccess: undefined as (() => void) | undefined,
+    };
     vi.spyOn(indexedDB, 'open').mockImplementationOnce(() => {
       queueMicrotask(() => request.onblocked?.());
       return request as unknown as IDBOpenDBRequest;

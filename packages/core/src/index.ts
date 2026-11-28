@@ -1,8 +1,16 @@
 export type WorkspacePath = string & { readonly __workspacePath: unique symbol };
 
 export function workspacePath(value: string): WorkspacePath {
-  const normalized = value.replaceAll('\\', '/').replace(/^\.\//, '').replace(/\/{2,}/g, '/');
-  if (!normalized || normalized.startsWith('/') || normalized.endsWith('/') || normalized.split('/').some((part) => !part || part === '.' || part === '..')) {
+  const normalized = value
+    .replaceAll('\\', '/')
+    .replace(/^\.\//, '')
+    .replace(/\/{2,}/g, '/');
+  if (
+    !normalized ||
+    normalized.startsWith('/') ||
+    normalized.endsWith('/') ||
+    normalized.split('/').some((part) => !part || part === '.' || part === '..')
+  ) {
     throw new MarkrootError('INVALID_PATH', `Unsafe workspace path: ${value}`);
   }
   return normalized as WorkspacePath;
@@ -13,14 +21,18 @@ export function resolveWorkspaceReference(documentPath: WorkspacePath, reference
   const unwrapped = reference.trim().replace(/^<([\s\S]*)>$/, '$1');
   const pathOnly = unwrapped.split(/[?#]/, 1)[0] ?? '';
   let decoded: string;
-  try { decoded = decodeURIComponent(pathOnly); }
-  catch (cause) { throw new MarkrootError('INVALID_PATH', `Invalid encoded workspace reference: ${reference}`, undefined, { cause }); }
+  try {
+    decoded = decodeURIComponent(pathOnly);
+  } catch (cause) {
+    throw new MarkrootError('INVALID_PATH', `Invalid encoded workspace reference: ${reference}`, undefined, { cause });
+  }
   const absoluteFromRoot = decoded.startsWith('/');
   const parts = absoluteFromRoot ? [] : documentPath.split('/').slice(0, -1);
   for (const part of decoded.replaceAll('\\', '/').split('/')) {
     if (!part || part === '.') continue;
     if (part === '..') {
-      if (!parts.length) throw new MarkrootError('INVALID_PATH', `Workspace reference escapes the selected folder: ${reference}`);
+      if (!parts.length)
+        throw new MarkrootError('INVALID_PATH', `Workspace reference escapes the selected folder: ${reference}`);
       parts.pop();
     } else parts.push(part);
   }
@@ -94,7 +106,9 @@ export function throwIfAborted(context?: OperationContext): void {
 
 /** Reads `error.name` without `instanceof`, so DOMExceptions from other realms (workers, test environments) still match. */
 export function errorName(error: unknown): string | undefined {
-  return typeof error === 'object' && error !== null && 'name' in error && typeof error.name === 'string' ? error.name : undefined;
+  return typeof error === 'object' && error !== null && 'name' in error && typeof error.name === 'string'
+    ? error.name
+    : undefined;
 }
 
 export function isAbortError(error: unknown): boolean {

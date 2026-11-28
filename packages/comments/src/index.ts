@@ -46,8 +46,21 @@ export interface ParsedComments {
 }
 
 export function createSelector(source: string, range: SourceRange, blockLevel = false): CommentSelector {
-  if (!Number.isInteger(range.from) || !Number.isInteger(range.to) || range.from < 0 || range.to <= range.from || range.to > source.length) throw new RangeError('Select a non-empty comment range.');
-  return { ...range, exact: source.slice(range.from, range.to), prefix: source.slice(Math.max(0, range.from - 32), range.from), suffix: source.slice(range.to, range.to + 32), blockLevel };
+  if (
+    !Number.isInteger(range.from) ||
+    !Number.isInteger(range.to) ||
+    range.from < 0 ||
+    range.to <= range.from ||
+    range.to > source.length
+  )
+    throw new RangeError('Select a non-empty comment range.');
+  return {
+    ...range,
+    exact: source.slice(range.from, range.to),
+    prefix: source.slice(Math.max(0, range.from - 32), range.from),
+    suffix: source.slice(range.to, range.to + 32),
+    blockLevel,
+  };
 }
 
 /** Never guess between repeated passages or attach deleted text to an old offset. */
@@ -55,7 +68,10 @@ export function locateSelector(source: string, selector: CommentSelector): Sourc
   if (!selector.exact) return undefined;
   const candidates: number[] = [];
   let cursor = 0;
-  while ((cursor = source.indexOf(selector.exact, cursor)) >= 0) { candidates.push(cursor); cursor += 1; }
+  while ((cursor = source.indexOf(selector.exact, cursor)) >= 0) {
+    candidates.push(cursor);
+    cursor += 1;
+  }
   const contextual = candidates.filter((from) => matchesContext(source, from, selector));
   const matches = contextual.length === 1 ? contextual : candidates;
   if (matches.length !== 1) return undefined;
@@ -63,7 +79,10 @@ export function locateSelector(source: string, selector: CommentSelector): Sourc
 }
 function matchesContext(source: string, from: number, selector: CommentSelector): boolean {
   const to = from + selector.exact.length;
-  return source.slice(Math.max(0, from - selector.prefix.length), from) === selector.prefix && source.slice(to, to + selector.suffix.length) === selector.suffix;
+  return (
+    source.slice(Math.max(0, from - selector.prefix.length), from) === selector.prefix &&
+    source.slice(to, to + selector.suffix.length) === selector.suffix
+  );
 }
 
 export function locateComments(source: string, threads: readonly CommentThread[]): ParsedComments {
@@ -72,10 +91,12 @@ export function locateComments(source: string, threads: readonly CommentThread[]
   const needsReview: string[] = [];
   for (const thread of threads) {
     const range = locateSelector(source, thread.selector);
-    if (range) ranges.set(thread.id, range); else orphans.push(thread.id);
+    if (range) ranges.set(thread.id, range);
+    else orphans.push(thread.id);
     if (thread.status === 'resolved') {
       const resolvedRange = thread.resolution && locateSelector(source, thread.resolution.selector);
-      if (!resolvedRange || !matchesContext(source, resolvedRange.from, thread.resolution.selector)) needsReview.push(thread.id);
+      if (!resolvedRange || !matchesContext(source, resolvedRange.from, thread.resolution.selector))
+        needsReview.push(thread.id);
     }
   }
   return { cleanSource: source, threads, ranges, orphans, needsReview };
@@ -86,7 +107,8 @@ export function parseComments(source: string): ParsedComments {
   const block = THREAD_BLOCK.exec(source);
   if (!block) return locateComments(source, []);
   const envelope = JSON.parse(block[1]!) as { version: number; threads: CommentThread[] };
-  if (envelope.version !== 1 || !Array.isArray(envelope.threads)) throw new Error('Invalid embedded comment data; Markdown has been left unchanged.');
+  if (envelope.version !== 1 || !Array.isArray(envelope.threads))
+    throw new Error('Invalid embedded comment data; Markdown has been left unchanged.');
   const body = source.slice(0, block.index);
   const positions = new Map<string, Partial<Record<'start' | 'end', number>>>();
   let removed = 0;
@@ -98,11 +120,13 @@ export function parseComments(source: string): ParsedComments {
   }
   const cleanSource = body.replace(ANCHOR, '');
   const threads = envelope.threads.map((thread) => {
-    if (!thread.id || !thread.selector || !Array.isArray(thread.messages)) throw new Error('Invalid embedded comment thread; Markdown has been left unchanged.');
+    if (!thread.id || !thread.selector || !Array.isArray(thread.messages))
+      throw new Error('Invalid embedded comment thread; Markdown has been left unchanged.');
     const edges = positions.get(thread.id);
-    const selector = edges?.start !== undefined && edges.end !== undefined && edges.end > edges.start
-      ? createSelector(cleanSource, { from: edges.start, to: edges.end }, thread.selector.blockLevel)
-      : thread.selector;
+    const selector =
+      edges?.start !== undefined && edges.end !== undefined && edges.end > edges.start
+        ? createSelector(cleanSource, { from: edges.start, to: edges.end }, thread.selector.blockLevel)
+        : thread.selector;
     return { ...thread, selector };
   });
   return locateComments(cleanSource, threads);
@@ -115,5 +139,8 @@ export function stripCommentMarkup(source: string): string {
 
 export async function commentRevision(source: string, commit: string | null): Promise<CommentRevision> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source));
-  return { commit, contentHash: [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('') };
+  return {
+    commit,
+    contentHash: [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join(''),
+  };
 }

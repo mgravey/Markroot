@@ -25,9 +25,13 @@ try {
     output.textContent = [...reports, `${format.toUpperCase()}: running…`].join('\n');
     const result = await exporter.export(
       { format, source, filename: 'chapters/export-smoke.qmd' },
-      { onProgress: (progress) => {
-        output.textContent = [...reports, `${format.toUpperCase()}: ${progress.message ?? progress.phase}`].join('\n');
-      } },
+      {
+        onProgress: (progress) => {
+          output.textContent = [...reports, `${format.toUpperCase()}: ${progress.message ?? progress.phase}`].join(
+            '\n',
+          );
+        },
+      },
     );
     if (result.blob.size === 0) throw new Error(`${format.toUpperCase()} export was empty.`);
     reports.push(`${format.toUpperCase()}: ${result.blob.size} bytes, ${result.warnings.length} warning(s)`);

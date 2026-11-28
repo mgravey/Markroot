@@ -1,10 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { createReviewDraft, decideChange, mapReviewCompareOffset, mapReviewCurrentOffset, materializeReview, materializeReviewPresentation } from './index.js';
+import {
+  createReviewDraft,
+  decideChange,
+  mapReviewCompareOffset,
+  mapReviewCurrentOffset,
+  materializeReview,
+  materializeReviewPresentation,
+} from './index.js';
 
 describe('review draft', () => {
   it('applies explicit accept and reject decisions', () => {
     const draft = createReviewDraft('A small draft.', 'A concise draft!', 'base');
-    const decided = draft.changes.reduce((current, change, index) => decideChange(current, change.id, index === 0 ? 'accept' : 'reject'), draft);
+    const decided = draft.changes.reduce(
+      (current, change, index) => decideChange(current, change.id, index === 0 ? 'accept' : 'reject'),
+      draft,
+    );
     expect(() => materializeReview(draft)).toThrow(/decision/);
     expect(materializeReview(decided)).toContain('concise');
   });
@@ -39,7 +49,9 @@ describe('review draft', () => {
     expect(beta(shifted)).toBe(beta(first));
     const repeated = createReviewDraft('a x a x a', 'a y a y a', 'base');
     expect(new Set(repeated.changes.map((change) => change.id)).size).toBe(repeated.changes.length);
-    expect(createReviewDraft('a x a x a', 'a y a y a', 'base').changes.map((change) => change.id)).toEqual(repeated.changes.map((change) => change.id));
+    expect(createReviewDraft('a x a x a', 'a y a y a', 'base').changes.map((change) => change.id)).toEqual(
+      repeated.changes.map((change) => change.id),
+    );
   });
 
   it('returns an explicit too-large draft when the diff budget is exceeded', () => {

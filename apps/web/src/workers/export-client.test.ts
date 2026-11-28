@@ -5,19 +5,35 @@ import { WorkerExporter } from './export-client.js';
 class FakeWorker extends EventTarget {
   readonly posted: ExportWorkerRequest[] = [];
   terminated = false;
-  postMessage(message: ExportWorkerRequest) { this.posted.push(message); }
-  terminate() { this.terminated = true; }
-  reply(data: ExportWorkerResponse) { this.dispatchEvent(new MessageEvent('message', { data })); }
+  postMessage(message: ExportWorkerRequest) {
+    this.posted.push(message);
+  }
+  terminate() {
+    this.terminated = true;
+  }
+  reply(data: ExportWorkerResponse) {
+    this.dispatchEvent(new MessageEvent('message', { data }));
+  }
 }
 
 function harness() {
   const workers: FakeWorker[] = [];
-  const exporter = new WorkerExporter(() => { const worker = new FakeWorker(); workers.push(worker); return worker as unknown as Worker; });
+  const exporter = new WorkerExporter(() => {
+    const worker = new FakeWorker();
+    workers.push(worker);
+    return worker as unknown as Worker;
+  });
   return { exporter, workers };
 }
 
 const request = { format: 'html', source: '# Title', filename: 'doc.html' } as const;
-const result = (worker: FakeWorker, index = 0) => ({ format: 'html', blob: new Blob(['ok']), filename: 'doc.html', warnings: [], id: worker.posted[index]!.id });
+const result = (worker: FakeWorker, index = 0) => ({
+  format: 'html',
+  blob: new Blob(['ok']),
+  filename: 'doc.html',
+  warnings: [],
+  id: worker.posted[index]!.id,
+});
 
 describe('WorkerExporter', () => {
   it('creates its worker lazily on the first export', async () => {

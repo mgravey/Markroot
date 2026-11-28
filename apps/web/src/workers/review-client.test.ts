@@ -4,10 +4,17 @@ import { attributeReviewChangesInWorker, createReviewDraftInWorker } from './rev
 class FakeWorker extends EventTarget {
   posted: unknown[] = [];
   terminate = vi.fn();
-  postMessage(message: unknown) { this.posted.push(message); }
-  reply(data: unknown) { this.dispatchEvent(new MessageEvent('message', { data })); }
+  postMessage(message: unknown) {
+    this.posted.push(message);
+  }
+  reply(data: unknown) {
+    this.dispatchEvent(new MessageEvent('message', { data }));
+  }
 }
-const fake = () => { const worker = new FakeWorker(); return { worker, createWorker: () => worker as unknown as Worker }; };
+const fake = () => {
+  const worker = new FakeWorker();
+  return { worker, createWorker: () => worker as unknown as Worker };
+};
 const idOf = (worker: FakeWorker) => (worker.posted[0] as { id: string }).id;
 
 describe('review worker client', () => {
@@ -32,7 +39,9 @@ describe('review worker client', () => {
 
   it('does not start a worker for an already aborted signal', async () => {
     const createWorker = vi.fn();
-    await expect(createReviewDraftInWorker('a', 'b', 'fp', { createWorker, signal: AbortSignal.abort() })).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(
+      createReviewDraftInWorker('a', 'b', 'fp', { createWorker, signal: AbortSignal.abort() }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
     expect(createWorker).not.toHaveBeenCalled();
   });
 
@@ -42,7 +51,9 @@ describe('review worker client', () => {
     first.worker.dispatchEvent(new Event('messageerror'));
     await expect(unreadable).rejects.toThrow(/could not be read/);
     const second = fake();
-    const failed = attributeReviewChangesInWorker({ base: '', compare: '', changes: [] }, [], { createWorker: second.createWorker });
+    const failed = attributeReviewChangesInWorker({ base: '', compare: '', changes: [] }, [], {
+      createWorker: second.createWorker,
+    });
     second.worker.reply({ id: idOf(second.worker), type: 'error', error: { name: 'RangeError', message: 'boom' } });
     await expect(failed).rejects.toMatchObject({ name: 'RangeError', message: 'boom' });
   });
@@ -50,7 +61,10 @@ describe('review worker client', () => {
   it('terminates an attribution worker on abort and ignores a late response', async () => {
     const { worker, createWorker } = fake();
     const controller = new AbortController();
-    const result = attributeReviewChangesInWorker({ base: '', compare: '', changes: [] }, [], { createWorker, signal: controller.signal });
+    const result = attributeReviewChangesInWorker({ base: '', compare: '', changes: [] }, [], {
+      createWorker,
+      signal: controller.signal,
+    });
     controller.abort(new DOMException('Superseded', 'AbortError'));
     await expect(result).rejects.toThrow('Superseded');
     worker.reply({ id: idOf(worker), type: 'attribution', attribution: [] });
@@ -59,7 +73,9 @@ describe('review worker client', () => {
 
   it('terminates when posting the request throws', async () => {
     const { worker, createWorker } = fake();
-    vi.spyOn(worker, 'postMessage').mockImplementation(() => { throw new DOMException('Cannot clone', 'DataCloneError'); });
+    vi.spyOn(worker, 'postMessage').mockImplementation(() => {
+      throw new DOMException('Cannot clone', 'DataCloneError');
+    });
     await expect(createReviewDraftInWorker('', '', 'fp', { createWorker })).rejects.toThrow('Cannot clone');
     expect(worker.terminate).toHaveBeenCalledTimes(1);
   });

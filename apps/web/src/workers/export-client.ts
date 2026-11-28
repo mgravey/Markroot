@@ -11,7 +11,8 @@ interface PendingExport {
 
 export type ExportWorkerFactory = () => Worker;
 
-const spawnExportWorker: ExportWorkerFactory = () => new Worker(new URL('./export.worker.ts', import.meta.url), { type: 'module', name: 'markroot-export' });
+const spawnExportWorker: ExportWorkerFactory = () =>
+  new Worker(new URL('./export.worker.ts', import.meta.url), { type: 'module', name: 'markroot-export' });
 
 /**
  * Runs exports in a lazily created worker. terminate() only stops the current worker: the next export spawns a
@@ -25,9 +26,10 @@ export class WorkerExporter implements Exporter {
   constructor(private readonly spawn: ExportWorkerFactory = spawnExportWorker) {}
 
   export(request: ExportRequest, context?: OperationContext): Promise<ExportResult> {
-    if (context?.signal?.aborted) return Promise.reject(context.signal.reason ?? new DOMException('Export cancelled.', 'AbortError'));
+    if (context?.signal?.aborted)
+      return Promise.reject(context.signal.reason ?? new DOMException('Export cancelled.', 'AbortError'));
     const id = crypto.randomUUID();
-    const worker = this.worker ??= this.createWorker();
+    const worker = (this.worker ??= this.createWorker());
     return new Promise((resolve, reject) => {
       const abort = () => {
         this.pending.delete(id);
@@ -55,12 +57,17 @@ export class WorkerExporter implements Exporter {
   private rejectAll(error: Error): void {
     const items = [...this.pending.values()];
     this.pending.clear();
-    for (const item of items) { item.cleanup?.(); item.reject(error); }
+    for (const item of items) {
+      item.cleanup?.();
+      item.reject(error);
+    }
   }
 
   private createWorker(): Worker {
     const worker = this.spawn();
-    worker.addEventListener('message', (event: MessageEvent<ExportWorkerResponse>) => { if (this.worker === worker) this.receive(event.data); });
+    worker.addEventListener('message', (event: MessageEvent<ExportWorkerResponse>) => {
+      if (this.worker === worker) this.receive(event.data);
+    });
     worker.addEventListener('error', (event) => {
       if (this.worker !== worker) return;
       this.stopWorker();
@@ -72,7 +79,10 @@ export class WorkerExporter implements Exporter {
   private receive(message: ExportWorkerResponse): void {
     const item = this.pending.get(message.id);
     if (!item) return;
-    if (message.type === 'progress') { item.context?.onProgress?.(message.progress); return; }
+    if (message.type === 'progress') {
+      item.context?.onProgress?.(message.progress);
+      return;
+    }
     item.cleanup?.();
     this.pending.delete(message.id);
     if (message.type === 'result') item.resolve(message.result);

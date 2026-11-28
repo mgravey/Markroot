@@ -8,4 +8,8 @@ export type ExportWorkerRequest =
 export type ExportWorkerResponse =
   | { readonly type: 'progress'; readonly id: string; readonly progress: ProgressEvent }
   | { readonly type: 'result'; readonly id: string; readonly result: ExportResult }
-  | { readonly type: 'error'; readonly id: string; readonly error: { readonly name: string; readonly message: string } };
+  | {
+      readonly type: 'error';
+      readonly id: string;
+      readonly error: { readonly name: string; readonly message: string };
+    };

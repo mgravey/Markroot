@@ -15,9 +15,21 @@ export interface RenderedReviewChange {
 }
 
 const ATOMIC_SELECTOR = [
-  'pre', 'code', 'math', '.math-inline', '.math-display', '.citation', '.references',
-  '.viewer-warnings', '.section-number', '.equation-number', '.figure-label', '.table-label',
-  'img', '.image-missing', '.remote-resource-placeholder',
+  'pre',
+  'code',
+  'math',
+  '.math-inline',
+  '.math-display',
+  '.citation',
+  '.references',
+  '.viewer-warnings',
+  '.section-number',
+  '.equation-number',
+  '.figure-label',
+  '.table-label',
+  'img',
+  '.image-missing',
+  '.remote-resource-placeholder',
 ].join(',');
 
 export function applyRenderedTrackChanges(currentRoot: HTMLElement, baseRoot: HTMLElement): void {
@@ -72,16 +84,28 @@ function renderedText(root: HTMLElement): { readonly value: string; readonly run
     runs.push({ from, to: value.length, ...(node ? { node } : {}) });
   };
   const visit = (node: Node) => {
-    if (node.nodeType === 3) { append(node.nodeValue ?? '', node as Text); return; }
+    if (node.nodeType === 3) {
+      append(node.nodeValue ?? '', node as Text);
+      return;
+    }
     if (!ownerWindow || !(node instanceof ownerWindow.HTMLElement)) return;
-    if (node.matches(ATOMIC_SELECTOR)) { append('\uFFFC'); return; }
+    if (node.matches(ATOMIC_SELECTOR)) {
+      append('\uFFFC');
+      return;
+    }
     node.childNodes.forEach(visit);
   };
-  root.childNodes.forEach((node) => { visit(node); append('\n'); });
+  root.childNodes.forEach((node) => {
+    visit(node);
+    append('\n');
+  });
   return { value, runs };
 }
 
-function textRunAt(runs: readonly (RenderedTextRun & { readonly node: Text })[], offset: number): (RenderedTextRun & { readonly node: Text }) | undefined {
+function textRunAt(
+  runs: readonly (RenderedTextRun & { readonly node: Text })[],
+  offset: number,
+): (RenderedTextRun & { readonly node: Text }) | undefined {
   let low = 0;
   let high = runs.length - 1;
   while (low <= high) {
@@ -94,11 +118,18 @@ function textRunAt(runs: readonly (RenderedTextRun & { readonly node: Text })[],
   return runs[Math.min(low, runs.length - 1)];
 }
 
-function decorateTextRun(node: Text, insertions: readonly { from: number; to: number }[], deletions: readonly { at: number; value: string }[]) {
+function decorateTextRun(
+  node: Text,
+  insertions: readonly { from: number; to: number }[],
+  deletions: readonly { at: number; value: string }[],
+) {
   const ownerDocument = node.ownerDocument;
   const fragment = ownerDocument.createDocumentFragment();
   const points = new Set([0, node.length]);
-  insertions.forEach(({ from, to }) => { points.add(from); points.add(to); });
+  insertions.forEach(({ from, to }) => {
+    points.add(from);
+    points.add(to);
+  });
   deletions.forEach(({ at }) => points.add(at));
   const ordered = [...points].sort((left, right) => left - right);
 

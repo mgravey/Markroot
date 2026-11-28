@@ -2,7 +2,10 @@ import { diffChars, diffWordsWithSpace, type Change } from 'diff';
 import { MarkrootError, type AuthorIdentity, type SourceRange } from '@markroot/core';
 
 export type ReviewDecision = 'pending' | 'accept' | 'reject';
-export interface ReviewSegment { readonly value: string; readonly kind: 'equal' | 'insert' | 'delete' }
+export interface ReviewSegment {
+  readonly value: string;
+  readonly kind: 'equal' | 'insert' | 'delete';
+}
 export interface ReviewChange {
   readonly id: string;
   readonly baseRange: SourceRange;
@@ -13,7 +16,10 @@ export interface ReviewChange {
   readonly decision: ReviewDecision;
   readonly authors: readonly AuthorIdentity[];
 }
-interface ReviewPiece { readonly common?: string; readonly changeId?: string }
+interface ReviewPiece {
+  readonly common?: string;
+  readonly changeId?: string;
+}
 export interface ReviewDraft {
   readonly baseFingerprint: string;
   readonly base: string;
@@ -35,9 +41,21 @@ export interface ReviewPresentation {
   readonly ranges: ReadonlyMap<string, SourceRange>;
 }
 
-export function createReviewDraft(base: string, compare: string, baseFingerprint: string, attribution: ReadonlyMap<string, readonly AuthorIdentity[]> = new Map(), options: ReviewDraftOptions = {}): ReviewDraft {
-  const limits = { ...(options.timeout !== undefined ? { timeout: options.timeout } : {}), ...(options.maxEditLength !== undefined ? { maxEditLength: options.maxEditLength } : {}) };
-  const parts = 'timeout' in limits || 'maxEditLength' in limits ? diffWordsWithSpace(base, compare, limits as { timeout: number }) : diffWordsWithSpace(base, compare);
+export function createReviewDraft(
+  base: string,
+  compare: string,
+  baseFingerprint: string,
+  attribution: ReadonlyMap<string, readonly AuthorIdentity[]> = new Map(),
+  options: ReviewDraftOptions = {},
+): ReviewDraft {
+  const limits = {
+    ...(options.timeout !== undefined ? { timeout: options.timeout } : {}),
+    ...(options.maxEditLength !== undefined ? { maxEditLength: options.maxEditLength } : {}),
+  };
+  const parts =
+    'timeout' in limits || 'maxEditLength' in limits
+      ? diffWordsWithSpace(base, compare, limits as { timeout: number })
+      : diffWordsWithSpace(base, compare);
   if (!parts) return { baseFingerprint, base, compare, changes: [], pieces: [], tooLarge: true };
   const groups: Array<{ readonly common: string } | { readonly parts: Change[] }> = [];
   for (const part of parts) {
@@ -58,8 +76,14 @@ export function createReviewDraft(base: string, compare: string, baseFingerprint
       compareOffset += group.common.length;
       return;
     }
-    const baseText = group.parts.filter((part) => part.removed).map((part) => part.value).join('');
-    const compareText = group.parts.filter((part) => part.added).map((part) => part.value).join('');
+    const baseText = group.parts
+      .filter((part) => part.removed)
+      .map((part) => part.value)
+      .join('');
+    const compareText = group.parts
+      .filter((part) => part.added)
+      .map((part) => part.value)
+      .join('');
     // Content + surrounding context, not position: ids survive unrelated edits elsewhere; repeats get an ordinal.
     const before = commonText(groups[index - 1]).slice(-16);
     const after = commonText(groups[index + 1]).slice(0, 16);
@@ -67,7 +91,8 @@ export function createReviewDraft(base: string, compare: string, baseFingerprint
     const occurrence = (seen.get(key) ?? 0) + 1;
     seen.set(key, occurrence);
     const id = `c-${key}${occurrence > 1 ? `-${occurrence}` : ''}`;
-    const granular = Math.max(baseText.length, compareText.length) <= 128 ? diffChars(baseText, compareText) : group.parts;
+    const granular =
+      Math.max(baseText.length, compareText.length) <= 128 ? diffChars(baseText, compareText) : group.parts;
     changes.push({
       id,
       baseRange: { from: baseOffset, to: baseOffset + baseText.length },
@@ -85,7 +110,11 @@ export function createReviewDraft(base: string, compare: string, baseFingerprint
   return { baseFingerprint, base, compare, changes, pieces };
 }
 
-export function decideChange(draft: ReviewDraft, changeId: string, decision: Exclude<ReviewDecision, 'pending'>): ReviewDraft {
+export function decideChange(
+  draft: ReviewDraft,
+  changeId: string,
+  decision: Exclude<ReviewDecision, 'pending'>,
+): ReviewDraft {
   let found = false;
   const changes = draft.changes.map((change) => {
     if (change.id !== changeId) return change;
@@ -101,11 +130,13 @@ export function materializeReview(draft: ReviewDraft): string {
   const changes = new Map(draft.changes.map((change) => [change.id, change]));
   const pending = draft.changes.filter((change) => change.decision === 'pending');
   if (pending.length) throw new MarkrootError('CONFLICT', `${pending.length} review changes still need a decision.`);
-  return draft.pieces.map((piece) => {
-    if (piece.common !== undefined) return piece.common;
-    const change = changes.get(piece.changeId!)!;
-    return change.decision === 'accept' ? change.compareText : change.baseText;
-  }).join('');
+  return draft.pieces
+    .map((piece) => {
+      if (piece.common !== undefined) return piece.common;
+      const change = changes.get(piece.changeId!)!;
+      return change.decision === 'accept' ? change.compareText : change.baseText;
+    })
+    .join('');
 }
 
 export function materializeReviewPresentation(draft: ReviewDraft): ReviewPresentation {
@@ -175,7 +206,7 @@ function mapReviewOffset(draft: ReviewDraft, requestedOffset: number, origin: 'c
       const targetStart = origin === 'compare' ? currentOffset : compareOffset;
       const targetLength = origin === 'compare' ? presentedLength : compareLength;
       if (!originLength) return targetStart;
-      return targetStart + Math.round((offset - originStart) / originLength * targetLength);
+      return targetStart + Math.round(((offset - originStart) / originLength) * targetLength);
     }
     compareOffset += compareLength;
     currentOffset += presentedLength;
@@ -183,12 +214,17 @@ function mapReviewOffset(draft: ReviewDraft, requestedOffset: number, origin: 'c
   return origin === 'compare' ? currentOffset : compareOffset;
 }
 
-function commonText(group: { readonly common: string } | { readonly parts: Change[] } | undefined): string { return group && 'common' in group ? group.common : ''; }
+function commonText(group: { readonly common: string } | { readonly parts: Change[] } | undefined): string {
+  return group && 'common' in group ? group.common : '';
+}
 function toSegment(part: Change): ReviewSegment {
   return { value: part.value, kind: part.added ? 'insert' : part.removed ? 'delete' : 'equal' };
 }
 function fingerprint(value: string): string {
   let hash = 2166136261;
-  for (let index = 0; index < value.length; index += 1) { hash ^= value.charCodeAt(index); hash = Math.imul(hash, 16777619); }
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
   return (hash >>> 0).toString(36);
 }
