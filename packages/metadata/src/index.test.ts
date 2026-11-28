@@ -6,6 +6,7 @@ import {
   normalizeFrontmatterForPandoc,
   parseFrontmatter,
   printedAbstract,
+  addBibliography,
   readTitleBlock,
 } from './index.js';
 
@@ -200,5 +201,16 @@ describe('Pandoc normalization', () => {
     expect(normalizeFrontmatterForPandoc(invalid, 'typst')).toBe(invalid);
     const plain = '---\r\ntitle: A\r\ndate: 2026-01-02\r\n---\r\nBody';
     expect(normalizeFrontmatterForPandoc(plain, 'html')).toBe('---\r\ntitle: A\r\ndate: 2026-01-02\r\n---\r\nBody');
+  });
+});
+
+describe('extra bibliography', () => {
+  it('appends to an existing string or list and creates front matter when missing', () => {
+    expect(
+      parseFrontmatter(addBibliography('---\nbibliography: refs.bib\n---\nBody', 'doi.bib'))?.bibliography,
+    ).toEqual(['refs.bib', 'doi.bib']);
+    expect(parseFrontmatter(addBibliography('---\ntitle: T\n---\nBody', 'doi.bib'))?.bibliography).toEqual(['doi.bib']);
+    expect(addBibliography('Body only\n', 'doi.bib')).toBe('---\nbibliography: "doi.bib"\n---\n\nBody only\n');
+    expect(addBibliography('---\ntitle: [x\n---\nBody', 'doi.bib')).toBe('---\ntitle: [x\n---\nBody');
   });
 });

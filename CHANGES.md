@@ -1,5 +1,10 @@
 # Changes
 
+## DOI and arXiv citations
+
+- Resolve `[@doi:…]` and `[@arxiv:…]` citations (pandoc-smart-cite syntax) that are missing from the project bibliography through doi.org, in the preview and in HTML/DOCX/PDF exports.
+- Cache fetched BibTeX in the browser only (IndexedDB, 1,000 most recently used entries); nothing is written to the project folder. Only the identifier is sent; a setting turns lookups off.
+
 ## Title block from front matter
 
 - Render YAML front matter as a title block in the preview, laid out like the PDF: title, subtitle, `thanks`, authors with affiliations, email and ORCID, date, abstract and keywords. Supports plain Pandoc authors and the Quarto `affiliations`/`ref` schema; `date: today` resolves to the current date.

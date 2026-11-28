@@ -18,12 +18,21 @@ interface Options {
   readonly snapshot: DocumentSnapshot | undefined;
   readonly workspace: GuardedWorkspace | undefined;
   readonly justified: boolean;
+  /** BibTeX for looked-up doi:/arxiv: citations, exported as an extra bibliography. */
+  readonly extraBibliography?: string | undefined;
   readonly setNotice: (notice: string | undefined) => void;
   /** Called after a file was written beside the source; failures are reported by the caller. */
   readonly onWorkspaceChanged: () => void;
 }
 
-export function useExport({ snapshot, workspace, justified, setNotice, onWorkspaceChanged }: Options) {
+export function useExport({
+  snapshot,
+  workspace,
+  justified,
+  extraBibliography,
+  setNotice,
+  onWorkspaceChanged,
+}: Options) {
   const exporterRef = useRef<WorkerExporter | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<ExportProgressState>();
@@ -82,7 +91,15 @@ export function useExport({ snapshot, workspace, justified, setNotice, onWorkspa
           })
         : [];
       const result = await exporter.export(
-        { format, source: snapshot.source, filename: snapshot.path, resources, justified, ...exportOptions },
+        {
+          format,
+          source: snapshot.source,
+          filename: snapshot.path,
+          resources,
+          justified,
+          ...(extraBibliography ? { extraBibliography } : {}),
+          ...exportOptions,
+        },
         {
           signal: controller.signal,
           onProgress: (update) => {

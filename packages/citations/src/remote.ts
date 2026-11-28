@@ -2,9 +2,8 @@ import { throwIfAborted, type OperationContext } from '@markroot/core';
 import type { CitationRequest, CitationResolution, CitationResolver } from './index.js';
 
 // `[@doi:10.1126/science.abn6697]` and `@arxiv:0706.0001v1`, the pandoc-smart-cite syntax.
-// Key characters follow Pandoc: internal punctuation is allowed, the key ends on a letter, digit or underscore.
-const REMOTE_KEY =
-  /(?<![\p{L}\p{N}_])@((?:doi|arxiv):[\p{L}\p{N}_](?:[\p{L}\p{N}_:.#%&+?~/\-()<>;]*[\p{L}\p{N}_)])?)/giu;
+// Same key characters as the preview renderer (Pandoc's internal punctuation); keys end on a letter, digit or _.
+const REMOTE_KEY = /(?<![\p{L}\p{N}_])@((?:doi|arxiv):[\p{L}\p{N}_](?:[\p{L}\p{N}_:.#%&+?~/-]*[\p{L}\p{N}_])?)/giu;
 const DOI = /^10\.\d{4,9}\/\S+$/i;
 const ARXIV = /^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7})(?:v\d+)?$/i;
 

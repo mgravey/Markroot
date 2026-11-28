@@ -1,5 +1,5 @@
 /// <reference path="./assets.d.ts" />
-import { normalizeFrontmatterForPandoc } from '@markroot/metadata';
+import { addBibliography, normalizeFrontmatterForPandoc } from '@markroot/metadata';
 import { stripCommentMarkup } from '@markroot/comments';
 import { MarkrootError, throwIfAborted, type OperationContext } from '@markroot/core';
 import typstCompilerWasmUrl from '@myriaddreamin/typst-ts-web-compiler/wasm?url';
@@ -29,6 +29,8 @@ export interface ExportRequest {
   /** Template partials, exposed to Pandoc beside the (flattened) template under their file names. */
   readonly typstTemplatePartials?: readonly string[];
   readonly justified?: boolean;
+  /** BibTeX for citations resolved outside the project (doi:/arxiv: keys), added as one more bibliography. */
+  readonly extraBibliography?: string;
 }
 export interface ExportResult {
   readonly format: ExportFormat;
@@ -70,7 +72,10 @@ export class BrowserDocumentExporter implements Exporter {
     const total = request.format === 'pdf' ? 3 : 2;
     context?.onProgress?.({ phase: 'prepare', completed: 0, total, message: 'Loading the local Pandoc engine' });
     const source = stripCommentMarkup(request.source);
-    const prepared = preparePandocInput(source, request.resources ?? []);
+    const prepared = withExtraBibliography(
+      preparePandocInput(source, request.resources ?? []),
+      request.extraBibliography,
+    );
     try {
       const { convert } = await import('pandoc-wasm');
       if (request.format === 'html') {
@@ -241,6 +246,17 @@ function finish(request: ExportRequest, blob: Blob, warnings: readonly unknown[]
     blob,
     filename: exportFilename(request.filename, request.format),
     warnings: warnings.map(formatWarning),
+  };
+}
+
+const EXTRA_BIBLIOGRAPHY = 'markroot-resolved-citations.bib';
+
+function withExtraBibliography(prepared: PreparedPandocInput, bibtex: string | undefined): PreparedPandocInput {
+  if (!bibtex?.trim()) return prepared;
+  return {
+    ...prepared,
+    source: addBibliography(prepared.source, EXTRA_BIBLIOGRAPHY),
+    files: { ...prepared.files, [EXTRA_BIBLIOGRAPHY]: bibtex },
   };
 }
 

@@ -8,6 +8,8 @@ export interface MarkrootSettings {
   readonly autosave: boolean;
   readonly aiCommitSuggestions: boolean;
   readonly allowRemoteResources: boolean;
+  /** Look up `@doi:` and `@arxiv:` citations missing from the project bibliography on doi.org. */
+  readonly resolveRemoteCitations: boolean;
   readonly sourceFont: PaneFont;
   readonly sourceFontSize: number;
   readonly viewerFont: PaneFont;
@@ -72,6 +74,7 @@ export function defaultSettings(): MarkrootSettings {
     autosave: false,
     aiCommitSuggestions: false,
     allowRemoteResources: false,
+    resolveRemoteCitations: true,
     sourceFont: 'mono',
     sourceFontSize: 14,
     viewerFont: 'serif',
@@ -92,7 +95,13 @@ export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = 
     Record<keyof MarkrootSettings, unknown>
   >;
   const flag = (
-    key: 'autosave' | 'aiCommitSuggestions' | 'allowRemoteResources' | 'viewerJustified' | 'outlineShowFigures',
+    key:
+      | 'autosave'
+      | 'aiCommitSuggestions'
+      | 'allowRemoteResources'
+      | 'resolveRemoteCitations'
+      | 'viewerJustified'
+      | 'outlineShowFigures',
   ) => (typeof value[key] === 'boolean' ? value[key] : defaults[key]);
   const profile = (value.profile && typeof value.profile === 'object' ? value.profile : {}) as Partial<
     Record<keyof AuthorIdentity, unknown>
@@ -104,6 +113,7 @@ export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = 
     autosave: flag('autosave'),
     aiCommitSuggestions: flag('aiCommitSuggestions'),
     allowRemoteResources: flag('allowRemoteResources'),
+    resolveRemoteCitations: flag('resolveRemoteCitations'),
     sourceFont: oneOf(value.sourceFont, FONTS, defaults.sourceFont),
     sourceFontSize: clampFontSize(value.sourceFontSize, defaults.sourceFontSize),
     viewerFont: oneOf(value.viewerFont, FONTS, defaults.viewerFont),

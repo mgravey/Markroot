@@ -57,6 +57,7 @@ import { useEvent } from './hooks/useEvent.js';
 import { useSystemDark } from './hooks/useSystemDark.js';
 import { usePreviewRender } from './hooks/usePreviewRender.js';
 import { useExport } from './hooks/useExport.js';
+import { useResolvedCitations } from './hooks/useResolvedCitations.js';
 import { BuildInfo } from './components/BuildInfo.js';
 import { useDocumentStatistics } from './hooks/useDocumentStatistics.js';
 import { useAiCommit } from './hooks/useAiCommit.js';
@@ -143,7 +144,7 @@ export function App() {
     documentRequest,
     fileVersionRef,
     workspaceIdRef,
-    citations,
+    citations: projectCitations,
     recentProjects,
     unavailableProject,
     selectProject,
@@ -198,6 +199,13 @@ export function App() {
       },
     ),
   });
+  const resolvedCitations = useResolvedCitations({
+    source: snapshot?.source,
+    local: projectCitations,
+    enabled: settings.resolveRemoteCitations,
+    setNotice,
+  });
+  const citations = resolvedCitations.citations;
   const documentHistory = useDocumentHistory({
     session,
     workspaceId: workspaceIdRef.current,
@@ -347,6 +355,7 @@ export function App() {
     snapshot,
     workspace,
     justified: settings.viewerJustified,
+    extraBibliography: resolvedCitations.bibtex,
     setNotice,
     onWorkspaceChanged: refreshWorkspaceInBackground,
   });

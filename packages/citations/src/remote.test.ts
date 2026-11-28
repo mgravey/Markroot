@@ -20,12 +20,12 @@ const CROSSREF =
 describe('remote citation keys', () => {
   it('finds doi and arxiv keys as Pandoc reads them', () => {
     const source =
-      'See [@doi:10.1126/science.abn6697; @arxiv:0706.0001v1], @DOI:10.1000/ABC.(x)y and @doi:10.1126/science.abn6697.\n' +
+      'See [@doi:10.1126/science.abn6697; @arxiv:0706.0001v1], @DOI:10.1000/ABC.x_y and @doi:10.1126/science.abn6697.\n' +
       'Not: email@doi:10.1/x, @doi:notadoi, `@key`.';
     expect(remoteCitationKeys(source)).toEqual([
       'doi:10.1126/science.abn6697',
       'arxiv:0706.0001v1',
-      'DOI:10.1000/ABC.(x)y',
+      'DOI:10.1000/ABC.x_y',
     ]);
   });
 
@@ -53,7 +53,7 @@ describe('DoiCitationResolver', () => {
   it('fetches BibTeX privately from doi.org and caches it', async () => {
     const cache = new MemoryCitationCache();
     const fetcher = vi.fn(async () => new Response(CROSSREF, { status: 200 }));
-    const resolver = new DoiCitationResolver(cache, fetcher as unknown as typeof fetch);
+    const resolver = new DoiCitationResolver(cache, fetcher);
     const request = { kind: 'doi', value: '10.1126/science.abn6697' } as const;
     expect(await resolver.resolve(request)).toEqual({ request, bibtex: CROSSREF.trim() });
     expect(fetcher).toHaveBeenCalledWith('https://doi.org/10.1126/science.abn6697', {
@@ -66,7 +66,7 @@ describe('DoiCitationResolver', () => {
   });
 
   it('looks up arXiv papers through their DataCite DOI', async () => {
-    const fetcher = vi.fn(async () => new Response('@misc{x, title={T}}'));
+    const fetcher = vi.fn(async (_url: string) => new Response('@misc{x, title={T}}'));
     await new DoiCitationResolver(new MemoryCitationCache(), fetcher as unknown as typeof fetch).resolve({
       kind: 'arxiv',
       value: '0706.0001v1',
@@ -78,7 +78,7 @@ describe('DoiCitationResolver', () => {
     let now = 0;
     vi.spyOn(Date, 'now').mockImplementation(() => now);
     const fetcher = vi.fn(async () => new Response('<html>not found</html>', { status: 404 }));
-    const resolver = new DoiCitationResolver(new MemoryCitationCache(), fetcher as unknown as typeof fetch, 1000);
+    const resolver = new DoiCitationResolver(new MemoryCitationCache(), fetcher, 1000);
     const request = { kind: 'doi', value: '10.9999/missing' } as const;
     expect((await resolver.resolve(request)).warning).toBe('No record found for @doi:10.9999/missing.');
     await resolver.resolve(request);
@@ -90,7 +90,7 @@ describe('DoiCitationResolver', () => {
     const offline = vi.fn(async () => {
       throw new TypeError('Failed to fetch');
     });
-    const flaky = new DoiCitationResolver(new MemoryCitationCache(), offline as unknown as typeof fetch);
+    const flaky = new DoiCitationResolver(new MemoryCitationCache(), offline);
     expect((await flaky.resolve(request)).warning).toMatch(/Could not reach doi\.org/);
     await flaky.resolve(request);
     expect(offline).toHaveBeenCalledTimes(2);
