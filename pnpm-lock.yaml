@@ -200,6 +200,9 @@ importers:
       '@markroot/core':
         specifier: workspace:*
         version: link:../core
+      '@markroot/metadata':
+        specifier: workspace:*
+        version: link:../metadata
       '@myriaddreamin/typst-ts-web-compiler':
         specifier: 0.7.0
         version: 0.7.0
@@ -234,6 +237,12 @@ importers:
 
   packages/history: {}
 
+  packages/metadata:
+    dependencies:
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
+
   packages/rendering:
     dependencies:
       '@markroot/citations':
@@ -248,6 +257,9 @@ importers:
       '@markroot/document':
         specifier: workspace:*
         version: link:../document
+      '@markroot/metadata':
+        specifier: workspace:*
+        version: link:../metadata
       katex:
         specifier: 0.19.1
         version: 0.19.1

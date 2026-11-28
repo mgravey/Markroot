@@ -436,6 +436,25 @@ const previewStyle = `
   h2 { margin-top: 1.6em; font-size: 1.55em; }
   h3 { margin-top: 1.45em; font-size: 1.2em; }
   a { color: var(--accent-strong); }
+  /* Title block: follows the layout of Pandoc's default Typst (PDF) template. */
+  .mr-title-block { container-type: inline-size; margin: .4em 0 2.2em; text-align: center; }
+  .mr-title-block .mr-title { margin: 0; font-size: 2em; line-height: 1.2; }
+  .mr-thanks-mark { font-size: .55em; vertical-align: super; line-height: 0; }
+  .mr-subtitle { margin: .45em 0 0; font-size: 1.3em; font-weight: 700; line-height: 1.3; }
+  .mr-authors { display: grid; gap: 1.5em 1.2em; margin-top: 1.6em; }
+  .mr-authors-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mr-authors-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mr-author > span { display: block; overflow-wrap: anywhere; }
+  .mr-author-affiliation, .mr-author-contact { font-size: .92em; line-height: 1.45; }
+  .mr-author-contact a { color: inherit; }
+  .mr-date { margin: 1.1em 0 0; }
+  .mr-abstract { margin: 1.4em 2em 0; text-align: left; }
+  article.justified .mr-abstract p { text-align: justify; }
+  .mr-abstract p { margin: .5em 0 0; }
+  .mr-abstract p:first-child { margin-top: 0; }
+  .mr-abstract-title { margin-right: .6em; font-weight: 600; }
+  .mr-thanks { margin: 1.4em 0 0; color: var(--muted); font-size: .85em; text-align: left; }
+  @container (max-width: 34em) { .mr-authors-2, .mr-authors-3 { grid-template-columns: minmax(0, 1fr); } .mr-abstract { margin-inline: 0; } }
   [data-block-id] { position: relative; margin-inline: -.706em; padding-inline: .706em; border-radius: .294em; scroll-margin-block: 40vh; transition: background-color 120ms ease, box-shadow 120ms ease; }
   [data-block-id].active-block { background: color-mix(in srgb, var(--accent) 9%, transparent); box-shadow: -.176em 0 0 var(--accent); }
   .mr-hidden, [data-block-id].mr-hidden.active-block { height: 0; min-height: 0; margin: 0; padding: 0; overflow: hidden; background: transparent; box-shadow: none; }

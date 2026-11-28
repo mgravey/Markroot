@@ -1,4 +1,5 @@
 /// <reference path="./assets.d.ts" />
+import { normalizeFrontmatterForPandoc } from '@markroot/metadata';
 import { stripCommentMarkup } from '@markroot/comments';
 import { MarkrootError, throwIfAborted, type OperationContext } from '@markroot/core';
 import typstCompilerWasmUrl from '@myriaddreamin/typst-ts-web-compiler/wasm?url';
@@ -88,7 +89,7 @@ export class BrowserDocumentExporter implements Exporter {
             ...(template ? { template } : {}),
             ...(css?.length ? { css } : {}),
           },
-          prepared.source,
+          template ? prepared.source : normalizeFrontmatterForPandoc(prepared.source, 'html'),
           prepared.files,
         )) as PandocResult;
         const converted = requirePandocText(result, 'HTML');
@@ -119,7 +120,8 @@ export class BrowserDocumentExporter implements Exporter {
             citeproc: true,
             ...(referenceDocx ? { 'reference-doc': referenceDocx } : {}),
           },
-          prepared.source,
+          // A reference document only restyles the output, so the title metadata is always normalized.
+          normalizeFrontmatterForPandoc(prepared.source, 'docx'),
           files,
         )) as PandocResult;
         const blob = await requirePandocBlob(
@@ -143,7 +145,7 @@ export class BrowserDocumentExporter implements Exporter {
           citeproc: true,
           ...(typstTemplate ? { template: typstTemplate } : {}),
         },
-        prepared.source,
+        typstTemplate ? prepared.source : normalizeFrontmatterForPandoc(prepared.source, 'typst'),
         typstFiles,
       )) as PandocResult;
       const convertedTypstSource = requirePandocText(typstResult, 'Typst');
