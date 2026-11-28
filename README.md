@@ -50,9 +50,9 @@ pnpm dev
 pnpm check
 ```
 
-Vitest includes deterministic jsdom hook tests for serialized saves, document replacement, workspace restore/link routing, review cancellation, and preview URL lifetimes. These use React DOM directly and deferred promises.
+Vitest includes deterministic jsdom tests for serialized saves, document replacement, workspace restore/link routing, review cancellation, and preview URL lifetimes. The source editor and rendered preview component tests use React DOM directly to exercise edits, search, navigation, review decorations, comment anchors, and scroll sync. They stub the layout APIs that jsdom lacks.
 
-`pnpm check` runs dependency boundaries, ESLint, strict TypeScript checks, tests, and the production build. Use `pnpm lint` for type-aware promise/assertion checks and React hook rules, or `pnpm vitest run --coverage` for V8 text/HTML coverage reports in `coverage/` (no thresholds). Workspace boundaries check imports, re-exports, private paths, cycles, and unused `@markroot/*` declarations.
+`pnpm check` runs dependency boundaries, Prettier, ESLint, strict TypeScript checks, tests with coverage thresholds, and the production build. Use `pnpm lint` for type-aware promise/assertion checks and React hook rules, or `pnpm vitest run --coverage` for the per-file V8 text coverage table and HTML reports in `coverage/`. Workspace boundaries check imports, re-exports, private paths, cycles, and unused `@markroot/*` declarations.
 
 Open the local HTTPS/localhost URL in a Chromium desktop browser (Chrome, Edge, Opera, Vivaldi or Arc). Firefox, Safari and mobile browsers do not currently expose the required directory picker API; `AGENTS.md` tracks this so support can be revisited when that changes.
 

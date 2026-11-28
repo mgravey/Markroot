@@ -74,7 +74,6 @@ export function SourceEditor(props: Props) {
   useEffect(() => {
     if (!host.current) return;
     const extensions: Extension[] = [
-      sourceSetup,
       markdown(),
       EditorView.lineWrapping,
       keymap.of([
@@ -95,6 +94,7 @@ export function SourceEditor(props: Props) {
           },
         },
       ]),
+      sourceSetup,
       EditorView.updateListener.of((update) => {
         if (update.docChanged && !changing.current) {
           const next = update.state.doc.toString();
@@ -271,7 +271,9 @@ export function SourceEditor(props: Props) {
     const editor = view.current;
     if (!editor) return;
     editor.dispatch({
-      effects: setSearchQuery.of(new SearchQuery({ search: props.search, literal: !props.regularExpression })),
+      effects: setSearchQuery.of(
+        new SearchQuery({ search: props.search, literal: !props.regularExpression, regexp: props.regularExpression }),
+      ),
     });
   }, [props.search, props.regularExpression]);
 

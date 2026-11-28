@@ -93,6 +93,12 @@ export function Preview({
   latestOnNavigate.current = onNavigate;
   latestOnCommentActivate.current = onCommentActivate;
   useEffect(() => {
+    return () => {
+      pendingNavigation.current?.();
+      pendingNavigation.current = undefined;
+    };
+  }, []);
+  useEffect(() => {
     if (!host.current) return;
     const ownerDocument = host.current.ownerDocument;
     const shadow = host.current.shadowRoot ?? host.current.attachShadow({ mode: 'open' });
