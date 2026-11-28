@@ -6,6 +6,8 @@ export type OutlineDepth = 2 | 3 | 6;
 export interface MarkrootSettings {
   readonly theme: ThemePreference;
   readonly autosave: boolean;
+  /** Apply changes made to the open file outside Markroot when there are no unsaved edits. */
+  readonly reloadExternalChanges: boolean;
   readonly aiCommitSuggestions: boolean;
   readonly allowRemoteResources: boolean;
   readonly sourceFont: PaneFont;
@@ -70,6 +72,7 @@ export function defaultSettings(): MarkrootSettings {
   return {
     theme: 'system',
     autosave: false,
+    reloadExternalChanges: true,
     aiCommitSuggestions: false,
     allowRemoteResources: false,
     sourceFont: 'mono',
@@ -92,7 +95,13 @@ export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = 
     Record<keyof MarkrootSettings, unknown>
   >;
   const flag = (
-    key: 'autosave' | 'aiCommitSuggestions' | 'allowRemoteResources' | 'viewerJustified' | 'outlineShowFigures',
+    key:
+      | 'autosave'
+      | 'reloadExternalChanges'
+      | 'aiCommitSuggestions'
+      | 'allowRemoteResources'
+      | 'viewerJustified'
+      | 'outlineShowFigures',
   ) => (typeof value[key] === 'boolean' ? value[key] : defaults[key]);
   const profile = (value.profile && typeof value.profile === 'object' ? value.profile : {}) as Partial<
     Record<keyof AuthorIdentity, unknown>
@@ -102,6 +111,7 @@ export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = 
   return {
     theme: oneOf(value.theme, THEMES, defaults.theme),
     autosave: flag('autosave'),
+    reloadExternalChanges: flag('reloadExternalChanges'),
     aiCommitSuggestions: flag('aiCommitSuggestions'),
     allowRemoteResources: flag('allowRemoteResources'),
     sourceFont: oneOf(value.sourceFont, FONTS, defaults.sourceFont),

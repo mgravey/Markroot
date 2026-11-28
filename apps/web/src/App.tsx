@@ -64,6 +64,7 @@ import { useGitRepository } from './hooks/useGitRepository.js';
 import { useComments } from './hooks/useComments.js';
 import { useWorkspaceDocuments } from './hooks/useWorkspaceDocuments.js';
 import { useDocumentSave } from './hooks/useDocumentSave.js';
+import { useExternalChanges } from './hooks/useExternalChanges.js';
 import { usePaneNavigation } from './hooks/usePaneNavigation.js';
 import { useReview } from './hooks/useReview.js';
 import { useDocumentHistory, isHistoryShortcut } from './hooks/useDocumentHistory.js';
@@ -400,22 +401,16 @@ export function App() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [snapshot?.dirty]);
 
-  useEffect(() => {
-    if (!workspace || !snapshot || !fileVersion) return;
-    let disposed = false;
-    const check = () => {
-      void (async () => {
-        const current = await workspace.stat(snapshot.path).catch(() => undefined);
-        if (!disposed && current?.version && current.version !== fileVersion)
-          setNotice(`${snapshot.path} changed outside Markroot. Reload or compare before saving.`);
-      })().catch(reportError);
-    };
-    window.addEventListener('focus', check);
-    return () => {
-      disposed = true;
-      window.removeEventListener('focus', check);
-    };
-  }, [workspace, snapshot, fileVersion, reportError]);
+  const externalChanges = useExternalChanges({
+    workspace,
+    session,
+    fileVersion,
+    fileVersionRef,
+    setFileVersion,
+    autoReload: settings.reloadExternalChanges,
+    paused: Boolean(review) || historyPreview.active || commentState.busy,
+    setNotice,
+  });
 
   useEffect(() => {
     if (!findOpen) return;
@@ -1047,6 +1042,29 @@ export function App() {
             )}
             <button onClick={() => setNotice(undefined)} aria-label="Dismiss notice">
               <X size={14} />
+            </button>
+          </div>
+        )}
+        {externalChanges.conflict && (
+          <div className="notice conflict-notice" role="alert">
+            <CircleAlert size={18} />
+            <span>
+              {externalChanges.conflict.path} changed outside Markroot
+              {snapshot?.dirty ? ' while you have unsaved edits' : ''}.
+            </span>
+            <button
+              className="notice-action primary"
+              onClick={externalChanges.loadDiskVersion}
+              title="Replace the editor text with the version on disk. Your edits stay in Undo and History."
+            >
+              Load disk version
+            </button>
+            <button
+              className="notice-action"
+              onClick={externalChanges.keepMine}
+              title="Keep the editor text. Saving replaces the version on disk."
+            >
+              Keep mine
             </button>
           </div>
         )}

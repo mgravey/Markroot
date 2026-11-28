@@ -1,5 +1,10 @@
 # Changes
 
+## Follow changes made by other apps
+
+- Watch the open file and apply changes made outside Markroot (for example by AI writing tools) in place, keeping the cursor and scroll position; Undo returns to the previous text.
+- Never overwrite unsaved edits: a banner offers to load the disk version or keep the editor text. A setting turns automatic reload off.
+
 ## Offline use and maintenance
 
 - Open offline: a service worker precaches the app shell and serves it cache-first. Export engines are stored on first use or from Settings → Offline, and new versions wait for an explicit "Update ready · Reload".

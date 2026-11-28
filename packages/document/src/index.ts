@@ -18,7 +18,7 @@ export interface DocumentDiagnostic extends SourceRange {
 
 export interface DocumentEdit extends SourceRange {
   readonly insert: string;
-  readonly origin: 'source' | 'visual' | 'comment' | 'review' | 'system' | 'history';
+  readonly origin: 'source' | 'visual' | 'comment' | 'review' | 'system' | 'history' | 'external';
   readonly baseRevision: number;
 }
 

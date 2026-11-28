@@ -86,6 +86,15 @@ The workspace sidebar mirrors the selected folder as an expandable tree while om
 
 The outline button in the workspace header opens a panel over the file tree, preserving horizontal writing space while offering direct document navigation. Selecting an entry keeps the outline open and marks the active block. The default view includes heading levels one and two plus tables; deeper headings and figures can be shown with persistent browser-local controls. Numbering occupies a content-sized column so long hierarchical values push labels instead of overlapping them. The right edge of the tree and the divider between source and viewer are draggable and keyboard-adjustable; their positions are stored with the other browser-local preferences.
 
+### Changes made outside Markroot
+
+While a document is open, Markroot checks its file once a second (and when the window regains focus or becomes visible) for changes made by other programs, such as AI writing tools, editors or `git checkout`. Only file metadata is read until the version (`mtime:size`) changes.
+
+- With no unsaved edits, the new text is applied in place as one minimal `external` edit: the editor keeps its cursor and scroll position, the rendered view updates, and the History tree records **Changed outside Markroot**, so Undo returns to the previous text.
+- With unsaved edits, nothing is overwritten. A banner offers **Load disk version** (the unsaved text stays reachable through Undo and History) or **Keep mine** (the next save replaces the disk version).
+- Settings → **Reload the open file when another app changes it** (on by default). When it is off, every external change shows the banner.
+- Checks pause during branch review, history previews and comment writes. A timestamp-only change is adopted silently. Files that still contain legacy embedded comments are not reloaded automatically; Markroot asks to reopen them.
+
 ## Comments
 
 Comments keep Markdown and QMD source free of application markers. A selection in either the source editor or rendered view creates a thread with an original anchor: document path, commit (when available), SHA-256 of the saved document, character offsets, selected text, and 32 characters of context on each side. The SHA-256 identifies uncommitted saved text too; the Git commit alone is not assumed to contain it.
