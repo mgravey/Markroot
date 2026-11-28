@@ -30,6 +30,7 @@ The visual identity uses a rooted pilcrow, with a Lottie-ready After Effects sou
 - Download, native Save As, and save-beside-source export targets with visible step-by-step progress and cancellation
 - Recent-project selector with one-click folder switching, browser-local bookmarks, and Ctrl/Cmd+Shift+O
 - Browser-only settings, local author profiles, and IndexedDB crash-recovery drafts
+- Live reload of the open file when another app (for example an AI writing tool) changes it, with Undo and a conflict prompt for unsaved edits
 - Live system/light/dark themes, global save/find shortcuts, folder-scoped async operations, and leased preview image URLs
 - App behavior composed from workspace, save, review, navigation, comment, preview, export, and Git hooks
 - Light and dark themes

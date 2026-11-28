@@ -2408,3 +2408,28 @@ mark {
     14px/1.6 Manrope,
     sans-serif;
 }
+
+.notice.conflict-notice {
+  z-index: 22;
+  border-color: var(--orange);
+  box-shadow: 0 12px 36px color-mix(in srgb, var(--orange) 22%, transparent);
+}
+.notice.conflict-notice > svg {
+  flex: none;
+  color: var(--orange);
+}
+.notice .notice-action {
+  flex: none;
+  width: auto;
+  height: 30px;
+  padding: 0 12px;
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid var(--line-strong);
+}
+.notice .notice-action.primary {
+  color: var(--surface-strong);
+  background: var(--accent);
+  border-color: var(--accent);
+}

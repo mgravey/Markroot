@@ -6,6 +6,8 @@ export type OutlineDepth = 2 | 3 | 6;
 export interface MarkrootSettings {
   readonly theme: ThemePreference;
   readonly autosave: boolean;
+  /** Apply changes made to the open file outside Markroot when there are no unsaved edits. */
+  readonly reloadExternalChanges: boolean;
   readonly aiCommitSuggestions: boolean;
   readonly allowRemoteResources: boolean;
   /** Look up `@doi:` and `@arxiv:` citations missing from the project bibliography on doi.org. */
@@ -72,6 +74,7 @@ export function defaultSettings(): MarkrootSettings {
   return {
     theme: 'system',
     autosave: false,
+    reloadExternalChanges: true,
     aiCommitSuggestions: false,
     allowRemoteResources: false,
     resolveRemoteCitations: true,
@@ -97,6 +100,7 @@ export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = 
   const flag = (
     key:
       | 'autosave'
+      | 'reloadExternalChanges'
       | 'aiCommitSuggestions'
       | 'allowRemoteResources'
       | 'resolveRemoteCitations'
@@ -111,6 +115,7 @@ export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = 
   return {
     theme: oneOf(value.theme, THEMES, defaults.theme),
     autosave: flag('autosave'),
+    reloadExternalChanges: flag('reloadExternalChanges'),
     aiCommitSuggestions: flag('aiCommitSuggestions'),
     allowRemoteResources: flag('allowRemoteResources'),
     resolveRemoteCitations: flag('resolveRemoteCitations'),

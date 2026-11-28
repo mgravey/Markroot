@@ -181,6 +181,14 @@ export const SettingsPanel = memo(function SettingsPanel({
       <label className="check">
         <input
           type="checkbox"
+          checked={settings.reloadExternalChanges}
+          onChange={(event) => onChange({ ...settings, reloadExternalChanges: event.target.checked })}
+        />
+        <span>Reload the open file when another app changes it</span>
+      </label>
+      <label className="check">
+        <input
+          type="checkbox"
           checked={settings.aiCommitSuggestions}
           onChange={(event) => onAiCommitSuggestionsChange(event.target.checked)}
         />
