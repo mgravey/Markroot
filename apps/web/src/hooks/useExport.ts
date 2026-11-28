@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { workspacePath } from '@markroot/core';
+import { isAbortError, workspacePath } from '@markroot/core';
 import type { DocumentSnapshot } from '@markroot/document';
 import type { ExportFormat } from '@markroot/export';
 import type { GuardedWorkspace } from '@markroot/workspace';
@@ -71,7 +71,7 @@ export function useExport({ snapshot, workspace, justified, setNotice, onWorkspa
       setProgress({ format, phase: 'complete', completed: total, total, message: `${result.filename} is ready` });
       setNotice(`${result.filename} is ready${destination === 'workspace' ? ' beside the source' : ''}.`);
       if (wroteToWorkspace) onWorkspaceChanged();
-    } catch (error) { setProgress(undefined); setNotice(error instanceof DOMException && error.name === 'AbortError' ? 'Export cancelled.' : error instanceof Error ? error.message : String(error)); }
+    } catch (error) { setProgress(undefined); setNotice(isAbortError(error) ? 'Export cancelled.' : error instanceof Error ? error.message : String(error)); }
     finally { if (controllerRef.current === controller) controllerRef.current = undefined; setBusy(false); }
   });
   const cancel = useCallback(() => controllerRef.current?.abort(), []);

@@ -1,4 +1,5 @@
 import {
+  errorName,
   MarkrootError,
   throwIfAborted,
   workspacePath,
@@ -413,7 +414,7 @@ function parentPath(path: WorkspacePath): WorkspacePath | undefined { return spl
 function encode(value: string | Uint8Array): Uint8Array { return typeof value === 'string' ? new TextEncoder().encode(value) : value.slice(); }
 
 function mapFsError(cause: unknown, path: WorkspacePath): MarkrootError | DOMException {
-  const name = typeof cause === 'object' && cause && 'name' in cause ? String(cause.name) : '';
+  const name = errorName(cause) ?? '';
   if (cause instanceof DOMException && name === 'AbortError') return cause;
   if (name === 'NotFoundError' || (cause instanceof MarkrootError && cause.code === 'NOT_FOUND')) return new MarkrootError('NOT_FOUND', `Entry not found: ${path}`, undefined, { cause });
   if (name === 'NotAllowedError' || name === 'SecurityError') return new MarkrootError('PERMISSION_DENIED', `Permission denied: ${path}`, undefined, { cause });

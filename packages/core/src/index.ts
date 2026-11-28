@@ -92,6 +92,15 @@ export function throwIfAborted(context?: OperationContext): void {
   if (context?.signal?.aborted) throw new MarkrootError('ABORTED', 'Operation cancelled.');
 }
 
+/** Reads `error.name` without `instanceof`, so DOMExceptions from other realms (workers, test environments) still match. */
+export function errorName(error: unknown): string | undefined {
+  return typeof error === 'object' && error !== null && 'name' in error && typeof error.name === 'string' ? error.name : undefined;
+}
+
+export function isAbortError(error: unknown): boolean {
+  return errorName(error) === 'AbortError';
+}
+
 export function assertNever(value: never): never {
   throw new Error(`Unexpected value: ${String(value)}`);
 }

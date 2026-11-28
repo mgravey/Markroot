@@ -10,8 +10,8 @@
     "@markroot/core": "workspace:*",
     "@markroot/workspace": "workspace:*",
     "buffer": "^6.0.3",
-    "diff": "^8.0.2",
-    "isomorphic-git": "^1.36.3"
+    "diff": "^8.0.4",
+    "isomorphic-git": "^1.44.19"
   },
   "devDependencies": {
     "@types/diff": "^7.0.2"

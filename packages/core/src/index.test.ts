@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MarkrootError, relativeWorkspaceReference, resolveWorkspaceReference, workspacePath } from './index.js';
+import { errorName, isAbortError, MarkrootError, relativeWorkspaceReference, resolveWorkspaceReference, workspacePath } from './index.js';
 
 describe('workspace references', () => {
   it('resolves dot segments and encoded names relative to the current document', () => {
@@ -14,5 +14,15 @@ describe('workspace references', () => {
 
   it('rejects references that escape the workspace', () => {
     expect(() => resolveWorkspaceReference(workspacePath('paper.qmd'), '../secret.png')).toThrow(MarkrootError);
+  });
+});
+
+describe('error names', () => {
+  it('matches abort errors by name across realms', () => {
+    expect(isAbortError(new DOMException('stop', 'AbortError'))).toBe(true);
+    expect(isAbortError({ name: 'AbortError', message: 'from another realm' })).toBe(true);
+    expect(isAbortError(new Error('nope'))).toBe(false);
+    expect(errorName('AbortError')).toBeUndefined();
+    expect(errorName(null)).toBeUndefined();
   });
 });

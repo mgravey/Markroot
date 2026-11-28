@@ -5,7 +5,7 @@ import {
   ExternalLink, Files, GitBranch, GitCompare, GitFork, ListTree, MessageSquare, PanelRight,
   RefreshCw, Save, Search, Settings2, X,
 } from 'lucide-react';
-import { type SourceRange, type WorkspacePath } from '@markroot/core';
+import { isAbortError, type SourceRange, type WorkspacePath } from '@markroot/core';
 import { documentBlockAt, searchDocument, type DocumentBlock, type DocumentSnapshot } from '@markroot/document';
 import { mapReviewCompareOffset, mapReviewCurrentOffset, type ReviewDraft } from '@markroot/review';
 import { defaultSettings, savePendingSession, saveSettings, type MarkrootSettings } from '@markroot/settings';
@@ -502,7 +502,6 @@ function sourceScrollLocation(position: ScrollState, review: ReviewDraft | undef
   return currentBlock ? { target: currentBlock.id, progress: blockProgress(currentOffset, currentBlock) } : { target: undefined, progress: 0 };
 }
 
-function isAbortError(error: unknown): boolean { return error instanceof DOMException && error.name === 'AbortError'; }
 function errorMessage(error: unknown): string { return error instanceof Error ? error.message : String(error); }
 // The default measure (47.059em ≈ 800px at 17px) scales with the viewer font size.
 function viewerMaxWidth(percent: number): string { return percent === 0 ? 'none' : `${(47.059 * percent / 100).toFixed(3)}em`; }

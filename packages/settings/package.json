@@ -13,6 +13,6 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
-    "fake-indexeddb": "^6.2.6"
+    "fake-indexeddb": "^6.2.8"
   }
 }

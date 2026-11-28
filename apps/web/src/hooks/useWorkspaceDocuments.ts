@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { type WorkspacePath } from '@markroot/core';
+import { errorName, type WorkspacePath } from '@markroot/core';
 import { DocumentSession, type DocumentSnapshot } from '@markroot/document';
 import { FileSystemAccessWorkspace, ensureDirectoryPermission, type GuardedWorkspace, type WorkspaceEntry } from '@markroot/workspace';
 import { commentRevision, parseComments } from '@markroot/comments';
@@ -43,7 +43,7 @@ export function useWorkspaceDocuments({ comments, repository, settingsRef, setSe
   const sessionSubscription = useRef<(() => void) | undefined>(undefined);
   const connectFolderEvent = useEvent((handle: FileSystemDirectoryHandle, generation: number) => connectFolder(handle, generation));
   const reportProjectError = useEvent((error: unknown, project?: RecentProject) => {
-    if (project && error instanceof DOMException && (error.name === 'NotFoundError' || error.name === 'NotAllowedError')) {
+    if (project && (errorName(error) === 'NotFoundError' || errorName(error) === 'NotAllowedError')) {
       setUnavailableProject(project);
       setNotice(`${project.name} is unavailable. Open the folder again or remove it from the list.`);
     } else reportError(error);
