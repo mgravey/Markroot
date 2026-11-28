@@ -3,11 +3,14 @@ node_modules/
 # Build and local GitHub Pages staging outputs
 dist/
 .pages-artifact/
+
+# Test reports and coverage
 coverage/
 *.lcov
 .nyc_output/
 playwright-report/
 test-results/
+
 *.log
 *.git-debug.log
 *.git-trace.log

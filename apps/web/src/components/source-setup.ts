@@ -9,7 +9,7 @@ import {
   foldKeymap,
 } from '@codemirror/language';
 import { lintKeymap } from '@codemirror/lint';
-import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
+import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
 import { EditorState } from '@codemirror/state';
 import {
   lineNumbers,
@@ -41,6 +41,7 @@ export const sourceSetup = [
   crosshairCursor(),
   highlightActiveLine(),
   highlightSelectionMatches(),
+  search(),
   keymap.of([
     ...closeBracketsKeymap,
     ...defaultKeymap,
