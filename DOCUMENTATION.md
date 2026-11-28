@@ -10,6 +10,7 @@ Markroot is a pnpm workspace. Every package exposes contracts from its public `s
 | `@markroot/workspace` | File System Access API and in-memory workspace adapters |
 | `@markroot/history` | Branching undo tree, checkpoints, JSON validation and browser-local storage adapter |
 | `@markroot/document` | Canonical source session, block mapping, edits, and search |
+| `@markroot/metadata` | YAML front matter: title block, Quarto author/affiliation resolution, Pandoc normalization |
 | `@markroot/rendering` | Stable mapped preview and pluggable Pandoc engine contract |
 | `@markroot/citations` | BibTeX indexing and future resolver boundary |
 | `@markroot/git` | Local isomorphic-git operations over the selected folder |
@@ -79,6 +80,18 @@ Source and viewer font family and size are independent browser preferences. The 
 The viewer header can detach the complete visual/rendered surface into a separate browser window for use on another monitor. The detached surface remains part of the same live React document session: mode changes, edits, rendered updates, search marks, active-block highlighting, navigation, center-line scroll synchronization, theme, font, and justification settings continue to update without copying document content or opening a second workspace. While detached, the source pane uses the available main-window width and offers controls to focus the second window or reattach it. Closing the second window also reattaches the viewer state. The detach action must originate from its button so Chromium can apply the normal pop-up permission policy; if blocked, Markroot reports how to retry.
 
 Scroll synchronization is interaction-owned. Wheel, touch, scrollbar, and scrolling-key input in one pane makes that pane the reference; the semantic point under its exact vertical midpoint is placed at the paired pane's midpoint on every animation frame. Alignment clamps naturally near either document boundary. The paired pane's automatic movement never takes ownership in return, and a one-pixel tolerance avoids needless writes when both centers are already aligned.
+
+### Title block
+
+YAML front matter is rendered as a title block laid out like Pandoc's default Typst (PDF) template: a centered title and subtitle, authors in up to three columns (name, affiliations, then email and ORCID), the date, and the abstract with an inline **Abstract** label. `@markroot/metadata` reads the metadata once for both the preview and export:
+
+- `title`, `subtitle`, `thanks` (shown as a footnote marker), `date`, `abstract`, `abstract-title`, and `keywords` (list or comma-separated). Values are Markdown, so emphasis, math and citations work; citations in the abstract appear in the references.
+- `author` (or `authors`) as a string, a list of strings, or objects with `name` (string or `given`/`family`/`literal`), `email`, `orcid`, `corresponding`, and `affiliation`/`affiliations`.
+- Affiliations as plain strings, inline objects, or Quarto references: a top-level `affiliations` list with `id`s referenced through `ref: id` or the bare id. An affiliation prints as department, name, city, region/state and country.
+- `date: today`, `now` and `last-modified` resolve to the current date (`YYYY-MM-DD`). Other dates are shown as written.
+- Keywords are printed after the abstract (`**Keywords:** a, b`), or alone under a **Keywords** label when there is no abstract.
+
+As in Pandoc's templates, nothing is shown without a `title`. Other front matter (formats, execution options, bibliography settings) stays hidden. Clicking the title block selects the YAML block in the source.
 
 ### Workspace tree and portable paths
 
@@ -155,6 +168,8 @@ Accepting a proposal rechecks the repository fingerprint and open-file content u
 ## Export
 
 HTML and DOCX use the self-hosted Pandoc WASM engine. PDF uses Pandoc-to-Typst followed by the pinned self-hosted Typst compiler WASM and bundled Source Serif 4 TrueType bytes. The font is registered before compiler initialization; Typst webfont containers are not used because the compiler does not recognize them as document fonts. Export runs in a cancellable worker that restarts after a crash. Online Typst package fetching is not used. Local images, bibliographies, and CSL files referenced by the document are passed explicitly to the worker. Because Pandoc WASM exposes a flat temporary filesystem, Markroot assigns collision-free temporary filenames and rewrites only the in-memory export source; nested workspace paths and the saved source remain untouched. PDF figures are rasterized for HTML/DOCX and remain native PDF assets for Typst. Empty Pandoc results are rejected with stderr details rather than downloaded as blank documents. Results may be downloaded, saved through the native Save As picker, or written beside the source.
+
+Pandoc's default templates do not understand Quarto's author/affiliation schema (affiliations are dropped and HTML prints authors as `true`), resolve `date: today`, or print keywords. Before conversion, Markroot therefore rewrites the title metadata with `normalizeFrontmatterForPandoc`, so exports match the title block in the preview: Typst/PDF receives `author` entries with `name`, a resolved `affiliation`, and an `email` line that also carries the ORCID; HTML and DOCX receive one line per author (`Name — Affiliations — contact`). Other keys and YAML comments are preserved, and the saved source is never changed. A document-selected HTML or Typst template receives the original metadata, because it may expect the original schema; a DOCX reference document only changes styles, so DOCX is always normalized.
 
 Export customization follows document YAML when a local file is explicitly selected: `format.docx.reference-doc` for Word styles, `format.html.template` and `format.html.css` for HTML, and `format.typst.template` for the Typst-backed PDF. Explicit template styling is authoritative. Without it, the viewer's paragraph-justification preference is applied to the export: a bundled justified Word reference is selected for DOCX, a scoped paragraph rule is inserted for HTML, and a Typst paragraph rule is inserted for PDF. `format.typst.template-partials` files are collected in preparation for fuller Quarto-compatible composition, but partial replacement remains planned because Markroot runs Pandoc and Typst directly rather than the Quarto CLI. LaTeX `format.pdf.template` files are intentionally not treated as Typst templates.
 

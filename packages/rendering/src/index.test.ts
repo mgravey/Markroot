@@ -440,3 +440,82 @@ Evidence supports the result [@doe2026].
     ).rejects.toThrow(/cancelled/i);
   });
 });
+
+describe('title block', () => {
+  const render = (source: string, citations: Parameters<BasicDocumentEngine['render']>[0]['citations'] = []) =>
+    new BasicDocumentEngine().render({
+      snapshot: new DocumentSession(workspacePath('paper.md'), source).snapshot(),
+      citations,
+    });
+  const header = (html: string) => /<header class="mr-title-block">[\s\S]*?<\/header>/.exec(html)?.[0] ?? '';
+
+  it('renders title, subtitle, authors with resolved affiliations, date, abstract and keywords like the PDF', async () => {
+    const result = await render(
+      [
+        '---',
+        'title: "Recharge *under* $CO_2$"',
+        'subtitle: A multi-scale analysis',
+        'thanks: Funded by the Example Foundation.',
+        'author:',
+        '  - name: Jane Doe',
+        '    email: jane@example.org',
+        '    orcid: 0000-0002-1825-0097',
+        '    affiliations: [{ref: igf}]',
+        '  - name: John Smith',
+        '    affiliations: [{ref: igf}, {ref: unil}]',
+        'affiliations:',
+        '  - {id: igf, name: Institute of Geophysics, city: Vienna}',
+        '  - {id: unil, name: University of Lausanne}',
+        'date: 2026-11-28',
+        'abstract: |',
+        '  We study **recharge** [@doe2026].',
+        'keywords: [groundwater, climate]',
+        '---',
+        '',
+        '# Introduction',
+        '',
+      ].join('\n'),
+      [{ key: 'doe2026', author: 'Doe, Jane', year: '2026', title: 'Prior work' }],
+    );
+    const html = header(result.html);
+    expect(html).toMatch(/<h1 class="mr-title">Recharge <em>under<\/em> <span class="math-inline"[^>]*>.*<math/);
+    expect(html).toContain('<sup class="mr-thanks-mark">*</sup></h1>');
+    expect(html).toContain('<p class="mr-subtitle">A multi-scale analysis</p>');
+    expect(html).toContain('<div class="mr-authors mr-authors-2">');
+    expect(html).toContain('<span class="mr-author-name">Jane Doe</span>');
+    expect(html).toContain(
+      '<span class="mr-author-affiliation">Institute of Geophysics, Vienna; University of Lausanne</span>',
+    );
+    expect(html).toMatch(
+      /<span class="mr-author-contact"><a href="mailto:jane@example.org">jane@example.org<\/a> · ORCID 0000-0002-1825-0097<\/span>/,
+    );
+    expect(html).toContain('<p class="mr-date">2026-11-28</p>');
+    expect(html).toMatch(
+      /<div class="mr-abstract"><p><span class="mr-abstract-title">Abstract<\/span> We study <strong>recharge<\/strong> <span class="citation"/,
+    );
+    expect(html).toContain('<p><strong>Keywords:</strong> groundwater, climate</p>');
+    expect(html).toContain('<p class="mr-thanks"><sup>*</sup> Funded by the Example Foundation.</p>');
+    // The abstract citation is listed in the references, as Pandoc's citeproc does.
+    expect(result.html).toMatch(/class="references[\s\S]*Prior work/);
+    // The title block maps back to the front matter and does not enter the outline.
+    expect(result.html).toMatch(/<section class="mr-block mr-frontmatter" data-block-id="[^"]+" data-source-from="0"/);
+    expect(result.outline?.map((item) => item.label)).toEqual(['Introduction']);
+  });
+
+  it('shows nothing without a title, like Pandoc templates, and keeps other metadata hidden', async () => {
+    const result = await render('---\nauthor: Jane Doe\nnumber-sections: false\n---\n\n# Introduction\n');
+    expect(result.html).not.toContain('mr-title-block');
+    expect(result.html).not.toContain('Jane Doe');
+  });
+
+  it('labels keywords on their own and uses one column for a single author', async () => {
+    const html = header((await render('---\ntitle: T\nauthor: Solo\nkeywords: a, b\n---\n\nBody\n')).html);
+    expect(html).toContain('<div class="mr-authors mr-authors-1">');
+    expect(html).toContain('<span class="mr-abstract-title">Keywords</span> a, b');
+  });
+
+  it('escapes HTML in metadata values', async () => {
+    const html = header((await render('---\ntitle: "<script>alert(1)</script> & co"\n---\n\nBody\n')).html);
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt; &amp; co');
+  });
+});
