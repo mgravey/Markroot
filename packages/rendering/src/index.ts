@@ -1,5 +1,6 @@
 import MarkdownIt from 'markdown-it';
 import katex from 'katex';
+import { authorContact, parseFrontmatter, printedAbstract, readTitleBlock } from '@markroot/metadata';
 import { decodeLatex } from '@markroot/citations';
 import { chunkCacheKey, prepareQuartoDocument, staticChunk, type QuartoDocument } from './quarto.js';
 import { stripCommentMarkup } from '@markroot/comments';
@@ -150,7 +151,15 @@ export class BasicDocumentEngine implements DocumentEngine {
     const sections: string[] = [];
     let lastYield = Date.now();
     for (const block of blocks) {
-      if (block.kind === 'frontmatter') continue;
+      if (block.kind === 'frontmatter') {
+        const titleBlock = renderTitleBlock(block.text, { citations: citationMap, state, quarto });
+        titleBlock.citations.forEach((key) => citations.add(key));
+        if (titleBlock.html)
+          sections.push(
+            `<section class="mr-block mr-frontmatter" data-block-id="${block.id}" data-source-from="${block.from}" data-source-to="${block.to}">${shiftSourceOffsets(titleBlock.html, block.from)}</section>`,
+          );
+        continue;
+      }
       if (Date.now() - lastYield > 12) {
         await new Promise((resolve) => setTimeout(resolve, 0));
         lastYield = Date.now();
@@ -593,6 +602,55 @@ function renderCaptionInline(source: string, sourceFrom: number, context: Render
     return html === undefined ? whole : `\ue000${tokens.push({ html, raw: whole }) - 1}\ue001`;
   });
   return restoreTokens(markdown.renderInline(prepared), tokens);
+}
+
+/**
+ * Front matter as Pandoc's default templates print it (title, subtitle, authors with affiliations and contact,
+ * date, abstract and keywords). Like those templates, nothing is shown without a title. All offsets point at the
+ * start of the front matter, so a click selects the YAML block.
+ */
+function renderTitleBlock(
+  source: string,
+  context: RenderContext,
+): { readonly html: string; readonly citations: readonly string[] } {
+  const block = readTitleBlock(parseFrontmatter(source));
+  if (!block.title) return { html: '', citations: [] };
+  const state: ScholarlyState = {
+    ...context.state,
+    sections: [...context.state.sections],
+    citations: [],
+    outline: [],
+    ids: [],
+    labels: [],
+  };
+  const scoped: RenderContext = { ...context, state, nested: true };
+  const inline = (value: string) => renderCaptionInline(value, 0, scoped);
+  const parts = [
+    `<h1 class="mr-title">${inline(block.title)}${block.thanks ? '<sup class="mr-thanks-mark">*</sup>' : ''}</h1>`,
+  ];
+  if (block.subtitle) parts.push(`<p class="mr-subtitle">${inline(block.subtitle)}</p>`);
+  if (block.authors.length) {
+    const authors = block.authors.map((author) => {
+      const contact = authorContact(author);
+      return `<div class="mr-author"><span class="mr-author-name">${inline(author.name)}</span>${
+        author.affiliations.length
+          ? `<span class="mr-author-affiliation">${inline(author.affiliations.join('; '))}</span>`
+          : ''
+      }${contact ? `<span class="mr-author-contact">${inline(contact)}</span>` : ''}</div>`;
+    });
+    parts.push(`<div class="mr-authors mr-authors-${Math.min(authors.length, 3)}">${authors.join('')}</div>`);
+  }
+  if (block.date) parts.push(`<p class="mr-date">${inline(block.date)}</p>`);
+  const printed = printedAbstract(block);
+  if (printed) {
+    const label = `<span class="mr-abstract-title">${inline(printed.title)}</span> `;
+    const body = renderScholarlyMarkdown(printed.body, 0, scoped);
+    parts.push(
+      `<div class="mr-abstract">${/^<p>/.test(body) ? body.replace(/^<p>/, `<p>${label}`) : label + body}</div>`,
+    );
+  }
+  if (block.thanks) parts.push(`<p class="mr-thanks"><sup>*</sup> ${inline(block.thanks)}</p>`);
+  return { html: `<header class="mr-title-block">${parts.join('')}</header>`, citations: state.citations };
 }
 
 function renderMath(expression: string, displayMode: boolean): string {

@@ -5,6 +5,12 @@
 - Watch the open file and apply changes made outside Markroot (for example by AI writing tools) in place, keeping the cursor and scroll position; Undo returns to the previous text.
 - Never overwrite unsaved edits: a banner offers to load the disk version or keep the editor text. A setting turns automatic reload off.
 
+## Title block from front matter
+
+- Render YAML front matter as a title block in the preview, laid out like the PDF: title, subtitle, `thanks`, authors with affiliations, email and ORCID, date, abstract and keywords. Supports plain Pandoc authors and the Quarto `affiliations`/`ref` schema; `date: today` resolves to the current date.
+- Fix exports with Quarto-style authors: PDF dropped every affiliation and HTML printed authors as `true`. Title metadata is now normalized for Pandoc's default templates (custom templates keep the original metadata).
+- Add the `@markroot/metadata` package shared by rendering and export.
+
 ## Offline use and maintenance
 
 - Open offline: a service worker precaches the app shell and serves it cache-first. Export engines are stored on first use or from Settings → Offline, and new versions wait for an explicit "Update ready · Reload".
