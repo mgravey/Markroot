@@ -17,8 +17,12 @@ function compare(base: string, current: string): HTMLElement {
 describe('rendered tracked changes', () => {
   it('marks inserted and deleted words inline', () => {
     const root = compare('<p>The quick fox jumps.</p>', '<p>The slow brown fox jumps.</p>');
-    expect([...root.querySelectorAll('ins.render-track-insert')].map((node) => node.textContent).join('')).toContain('slow');
-    expect([...root.querySelectorAll('ins.render-track-insert')].map((node) => node.textContent).join('')).toContain('brown');
+    expect([...root.querySelectorAll('ins.render-track-insert')].map((node) => node.textContent).join('')).toContain(
+      'slow',
+    );
+    expect([...root.querySelectorAll('ins.render-track-insert')].map((node) => node.textContent).join('')).toContain(
+      'brown',
+    );
     expect(root.querySelector('del.render-track-delete')?.textContent).toContain('quick');
     expect(root.querySelector('del')?.title).toBe('Deleted text');
   });

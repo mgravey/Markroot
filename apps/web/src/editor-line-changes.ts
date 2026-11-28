@@ -28,7 +28,8 @@ export function editorLineChanges(base: string | undefined, current: string): re
           if (offset >= modifiedCount) mark(result, currentLine + offset, 'added');
           else if (removedLines[offset] !== addedLines[offset]) mark(result, currentLine + offset, 'modified');
         }
-        if (removedCount > addedCount) mark(result, deletionAnchor(currentLine, addedCount, currentLineCount), 'deleted');
+        if (removedCount > addedCount)
+          mark(result, deletionAnchor(currentLine, addedCount, currentLineCount), 'deleted');
         currentLine += addedCount;
         index += 1;
       } else {

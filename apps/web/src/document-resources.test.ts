@@ -15,7 +15,10 @@ describe('preview resources', () => {
     const controller = new AbortController();
     const started = deferred();
     const gate = deferred<Uint8Array>();
-    const read = vi.spyOn(workspace, 'readBytes').mockImplementation(() => { started.resolve(); return gate.promise; });
+    const read = vi.spyOn(workspace, 'readBytes').mockImplementation(() => {
+      started.resolve();
+      return gate.promise;
+    });
     const first = collectPreviewResources(workspace, snapshot('![x](x.png)'), cache, controller.signal);
     const cancelled = expect(first).rejects.toMatchObject({ name: 'AbortError' });
     await started.promise;
@@ -34,7 +37,10 @@ describe('preview resources', () => {
     const cache = new PreviewResourceCache();
     const gate = deferred<Uint8Array>();
     const started = deferred();
-    const read = vi.spyOn(workspace, 'readBytes').mockImplementationOnce(() => { started.resolve(); return gate.promise; });
+    const read = vi.spyOn(workspace, 'readBytes').mockImplementationOnce(() => {
+      started.resolve();
+      return gate.promise;
+    });
     const first = collectPreviewResources(workspace, snapshot('![x](x.png)'), cache);
     await started.promise;
     gate.reject(new DOMException('Interrupted read', 'AbortError'));
@@ -66,12 +72,21 @@ describe('preview resources', () => {
   it('rethrows when the render is cancelled instead of swallowing the abort', async () => {
     const workspace = new MemoryWorkspace({ 'docs/x.png': 'one' });
     const controller = new AbortController();
-    vi.spyOn(workspace, 'stat').mockImplementation(async () => { controller.abort(); throw new Error('stat failed'); });
-    await expect(collectPreviewResources(workspace, snapshot('![x](x.png)'), new PreviewResourceCache(), controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    vi.spyOn(workspace, 'stat').mockImplementation(async () => {
+      controller.abort();
+      throw new Error('stat failed');
+    });
+    await expect(
+      collectPreviewResources(workspace, snapshot('![x](x.png)'), new PreviewResourceCache(), controller.signal),
+    ).rejects.toMatchObject({ name: 'AbortError' });
   });
 
   it('skips missing files without failing the preview', async () => {
-    const resources = await collectPreviewResources(new MemoryWorkspace(), snapshot('![x](missing.png) ![r](https://x/y.png)'), new PreviewResourceCache());
+    const resources = await collectPreviewResources(
+      new MemoryWorkspace(),
+      snapshot('![x](missing.png) ![r](https://x/y.png)'),
+      new PreviewResourceCache(),
+    );
     expect(resources).toEqual([]);
   });
 });
@@ -99,7 +114,8 @@ describe('preview URL leases', () => {
     expect(revoke).not.toHaveBeenCalled();
     second.release();
     expect(revoke).toHaveBeenCalledWith(oldUrl);
-    third.release(); third.release();
+    third.release();
+    third.release();
     expect(revoke).toHaveBeenCalledTimes(2);
     vi.restoreAllMocks();
   });
@@ -109,16 +125,32 @@ describe('preview URL leases', () => {
     const controller = new AbortController();
     const stat = workspace.stat.bind(workspace);
     const read = vi.spyOn(workspace, 'readBytes');
-    vi.spyOn(workspace, 'stat').mockImplementation(async (...args) => { const result = await stat(...args); controller.abort(); return result; });
-    await expect(collectPreviewResources(workspace, snapshot('![x](x.png) ![y](y.png)'), new PreviewResourceCache(), controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    vi.spyOn(workspace, 'stat').mockImplementation(async (...args) => {
+      const result = await stat(...args);
+      controller.abort();
+      return result;
+    });
+    await expect(
+      collectPreviewResources(
+        workspace,
+        snapshot('![x](x.png) ![y](y.png)'),
+        new PreviewResourceCache(),
+        controller.signal,
+      ),
+    ).rejects.toMatchObject({ name: 'AbortError' });
     expect(read).not.toHaveBeenCalled();
   });
 });
 
 it('loads statically resolved chunk figures beside a nested document using knitr root.dir', async () => {
   const workspace = new MemoryWorkspace({ 'figures/signal.png': 'plot', 'figures/overview.pdf': 'not a real pdf' });
-  const doc = new DocumentSession(workspacePath('paper/report.qmd'), '---\nexecute: {echo: false}\nknitr:\n  opts_knit: {root.dir: ".."}\n---\n```{r fig-signal}\nfig("signal")\n```\n```{r fig-overview}\nknitr::include_graphics("figures/overview.pdf")\n```').snapshot();
-  const rasterize = vi.spyOn(pdfPreview, 'renderPdfFigurePreview').mockResolvedValue(new Blob(['rasterized page'], { type: 'image/png' }));
+  const doc = new DocumentSession(
+    workspacePath('paper/report.qmd'),
+    '---\nexecute: {echo: false}\nknitr:\n  opts_knit: {root.dir: ".."}\n---\n```{r fig-signal}\nfig("signal")\n```\n```{r fig-overview}\nknitr::include_graphics("figures/overview.pdf")\n```',
+  ).snapshot();
+  const rasterize = vi
+    .spyOn(pdfPreview, 'renderPdfFigurePreview')
+    .mockResolvedValue(new Blob(['rasterized page'], { type: 'image/png' }));
   try {
     const cache = new PreviewResourceCache();
     const paths = ['figures/signal.png', 'figures/overview.pdf'];
@@ -129,5 +161,7 @@ it('loads statically resolved chunk figures beside a nested document using knitr
     expect(await (resources[1]!.content as Blob).text()).toBe('rasterized page');
     await collectPreviewResources(workspace, doc, cache, undefined, paths);
     expect(rasterize).toHaveBeenCalledTimes(1);
-  } finally { rasterize.mockRestore(); }
+  } finally {
+    rasterize.mockRestore();
+  }
 });

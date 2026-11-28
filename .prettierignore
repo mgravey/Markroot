@@ -1,0 +1,8 @@
+pnpm-lock.yaml
+**/dist/
+coverage/
+.pnpm-store/
+brand/after-effects/
+fixtures/
+CHANGES.md
+DOCUMENTATION.md

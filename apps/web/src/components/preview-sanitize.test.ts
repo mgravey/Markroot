@@ -4,8 +4,13 @@ import createDOMPurify from 'dompurify';
 import { isRemoteUrl, remoteAttribute, replaceBlockedImages, sanitizePreviewHtml } from './preview-sanitize.js';
 
 const baseUrl = 'https://markroot.example/app/';
-const sanitize = (html: string, allowRemoteResources = false) => sanitizePreviewHtml(html, { allowRemoteResources, baseUrl });
-const parse = (html: string) => { const root = document.createElement('article'); root.innerHTML = html; return root; };
+const sanitize = (html: string, allowRemoteResources = false) =>
+  sanitizePreviewHtml(html, { allowRemoteResources, baseUrl });
+const parse = (html: string) => {
+  const root = document.createElement('article');
+  root.innerHTML = html;
+  return root;
+};
 
 describe('remote URL classification', () => {
   it('treats only off-origin fetchable URLs as remote', () => {
@@ -32,13 +37,17 @@ describe('remote URL classification', () => {
 
 describe('preview sanitization', () => {
   it('strips every remote resource attribute when remote resources are blocked', () => {
-    const root = parse(sanitize([
-      '<video poster="https://example.com/p.jpg" src="https://example.com/v.mp4"></video>',
-      '<picture><source srcset="https://example.com/a.webp"><img src="local.png" srcset="https://example.com/a.png 2x" alt="Kept"></picture>',
-      '<svg><image href="https://example.com/i.png"></image><use xlink:href="https://example.com/s.svg#x"></use><filter><feImage href="https://example.com/f.png"></feImage></filter></svg>',
-      '<table background="https://example.com/bg.png"><tbody><tr><td>x</td></tr></tbody></table>',
-      '<a href="https://example.com/paper">paper</a>',
-    ].join('')));
+    const root = parse(
+      sanitize(
+        [
+          '<video poster="https://example.com/p.jpg" src="https://example.com/v.mp4"></video>',
+          '<picture><source srcset="https://example.com/a.webp"><img src="local.png" srcset="https://example.com/a.png 2x" alt="Kept"></picture>',
+          '<svg><image href="https://example.com/i.png"></image><use xlink:href="https://example.com/s.svg#x"></use><filter><feImage href="https://example.com/f.png"></feImage></filter></svg>',
+          '<table background="https://example.com/bg.png"><tbody><tr><td>x</td></tr></tbody></table>',
+          '<a href="https://example.com/paper">paper</a>',
+        ].join(''),
+      ),
+    );
     const html = root.innerHTML;
     expect(html).not.toMatch(/example\.com\/(?:p\.jpg|v\.mp4|a\.webp|a\.png|i\.png|s\.svg|f\.png|bg\.png)/);
     expect(root.querySelector('a')?.getAttribute('href')).toBe('https://example.com/paper');

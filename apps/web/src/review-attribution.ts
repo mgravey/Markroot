@@ -5,13 +5,25 @@ import type { AuthorIdentity, SourceRange } from '@markroot/core';
 export interface AttributionInput {
   readonly base: string;
   readonly compare: string;
-  readonly changes: readonly { readonly id: string; readonly baseText: string; readonly compareText: string; readonly baseRange: SourceRange; readonly compareRange: SourceRange }[];
+  readonly changes: readonly {
+    readonly id: string;
+    readonly baseText: string;
+    readonly compareText: string;
+    readonly baseRange: SourceRange;
+    readonly compareRange: SourceRange;
+  }[];
 }
 /** One historical file version, oldest first. */
-export interface AttributionVersion { readonly author: AuthorIdentity; readonly content: string }
+export interface AttributionVersion {
+  readonly author: AuthorIdentity;
+  readonly content: string;
+}
 
 /** Attributes each change to the last commit whose line diff added (or removed) its probe text. */
-export function attributeChanges(input: AttributionInput, versions: readonly AttributionVersion[]): ReadonlyMap<string, readonly AuthorIdentity[]> {
+export function attributeChanges(
+  input: AttributionInput,
+  versions: readonly AttributionVersion[],
+): ReadonlyMap<string, readonly AuthorIdentity[]> {
   const result = new Map<string, readonly AuthorIdentity[]>();
   const probes = input.changes.map((change) => ({
     id: change.id,
@@ -21,10 +33,17 @@ export function attributeChanges(input: AttributionInput, versions: readonly Att
   let previous = '';
   for (const version of versions) {
     const parts = diffLines(previous, version.content);
-    const added = parts.filter((part) => part.added).map((part) => part.value).join('\n');
-    const removed = parts.filter((part) => part.removed).map((part) => part.value).join('\n');
+    const added = parts
+      .filter((part) => part.added)
+      .map((part) => part.value)
+      .join('\n');
+    const removed = parts
+      .filter((part) => part.removed)
+      .map((part) => part.value)
+      .join('\n');
     for (const probe of probes) {
-      if (changeTextAppearsIn(probe.added, added) || changeTextAppearsIn(probe.removed, removed)) result.set(probe.id, [version.author]);
+      if (changeTextAppearsIn(probe.added, added) || changeTextAppearsIn(probe.removed, removed))
+        result.set(probe.id, [version.author]);
     }
     previous = version.content;
   }

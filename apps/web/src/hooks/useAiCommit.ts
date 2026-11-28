@@ -3,7 +3,12 @@ import type { DocumentSnapshot } from '@markroot/document';
 import type { CommentStore } from '@markroot/comments';
 import type { GitCommitCandidate, IsomorphicGitRepository } from '@markroot/git';
 import type { MarkrootSettings } from '@markroot/settings';
-import { ChromeCommitMessageGenerator, type CommitGenerationProgress, type CommitProposal, type PreparedCommitMessageGenerator } from '../commit-message.js';
+import {
+  ChromeCommitMessageGenerator,
+  type CommitGenerationProgress,
+  type CommitProposal,
+  type PreparedCommitMessageGenerator,
+} from '../commit-message.js';
 import type { AiModelSetupState } from '../panels/SettingsPanel.js';
 import { useEvent } from './useEvent.js';
 
@@ -27,7 +32,16 @@ interface Options {
 }
 
 /** Save-then-commit with a Chrome on-device AI message proposal, plus the model download setting. */
-export function useAiCommit({ git, settings, updateSettings, commentStore, saveDocument, setNotice, openGitPanel, onCommitted }: Options) {
+export function useAiCommit({
+  git,
+  settings,
+  updateSettings,
+  commentStore,
+  saveDocument,
+  setNotice,
+  openGitPanel,
+  onCommitted,
+}: Options) {
   const generator = useMemo(() => new ChromeCommitMessageGenerator(), []);
   const [commitDialog, setCommitDialog] = useState<CommitDialogState>();
   const [aiModelSetup, setAiModelSetup] = useState<AiModelSetupState>();
@@ -36,19 +50,25 @@ export function useAiCommit({ git, settings, updateSettings, commentStore, saveD
   const setupController = useRef<AbortController | undefined>(undefined);
   const prepared = useRef<PreparedCommitMessageGenerator | undefined>(undefined);
 
-  useEffect(() => () => {
-    generationController.current?.abort();
-    setupController.current?.abort();
-    prepared.current?.destroy();
-    prepared.current = undefined;
-  }, []);
+  useEffect(
+    () => () => {
+      generationController.current?.abort();
+      setupController.current?.abort();
+      prepared.current?.destroy();
+      prepared.current = undefined;
+    },
+    [],
+  );
 
   const updateAiCommitSuggestions = useEvent((enabled: boolean) => {
     updateSettings({ ...settings, aiCommitSuggestions: enabled });
     setAiErrorNotice(undefined);
     setupController.current?.abort();
     setupController.current = undefined;
-    if (!enabled) { setAiModelSetup(undefined); return; }
+    if (!enabled) {
+      setAiModelSetup(undefined);
+      return;
+    }
 
     const controller = new AbortController();
     setupController.current = controller;
@@ -64,19 +84,21 @@ export function useAiCommit({ git, settings, updateSettings, commentStore, saveD
         });
       },
     });
-    void preparation.then((session) => {
-      session.destroy();
-      if (setupController.current !== controller) return;
-      setupController.current = undefined;
-      setAiErrorNotice(undefined);
-      setAiModelSetup({ phase: 'ready', message: 'Chrome on-device AI is downloaded and ready' });
-    }).catch((error) => {
-      if (controller.signal.aborted || setupController.current !== controller) return;
-      setupController.current = undefined;
-      const detail = errorMessage(error);
-      setAiModelSetup({ phase: 'unavailable', message: detail });
-      setAiErrorNotice(detail);
-    });
+    void preparation
+      .then((session) => {
+        session.destroy();
+        if (setupController.current !== controller) return;
+        setupController.current = undefined;
+        setAiErrorNotice(undefined);
+        setAiModelSetup({ phase: 'ready', message: 'Chrome on-device AI is downloaded and ready' });
+      })
+      .catch((error) => {
+        if (controller.signal.aborted || setupController.current !== controller) return;
+        setupController.current = undefined;
+        const detail = errorMessage(error);
+        setAiModelSetup({ phase: 'unavailable', message: detail });
+        setAiErrorNotice(detail);
+      });
   });
 
   const closeCommitDialog = useEvent((openGit: boolean) => {
@@ -94,10 +116,16 @@ export function useAiCommit({ git, settings, updateSettings, commentStore, saveD
   }
 
   const explicitSave = useEvent(async () => {
-    if (!settings.aiCommitSuggestions || !git) { await saveDocument(); return; }
+    if (!settings.aiCommitSuggestions || !git) {
+      await saveDocument();
+      return;
+    }
     setAiErrorNotice(undefined);
     if (!settings.profile.email) {
-      if (await saveDocument()) { openGitPanel(); setNotice('A Git author email is required before creating a commit.'); }
+      if (await saveDocument()) {
+        openGitPanel();
+        setNotice('A Git author email is required before creating a commit.');
+      }
       return;
     }
     if (commitDialog || generationController.current) return;
@@ -105,13 +133,25 @@ export function useAiCommit({ git, settings, updateSettings, commentStore, saveD
     const controller = new AbortController();
     generationController.current = controller;
     setCommitDialog({ phase: 'preparing', progress: { phase: 'checking', message: 'Checking Chrome on-device AI' } });
-    const onProgress = (progress: CommitGenerationProgress) => setCommitDialog((current) => current ? { ...current, progress } : current);
+    const onProgress = (progress: CommitGenerationProgress) =>
+      setCommitDialog((current) => (current ? { ...current, progress } : current));
     const preparation = generator.prepare({ signal: controller.signal, onProgress });
     void preparation.catch(() => undefined);
     // Until the session is handed to `prepared`, every exit path must destroy it.
-    const discardPreparation = () => { void preparation.then((session) => session.destroy(), () => undefined); };
+    const discardPreparation = () => {
+      void preparation.then(
+        (session) => session.destroy(),
+        () => undefined,
+      );
+    };
 
-    const saved = await saveDocument().catch((error: unknown) => { discardPreparation(); controller.abort(); closeCommitDialog(true); setAiErrorNotice(errorMessage(error)); return undefined; });
+    const saved = await saveDocument().catch((error: unknown) => {
+      discardPreparation();
+      controller.abort();
+      closeCommitDialog(true);
+      setAiErrorNotice(errorMessage(error));
+      return undefined;
+    });
     if (!saved) {
       controller.abort();
       if (generationController.current === controller) generationController.current = undefined;
@@ -119,7 +159,10 @@ export function useAiCommit({ git, settings, updateSettings, commentStore, saveD
       if (!controller.signal.aborted || generationController.current === undefined) setCommitDialog(undefined);
       return;
     }
-    if (controller.signal.aborted) { discardPreparation(); return; }
+    if (controller.signal.aborted) {
+      discardPreparation();
+      return;
+    }
     let candidate: GitCommitCandidate | undefined;
     try {
       candidate = await git.prepareCommitCandidate(saved.path, await commentStore?.paths(saved.path));
@@ -133,16 +176,24 @@ export function useAiCommit({ git, settings, updateSettings, commentStore, saveD
     if (!candidate) {
       controller.abort();
       discardPreparation();
-      if (generationController.current === controller) generationController.current = undefined;
-      setCommitDialog(undefined);
+      if (generationController.current === controller) {
+        generationController.current = undefined;
+        setCommitDialog(undefined);
+      }
       return;
     }
-    if (controller.signal.aborted) { discardPreparation(); return; }
-    setCommitDialog((current) => current ? { ...current, candidate } : current);
+    if (controller.signal.aborted) {
+      discardPreparation();
+      return;
+    }
+    setCommitDialog((current) => (current ? { ...current, candidate } : current));
     let adopted = false;
     try {
       const session = await preparation;
-      if (controller.signal.aborted) { session.destroy(); return; }
+      if (controller.signal.aborted) {
+        session.destroy();
+        return;
+      }
       prepared.current = session;
       adopted = true;
       const proposal = await session.generate(candidate.diff, { signal: controller.signal, onProgress });
@@ -161,11 +212,19 @@ export function useAiCommit({ git, settings, updateSettings, commentStore, saveD
     prepared.current = undefined;
     const controller = new AbortController();
     generationController.current = controller;
-    const onProgress = (progress: CommitGenerationProgress) => setCommitDialog((current) => current ? { ...current, phase: 'preparing', progress } : current);
-    setCommitDialog({ phase: 'preparing', candidate, progress: { phase: 'checking', message: 'Preparing Chrome on-device AI' } });
+    const onProgress = (progress: CommitGenerationProgress) =>
+      setCommitDialog((current) => (current ? { ...current, phase: 'preparing', progress } : current));
+    setCommitDialog({
+      phase: 'preparing',
+      candidate,
+      progress: { phase: 'checking', message: 'Preparing Chrome on-device AI' },
+    });
     try {
       const session = await generator.prepare({ signal: controller.signal, onProgress });
-      if (controller.signal.aborted) { session.destroy(); return; }
+      if (controller.signal.aborted) {
+        session.destroy();
+        return;
+      }
       prepared.current = session;
       const proposal = await session.generate(candidate.diff, { signal: controller.signal, onProgress });
       if (!controller.signal.aborted) setCommitDialog({ phase: 'ready', candidate, proposal });
@@ -180,8 +239,9 @@ export function useAiCommit({ git, settings, updateSettings, commentStore, saveD
     setCommitDialog({ ...state, phase: 'committing' });
     const message = `${state.proposal.subject.trim()}${state.proposal.body.trim() ? `\n\n${state.proposal.body.trim()}` : ''}`;
     let oid: string;
-    try { oid = await git.commitCandidate(state.candidate, message, settings.profile); }
-    catch (error) {
+    try {
+      oid = await git.commitCandidate(state.candidate, message, settings.profile);
+    } catch (error) {
       closeCommitDialog(true);
       setAiErrorNotice(errorMessage(error));
       return;
@@ -197,9 +257,25 @@ export function useAiCommit({ git, settings, updateSettings, commentStore, saveD
     setNotice('AI commit message generation cancelled; no commit was created.');
   });
 
-  const changeProposal = useEvent((proposal: CommitProposal) => setCommitDialog((current) => current ? { ...current, proposal } : current));
+  const changeProposal = useEvent((proposal: CommitProposal) =>
+    setCommitDialog((current) => (current ? { ...current, proposal } : current)),
+  );
 
-  return { commitDialog, aiModelSetup, aiErrorNotice, setAiErrorNotice, updateAiCommitSuggestions, explicitSave, regenerateCommitProposal, acceptAiCommit, cancelAiCommit, closeCommitDialog, changeProposal };
+  return {
+    commitDialog,
+    aiModelSetup,
+    aiErrorNotice,
+    setAiErrorNotice,
+    updateAiCommitSuggestions,
+    explicitSave,
+    regenerateCommitProposal,
+    acceptAiCommit,
+    cancelAiCommit,
+    closeCommitDialog,
+    changeProposal,
+  };
 }
 
-function errorMessage(error: unknown): string { return error instanceof Error ? error.message : String(error); }
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

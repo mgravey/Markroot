@@ -11,9 +11,7 @@ describe('editor track changes', () => {
   });
 
   it('tracks additions without inventing deleted content', () => {
-    expect(editorTrackChanges('One sentence.', 'One clear sentence.')).toEqual([
-      { kind: 'insert', from: 4, to: 10 },
-    ]);
+    expect(editorTrackChanges('One sentence.', 'One clear sentence.')).toEqual([{ kind: 'insert', from: 4, to: 10 }]);
   });
 
   it('returns no annotations without a Git base or a change', () => {

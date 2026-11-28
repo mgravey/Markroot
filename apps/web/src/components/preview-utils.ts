@@ -10,10 +10,15 @@ export function mapRenderedOffset(source: string, rendered: string, renderedOffs
     const lowerSource = source.toLocaleLowerCase();
     const lowerWord = word.toLocaleLowerCase();
     let index = lowerSource.indexOf(lowerWord);
-    while (index >= 0) { candidates.push(index); index = lowerSource.indexOf(lowerWord, index + lowerWord.length); }
+    while (index >= 0) {
+      candidates.push(index);
+      index = lowerSource.indexOf(lowerWord, index + lowerWord.length);
+    }
     if (candidates.length) {
       const expected = source.length * (renderedOffset / Math.max(1, rendered.length));
-      const match = candidates.reduce((best, candidate) => Math.abs(candidate - expected) < Math.abs(best - expected) ? candidate : best);
+      const match = candidates.reduce((best, candidate) =>
+        Math.abs(candidate - expected) < Math.abs(best - expected) ? candidate : best,
+      );
       return Math.min(source.length, match + Math.max(0, renderedOffset - start));
     }
   }
@@ -39,7 +44,9 @@ export function mapSourceOffset(source: string, rendered: string, sourceOffset: 
     }
     if (candidates.length) {
       const expected = rendered.length * (target / Math.max(1, source.length));
-      const match = candidates.reduce((best, candidate) => Math.abs(candidate - expected) < Math.abs(best - expected) ? candidate : best);
+      const match = candidates.reduce((best, candidate) =>
+        Math.abs(candidate - expected) < Math.abs(best - expected) ? candidate : best,
+      );
       return Math.min(rendered.length, match + Math.max(0, target - start));
     }
   }
@@ -53,25 +60,40 @@ export function protectLocalObjectUrls(html: string, objectUrls: readonly string
   );
 }
 
-export function opensExternalPage(href: string): boolean { return /^https?:\/\//i.test(href); }
+export function opensExternalPage(href: string): boolean {
+  return /^https?:\/\//i.test(href);
+}
 
 export function decodeFragment(value: string): string {
-  try { return decodeURIComponent(value); }
-  catch { return value; }
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
 }
 
 /** Resolves a document-relative preview link to a workspace path; undefined for schemes, absolute paths or links escaping the folder. */
-export function resolveWorkspaceLink(href: string, documentPath: string): Readonly<{ path: string; fragment?: string }> | undefined {
+export function resolveWorkspaceLink(
+  href: string,
+  documentPath: string,
+): Readonly<{ path: string; fragment?: string }> | undefined {
   if (!href || href.startsWith('#') || href.startsWith('/') || /^[a-z][a-z\d+.-]*:/i.test(href)) return undefined;
   const hashIndex = href.indexOf('#');
   const target = (hashIndex < 0 ? href : href.slice(0, hashIndex)).replace(/\?.*$/, '');
   const fragment = hashIndex < 0 ? undefined : href.slice(hashIndex + 1);
   let decoded: string;
-  try { decoded = decodeURIComponent(target); } catch { return undefined; }
+  try {
+    decoded = decodeURIComponent(target);
+  } catch {
+    return undefined;
+  }
   const segments = documentPath.split('/').slice(0, -1);
   for (const segment of decoded.split('/')) {
     if (!segment || segment === '.') continue;
-    if (segment === '..') { if (!segments.length) return undefined; segments.pop(); } else segments.push(segment);
+    if (segment === '..') {
+      if (!segments.length) return undefined;
+      segments.pop();
+    } else segments.push(segment);
   }
   if (!segments.length) return undefined;
   return { path: segments.join('/'), ...(fragment ? { fragment } : {}) };
@@ -81,6 +103,10 @@ export function trustedDoiUrl(value?: string): string | undefined {
   if (!value) return undefined;
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' && url.hostname === 'doi.org' && /^\/10\.\d{4,9}\//i.test(url.pathname) ? url.href : undefined;
-  } catch { return undefined; }
+    return url.protocol === 'https:' && url.hostname === 'doi.org' && /^\/10\.\d{4,9}\//i.test(url.pathname)
+      ? url.href
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }

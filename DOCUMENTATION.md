@@ -128,6 +128,7 @@ The rendered document continues to show compact cards in a non-reflowing lane be
 - Directory access requires an explicit browser gesture and permission.
 - Preview HTML is sanitized and inserted into an isolated Shadow DOM.
 - External images are not loaded unless the user enables them for the session.
+- The service worker only caches Markroot's own build files. Documents, folders and Git data are never stored in it.
 - A restrictive CSP blocks object/frame/form content and arbitrary script connections.
 - QMD code is never executed.
 - Optional AI commit suggestions send only the candidate Git diff to Chrome's on-device language model. Repository contents are not sent to a Markroot service or cloud-model fallback.
@@ -159,11 +160,20 @@ Export customization follows document YAML when a local file is explicitly selec
 
 ## Testing
 
-`pnpm check` runs dependency boundaries, ESLint, strict type checking, unit tests, and the production build, in that order. All package/app tsconfigs extend `tsconfig.base.json`, which rejects switch fallthrough, implicit overrides, and unused locals/parameters; prefix intentionally unused parameters with `_`. `pnpm lint` uses `eslint.config.js` with the TypeScript recommended baseline, type-aware promise/thenable/assertion checks, and React hook rules as errors. Intentional hook dependency omissions need a targeted disable comment with a reason. Style-only checks are kept out to preserve the existing dense TypeScript style.
+`pnpm check` runs dependency boundaries, Prettier (`pnpm format:check`), ESLint, strict type checking, unit tests with coverage thresholds, and the production build, in that order. Prettier (`.prettierrc.json`, 120 columns) owns formatting; run `pnpm format` before committing. The bulk reformat commit is listed in `.git-blame-ignore-revs`. All package/app tsconfigs extend `tsconfig.base.json`, which rejects switch fallthrough, implicit overrides, and unused locals/parameters; prefix intentionally unused parameters with `_`. `pnpm lint` uses `eslint.config.js` with the TypeScript recommended baseline, type-aware promise/thenable/assertion checks, and React hook rules as errors. Intentional hook dependency omissions need a targeted disable comment with a reason.
 
-`pnpm boundaries` first runs its checker regression tests, then parses workspace `src/` files with TypeScript. Side-effect imports, type imports, dynamic imports, import types, and re-exports all count toward dependency usage and cycles. Private workspace paths, undeclared imports, and unused `@markroot/*` declarations in dependencies, devDependencies, peerDependencies, or optionalDependencies fail the check. `pnpm vitest run --coverage` uses the version-matched V8 provider to write text and HTML coverage reports under `coverage/`; no thresholds are imposed.
+`pnpm boundaries` first runs its checker regression tests, then parses workspace `src/` files with TypeScript. Side-effect imports, type imports, dynamic imports, import types, and re-exports all count toward dependency usage and cycles. Private workspace paths, undeclared imports, and unused `@markroot/*` declarations in dependencies, devDependencies, peerDependencies, or optionalDependencies fail the check. `pnpm test:coverage` (part of `pnpm check`) measures only source files and fails below per-area floors set in `vitest.config.ts`, kept slightly under current coverage; raise them as coverage grows. `pnpm vitest run --coverage` writes the full text and HTML report under `coverage/`.
 
 The fixture suite includes a QMD compatibility corpus. While the Vite development server is running, `/export-smoke.html` performs a browser-level HTML/DOCX/PDF worker check and reports non-empty output sizes. Real-folder and native-Git interoperability must additionally be tested manually in Chromium on a disposable repository before release. AI commit testing requires a current desktop Chrome profile with the Prompt API and Gemini Nano available; test model download, cancellation, regeneration, edited acceptance, unavailable fallback, and stale-candidate rejection.
+
+## Offline use
+
+Production builds register a module service worker (`dist/sw.js`, scope `./`). The `markroot-service-worker` Vite plugin (`apps/web/vite-plugin-offline.ts`) bundles `apps/web/src/service-worker.ts` after the main build and inlines a manifest of every output file, so each deployment changes the worker's bytes and the browser installs it as an update. The same manifest is written to `offline-manifest.json` for the Settings panel.
+
+- The app shell (HTML, all JavaScript chunks including lazy panels, CSS, fonts, icons, about 5 MB) is precached on install and served cache-first. Markroot therefore opens without a network connection, and an open tab keeps a consistent set of chunks.
+- The Pandoc and Typst WASM engines (about 87 MB together) are not precached. They are stored in a separate cache the first time an export fetches them, or ahead of time from **Settings → Offline**, which shows their status and can remove them. Markroot asks for persistent storage before downloading them.
+- A new version installs in the background and waits. The status bar then shows **Update ready · Reload**; reloading activates it (the usual unsaved-changes prompt still applies). Old shell caches and engines that are no longer referenced are deleted when the new version activates.
+- The Vite development server does not register the worker. Test offline behavior with a production build and `vite preview`.
 
 ## GitHub Pages
 
@@ -178,7 +188,7 @@ Complete these steps on GitHub:
 3. Under **Build and deployment**, set **Source** to **GitHub Actions**.
 4. Leave **Custom domain** empty for the Markroot project repository. Do not add a `CNAME` file and do not change DNS for this project path.
 5. Open **Actions → Deploy Markroot to GitHub Pages** and run the workflow if the initial push did not already start it.
-6. After the deploy job succeeds, verify `https://www.mgravey.com/markroot/` in a current Chromium desktop browser. Check that the app shell, icons, local-folder picker, Pandoc HTML/DOCX export, and Typst PDF export load successfully.
+6. After the deploy job succeeds, verify `https://www.mgravey.com/markroot/` in a current Chromium desktop browser. Check that the app shell, icons, local-folder picker, Pandoc HTML/DOCX export, and Typst PDF export load successfully. Then go offline in DevTools, reload, and confirm the app still opens and Settings → Offline reports it as available offline.
 
 If the repository uses a default branch other than `master`, either keep `master` as the deployment branch or update the workflow's `on.push.branches` value. If `www.mgravey.com` is hosted outside the same account's GitHub Pages user site, a separate project-site deployment cannot claim that URL path; the root site's host or reverse proxy must serve the Markroot build instead.
 

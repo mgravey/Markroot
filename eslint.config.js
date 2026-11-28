@@ -6,7 +6,12 @@ export default tseslint.config(
   {
     files: ['packages/*/src/**/*.{ts,tsx}', 'apps/web/**/*.{ts,tsx}', 'vitest.config.ts'],
     extends: [tseslint.configs.recommended],
-    languageOptions: { parserOptions: { projectService: { allowDefaultProject: ['vitest.config.ts'] }, tsconfigRootDir: import.meta.dirname } },
+    languageOptions: {
+      parserOptions: {
+        projectService: { allowDefaultProject: ['vitest.config.ts'] },
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
     plugins: { 'react-hooks': reactHooks },
     rules: {
       // TypeScript handles unused bindings; browser API/test doubles sometimes need explicit any.

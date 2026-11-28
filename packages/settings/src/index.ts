@@ -61,7 +61,10 @@ export interface RecentProject {
   readonly lastOpenedAt: number;
   readonly pinned?: boolean;
 }
-interface KnownWorkspace { readonly id: string; readonly handle: FileSystemDirectoryHandle }
+interface KnownWorkspace {
+  readonly id: string;
+  readonly handle: FileSystemDirectoryHandle;
+}
 
 export function defaultSettings(): MarkrootSettings {
   return {
@@ -85,10 +88,16 @@ export function defaultSettings(): MarkrootSettings {
 
 /** Repairs stored settings field by field; anything invalid falls back to the default. */
 export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = defaultSettings()): MarkrootSettings {
-  const value = (stored && typeof stored === 'object' ? stored : {}) as Partial<Record<keyof MarkrootSettings, unknown>>;
-  const flag = (key: 'autosave' | 'aiCommitSuggestions' | 'allowRemoteResources' | 'viewerJustified' | 'outlineShowFigures') => typeof value[key] === 'boolean' ? value[key] : defaults[key];
-  const profile = (value.profile && typeof value.profile === 'object' ? value.profile : {}) as Partial<Record<keyof AuthorIdentity, unknown>>;
-  const text = (input: unknown) => typeof input === 'string' && input.trim() ? input : undefined;
+  const value = (stored && typeof stored === 'object' ? stored : {}) as Partial<
+    Record<keyof MarkrootSettings, unknown>
+  >;
+  const flag = (
+    key: 'autosave' | 'aiCommitSuggestions' | 'allowRemoteResources' | 'viewerJustified' | 'outlineShowFigures',
+  ) => (typeof value[key] === 'boolean' ? value[key] : defaults[key]);
+  const profile = (value.profile && typeof value.profile === 'object' ? value.profile : {}) as Partial<
+    Record<keyof AuthorIdentity, unknown>
+  >;
+  const text = (input: unknown) => (typeof input === 'string' && input.trim() ? input : undefined);
   const email = text(profile.email) ?? defaults.profile.email;
   return {
     theme: oneOf(value.theme, THEMES, defaults.theme),
@@ -100,12 +109,19 @@ export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = 
     viewerFont: oneOf(value.viewerFont, FONTS, defaults.viewerFont),
     viewerFontSize: clampFontSize(value.viewerFontSize, defaults.viewerFontSize),
     viewerJustified: flag('viewerJustified'),
-    viewerWidth: value.viewerWidth === 0 ? 0 : Math.round(clampNumber(value.viewerWidth, MIN_VIEWER_WIDTH, MAX_VIEWER_WIDTH, defaults.viewerWidth)),
+    viewerWidth:
+      value.viewerWidth === 0
+        ? 0
+        : Math.round(clampNumber(value.viewerWidth, MIN_VIEWER_WIDTH, MAX_VIEWER_WIDTH, defaults.viewerWidth)),
     filesPaneWidth: clampNumber(value.filesPaneWidth, 180, 420, defaults.filesPaneWidth),
     sourcePaneRatio: clampNumber(value.sourcePaneRatio, 0.25, 0.75, defaults.sourcePaneRatio),
     outlineDepth: normalizeOutlineDepth(value.outlineDepth),
     outlineShowFigures: flag('outlineShowFigures'),
-    profile: { actorId: text(profile.actorId) ?? defaults.profile.actorId, displayName: text(profile.displayName) ?? defaults.profile.displayName, ...(email ? { email } : {}) },
+    profile: {
+      actorId: text(profile.actorId) ?? defaults.profile.actorId,
+      displayName: text(profile.displayName) ?? defaults.profile.displayName,
+      ...(email ? { email } : {}),
+    },
   };
 }
 
@@ -122,8 +138,12 @@ export async function saveSettings(settings: MarkrootSettings): Promise<void> {
   await backend.set(SETTINGS_KEY, settings);
 }
 
-export async function loadRecentWorkspace(): Promise<FileSystemDirectoryHandle | undefined> { return (await listRecentProjects())[0]?.handle; }
-export async function saveRecentWorkspace(handle: FileSystemDirectoryHandle): Promise<void> { await rememberProject(handle); }
+export async function loadRecentWorkspace(): Promise<FileSystemDirectoryHandle | undefined> {
+  return (await listRecentProjects())[0]?.handle;
+}
+export async function saveRecentWorkspace(handle: FileSystemDirectoryHandle): Promise<void> {
+  await rememberProject(handle);
+}
 
 /** Shares the identity registry's lock and transaction, including first-load legacy migration. */
 export async function listRecentProjects(): Promise<readonly RecentProject[]> {
@@ -135,20 +155,39 @@ export async function rememberProject(handle: FileSystemDirectoryHandle): Promis
     const projects = await readProjects(storage);
     const id = await workspaceIdIn(storage, handle);
     const previous = projects.find((project) => project.id === id);
-    const project: RecentProject = { ...previous, id, name: previous?.name ?? handle.name, handle, lastOpenedAt: Date.now() };
-    await storage.set(PROJECTS_KEY, [project, ...projects.filter((item) => item.id !== id)].slice(0, MAX_RECENT_PROJECTS));
+    const project: RecentProject = {
+      ...previous,
+      id,
+      name: previous?.name ?? handle.name,
+      handle,
+      lastOpenedAt: Date.now(),
+    };
+    await storage.set(
+      PROJECTS_KEY,
+      [project, ...projects.filter((item) => item.id !== id)].slice(0, MAX_RECENT_PROJECTS),
+    );
     return project;
   });
 }
 
 export async function forgetProject(id: string): Promise<void> {
-  await withProjects(async (storage) => { await storage.set(PROJECTS_KEY, (await readProjects(storage)).filter((project) => project.id !== id)); });
+  await withProjects(async (storage) => {
+    await storage.set(
+      PROJECTS_KEY,
+      (await readProjects(storage)).filter((project) => project.id !== id),
+    );
+  });
 }
 
 /** An empty label resets the display name to the folder name. */
 export async function renameProject(id: string, label: string): Promise<void> {
   await withProjects(async (storage) => {
-    await storage.set(PROJECTS_KEY, (await readProjects(storage)).map((project) => project.id === id ? { ...project, name: label.trim() || project.handle.name } : project));
+    await storage.set(
+      PROJECTS_KEY,
+      (await readProjects(storage)).map((project) =>
+        project.id === id ? { ...project, name: label.trim() || project.handle.name } : project,
+      ),
+    );
   });
 }
 
@@ -160,7 +199,9 @@ async function readProjects(storage: SettingsBackend): Promise<readonly RecentPr
   const stored = await storage.get<readonly RecentProject[]>(PROJECTS_KEY);
   if (stored) return stored;
   const legacy = await storage.get<FileSystemDirectoryHandle>(WORKSPACE_KEY);
-  const projects: readonly RecentProject[] = legacy ? [{ id: await workspaceIdIn(storage, legacy), name: legacy.name, handle: legacy, lastOpenedAt: Date.now() }] : [];
+  const projects: readonly RecentProject[] = legacy
+    ? [{ id: await workspaceIdIn(storage, legacy), name: legacy.name, handle: legacy, lastOpenedAt: Date.now() }]
+    : [];
   await storage.set(PROJECTS_KEY, projects);
   await storage.delete(WORKSPACE_KEY);
   return projects;
@@ -172,31 +213,39 @@ export async function workspaceIdFor(handle: FileSystemDirectoryHandle): Promise
 }
 
 async function workspaceIdIn(storage: SettingsBackend, handle: FileSystemDirectoryHandle): Promise<string> {
-  const known = await storage.get<readonly KnownWorkspace[]>(WORKSPACE_IDS_KEY) ?? [];
+  const known = (await storage.get<readonly KnownWorkspace[]>(WORKSPACE_IDS_KEY)) ?? [];
   for (const entry of known) if (await entry.handle.isSameEntry(handle).catch(() => false)) return entry.id;
   const id = crypto.randomUUID();
   await storage.set(WORKSPACE_IDS_KEY, [...known, { id, handle }]);
   return id;
 }
 
-export async function loadPendingSession(workspace: PendingWorkspace, path: string): Promise<PendingSession | undefined> {
+export async function loadPendingSession(
+  workspace: PendingWorkspace,
+  path: string,
+): Promise<PendingSession | undefined> {
   // Claim legacy recovery only when it actually supplies this load. Migrating immediately records
   // ownership persistently, so later deletion never needs to guess from a shared directory name.
-  return withSettingsLock(PENDING_SCOPE, () => atomicBackend(PENDING_SCOPE, async (storage) => {
-    const key = pendingKey(workspace, path);
-    const session = await storage.get<PendingSession>(key);
-    if (session || typeof workspace === 'string' || !workspace.name) return session;
-    const legacyKey = pendingKey(workspace.name, path);
-    const legacy = await storage.get<PendingSession>(legacyKey);
-    if (!legacy || (legacy.workspaceId && legacy.workspaceId !== workspace.id)) return undefined;
-    const claimed = { ...legacy, workspaceId: workspace.id };
-    await storage.set(key, claimed);
-    await storage.delete(legacyKey);
-    return claimed;
-  }));
+  return withSettingsLock(PENDING_SCOPE, () =>
+    atomicBackend(PENDING_SCOPE, async (storage) => {
+      const key = pendingKey(workspace, path);
+      const session = await storage.get<PendingSession>(key);
+      if (session || typeof workspace === 'string' || !workspace.name) return session;
+      const legacyKey = pendingKey(workspace.name, path);
+      const legacy = await storage.get<PendingSession>(legacyKey);
+      if (!legacy || (legacy.workspaceId && legacy.workspaceId !== workspace.id)) return undefined;
+      const claimed = { ...legacy, workspaceId: workspace.id };
+      await storage.set(key, claimed);
+      await storage.delete(legacyKey);
+      return claimed;
+    }),
+  );
 }
 export async function savePendingSession(session: PendingSession): Promise<void> {
-  await backend.set(pendingKey(session.workspaceId ? { id: session.workspaceId } : session.workspaceName, session.path), session);
+  await backend.set(
+    pendingKey(session.workspaceId ? { id: session.workspaceId } : session.workspaceName, session.path),
+    session,
+  );
 }
 export async function deletePendingSession(workspace: PendingWorkspace, path: string): Promise<void> {
   await backend.delete(pendingKey(workspace, path));
@@ -205,7 +254,10 @@ export async function deletePendingSession(workspace: PendingWorkspace, path: st
 const indexedDbBackend: SettingsBackend = { get: getValue, set: setValue, delete: deleteValue };
 let backend: SettingsBackend = indexedDbBackend;
 /** Swap persistence (tests, embedding); call without arguments to restore IndexedDB. */
-export function setSettingsBackend(next: SettingsBackend = indexedDbBackend): void { resetDatabase(); backend = next; }
+export function setSettingsBackend(next: SettingsBackend = indexedDbBackend): void {
+  resetDatabase();
+  backend = next;
+}
 
 const localQueues = new Map<string, Promise<unknown>>();
 /**
@@ -215,9 +267,15 @@ const localQueues = new Map<string, Promise<unknown>>();
  * transaction after such an await (TransactionInactiveError) even if it has not committed yet.
  */
 async function withSettingsLock<T>(name: string, run: () => Promise<T>): Promise<T> {
-  const locked = (): Promise<T> => typeof navigator !== 'undefined' && navigator.locks ? navigator.locks.request(name, { mode: 'exclusive' }, run) as Promise<T> : run();
+  const locked = (): Promise<T> =>
+    typeof navigator !== 'undefined' && navigator.locks
+      ? (navigator.locks.request(name, { mode: 'exclusive' }, run) as Promise<T>)
+      : run();
   const queued = (localQueues.get(name) ?? Promise.resolve()).then(locked);
-  localQueues.set(name, queued.catch(() => undefined));
+  localQueues.set(
+    name,
+    queued.catch(() => undefined),
+  );
   return queued;
 }
 
@@ -229,7 +287,9 @@ function writeScope(key: string): string {
   if (key === PROJECTS_KEY || key === WORKSPACE_KEY || key === WORKSPACE_IDS_KEY) return REGISTRY_SCOPE;
   return key.startsWith('pending:') || key.startsWith('pending-id:') ? PENDING_SCOPE : key;
 }
-function versionKey(scope: string): string { return `storage-version:${scope}`; }
+function versionKey(scope: string): string {
+  return `storage-version:${scope}`;
+}
 
 /**
  * Optimistic read/compare/write: reads use their own transactions, writes are staged and then
@@ -240,15 +300,22 @@ async function atomicBackend<T>(scope: string, operation: (storage: SettingsBack
   if (backend !== indexedDbBackend) return operation(backend);
   for (let attempt = 0; ; attempt++) {
     const key = versionKey(scope);
-    const version = await getValue<number>(key) ?? 0;
+    const version = (await getValue<number>(key)) ?? 0;
     const writes = new Map<string, StagedWrite>();
     const staged: SettingsBackend = {
-      get: async <V>(key: string) => { const write = writes.get(key); return write ? (write.deleted ? undefined : write.value as V) : getValue<V>(key); },
-      set: async <V>(key: string, value: V) => { writes.set(key, { value, deleted: false }); },
-      delete: async (key: string) => { writes.set(key, { deleted: true }); },
+      get: async <V>(key: string) => {
+        const write = writes.get(key);
+        return write ? (write.deleted ? undefined : (write.value as V)) : getValue<V>(key);
+      },
+      set: async <V>(key: string, value: V) => {
+        writes.set(key, { value, deleted: false });
+      },
+      delete: async (key: string) => {
+        writes.set(key, { deleted: true });
+      },
     };
     const result = await operation(staged);
-    if (!writes.size || await commitWrites(writes, { key, version })) return result;
+    if (!writes.size || (await commitWrites(writes, { key, version }))) return result;
     if (attempt >= 8) throw new Error('Browser settings kept changing in another tab. Try again.');
   }
 }
@@ -261,13 +328,19 @@ async function commitWrites(writes: ReadonlyMap<string, StagedWrite>, expected?:
     let committed = false;
     transaction.oncomplete = () => resolve(committed);
     transaction.onerror = () => reject(transaction.error);
-    transaction.onabort = () => { if (transaction.error) reject(transaction.error); else resolve(false); };
+    transaction.onabort = () => {
+      if (transaction.error) reject(transaction.error);
+      else resolve(false);
+    };
     const keys = [...new Set([...writes.keys()].map((key) => versionKey(writeScope(key))))];
     const versions = new Map<string, number>();
     const check = (index: number) => {
       const key = keys[index];
       if (key === undefined) {
-        for (const [key, write] of writes) { if (write.deleted) store.delete(key); else store.put(write.value, key); }
+        for (const [key, write] of writes) {
+          if (write.deleted) store.delete(key);
+          else store.put(write.value, key);
+        }
         for (const [key, version] of versions) store.put(version + 1, key);
         committed = true;
         return;
@@ -275,7 +348,10 @@ async function commitWrites(writes: ReadonlyMap<string, StagedWrite>, expected?:
       const current = store.get(key);
       current.onsuccess = () => {
         const version = (current.result as number | undefined) ?? 0;
-        if (expected?.key === key && version !== expected.version) { transaction.abort(); return; }
+        if (expected?.key === key && version !== expected.version) {
+          transaction.abort();
+          return;
+        }
         versions.set(key, version);
         check(index + 1);
       };
@@ -288,7 +364,10 @@ let cachedDatabase: Promise<IDBDatabase> | undefined;
 function resetDatabase(): void {
   const previous = cachedDatabase;
   cachedDatabase = undefined;
-  void previous?.then((db) => db.close(), () => undefined);
+  void previous?.then(
+    (db) => db.close(),
+    () => undefined,
+  );
 }
 
 function database(): Promise<IDBDatabase> {
@@ -296,19 +375,32 @@ function database(): Promise<IDBDatabase> {
   const opening = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DATABASE, 1);
     let blocked = false;
-    request.onupgradeneeded = () => { if (!request.result.objectStoreNames.contains(STORE)) request.result.createObjectStore(STORE); };
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains(STORE)) request.result.createObjectStore(STORE);
+    };
     request.onsuccess = () => {
       const db = request.result;
-      if (blocked) { db.close(); return; }
-      const reset = () => { db.close(); if (cachedDatabase === opening) cachedDatabase = undefined; };
+      if (blocked) {
+        db.close();
+        return;
+      }
+      const reset = () => {
+        db.close();
+        if (cachedDatabase === opening) cachedDatabase = undefined;
+      };
       db.onversionchange = db.onclose = reset;
       resolve(db);
     };
     request.onerror = () => reject(request.error);
-    request.onblocked = () => { blocked = true; reject(new Error('Settings storage is blocked.')); };
+    request.onblocked = () => {
+      blocked = true;
+      reject(new Error('Settings storage is blocked.'));
+    };
   });
   cachedDatabase = opening;
-  void opening.catch(() => { if (cachedDatabase === opening) cachedDatabase = undefined; });
+  void opening.catch(() => {
+    if (cachedDatabase === opening) cachedDatabase = undefined;
+  });
   return opening;
 }
 
@@ -321,11 +413,19 @@ async function getValue<T>(key: string): Promise<T | undefined> {
   });
 }
 
-async function setValue<T>(key: string, value: T): Promise<void> { await commitWrites(new Map([[key, { value, deleted: false }]])); }
-async function deleteValue(key: string): Promise<void> { await commitWrites(new Map([[key, { deleted: true }]])); }
+async function setValue<T>(key: string, value: T): Promise<void> {
+  await commitWrites(new Map([[key, { value, deleted: false }]]));
+}
+async function deleteValue(key: string): Promise<void> {
+  await commitWrites(new Map([[key, { deleted: true }]]));
+}
 
-function pendingKey(workspace: PendingWorkspace, path: string): string { return typeof workspace === 'string' ? `pending:${workspace}:${path}` : `pending-id:${workspace.id}:${path}`; }
-function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T { return allowed.includes(value as T) ? value as T : fallback; }
+function pendingKey(workspace: PendingWorkspace, path: string): string {
+  return typeof workspace === 'string' ? `pending:${workspace}:${path}` : `pending-id:${workspace.id}:${path}`;
+}
+function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return allowed.includes(value as T) ? (value as T) : fallback;
+}
 function clampFontSize(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? Math.max(12, Math.min(28, Math.round(value))) : fallback;
 }
@@ -335,4 +435,6 @@ export const MAX_VIEWER_WIDTH = 250;
 function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
 }
-function normalizeOutlineDepth(value: unknown): OutlineDepth { return value === 3 || value === 6 ? value : 2; }
+function normalizeOutlineDepth(value: unknown): OutlineDepth {
+  return value === 3 || value === 6 ? value : 2;
+}

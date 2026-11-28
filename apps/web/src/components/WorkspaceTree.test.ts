@@ -30,16 +30,15 @@ describe('workspace tree', () => {
   });
 
   it('keeps directories before files while preserving alphabetical order', () => {
-    const tree = buildTree([
-      file('z.qmd'),
-      directory('beta'),
-      file('a.md'),
-      directory('alpha'),
-    ]);
+    const tree = buildTree([file('z.qmd'), directory('beta'), file('a.md'), directory('alpha')]);
 
     expect(tree.map((node) => node.path)).toEqual(['alpha', 'beta', 'a.md', 'z.qmd']);
   });
 });
 
-function file(path: string): WorkspaceEntry { return { kind: 'file', path: workspacePath(path) }; }
-function directory(path: string): WorkspaceEntry { return { kind: 'directory', path: workspacePath(path) }; }
+function file(path: string): WorkspaceEntry {
+  return { kind: 'file', path: workspacePath(path) };
+}
+function directory(path: string): WorkspaceEntry {
+  return { kind: 'directory', path: workspacePath(path) };
+}

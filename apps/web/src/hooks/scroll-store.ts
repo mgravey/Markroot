@@ -19,15 +19,25 @@ export class ScrollStore {
 
   set(patch: Partial<ScrollState>): void {
     const next = { ...this.state, ...patch };
-    if (next.target === this.state.target && next.progress === this.state.progress && next.origin === this.state.origin && next.alignment === this.state.alignment) return;
+    if (
+      next.target === this.state.target &&
+      next.progress === this.state.progress &&
+      next.origin === this.state.origin &&
+      next.alignment === this.state.alignment
+    )
+      return;
     this.state = next;
     for (const listener of [...this.listeners]) listener();
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
+    return () => {
+      this.listeners.delete(listener);
+    };
   };
 }
 
-export function useScrollState(store: ScrollStore): ScrollState { return useSyncExternalStore(store.subscribe, store.get); }
+export function useScrollState(store: ScrollStore): ScrollState {
+  return useSyncExternalStore(store.subscribe, store.get);
+}

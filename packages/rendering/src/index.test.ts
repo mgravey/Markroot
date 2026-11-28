@@ -6,7 +6,10 @@ import { BasicDocumentEngine, maskMarkdownHtmlComments } from './index.js';
 
 describe('BasicDocumentEngine', () => {
   it('renders mapped blocks and warns without executing QMD code', async () => {
-    const snapshot = new DocumentSession(workspacePath('paper.qmd'), '# Paper\n\n```{python}\nprint(1)\n```\n').snapshot();
+    const snapshot = new DocumentSession(
+      workspacePath('paper.qmd'),
+      '# Paper\n\n```{python}\nprint(1)\n```\n',
+    ).snapshot();
     const result = await new BasicDocumentEngine().render({ snapshot });
     expect(result.html).toContain('data-block-id');
     expect(result.html).toContain('print(1)');
@@ -18,8 +21,21 @@ describe('BasicDocumentEngine', () => {
     const snapshot = new DocumentSession(workspacePath('kitchen-sink.qmd'), source).snapshot();
     const result = await new BasicDocumentEngine().render({
       snapshot,
-      dependencies: [{ path: 'figure.svg', content: new Blob(['<svg xmlns="http://www.w3.org/2000/svg"/>'], { type: 'image/svg+xml' }) }],
-      citations: [{ key: 'doe2026', author: 'Doe, Jane and Roe, Richard', year: '2026', title: 'A Local-First Scholarly Workflow', doi: '10.1234/markroot.2026' }],
+      dependencies: [
+        {
+          path: 'figure.svg',
+          content: new Blob(['<svg xmlns="http://www.w3.org/2000/svg"/>'], { type: 'image/svg+xml' }),
+        },
+      ],
+      citations: [
+        {
+          key: 'doe2026',
+          author: 'Doe, Jane and Roe, Richard',
+          year: '2026',
+          title: 'A Local-First Scholarly Workflow',
+          doi: '10.1234/markroot.2026',
+        },
+      ],
     });
     expect(result.anchors.length).toBe(snapshot.blocks.length);
     expect(new Set(result.anchors.map((anchor) => anchor.id)).size).toBe(result.anchors.length);
@@ -43,7 +59,10 @@ describe('BasicDocumentEngine', () => {
   });
 
   it('renders a local image whose relative path contains spaces', async () => {
-    const snapshot = new DocumentSession(workspacePath('chapters/paper.md'), '![Mapped figure](<../figures/my plot.png>){#fig-map width="72%" fig-align="right" fig-cap-location="top" fig-alt="Accessible plot"}\n').snapshot();
+    const snapshot = new DocumentSession(
+      workspacePath('chapters/paper.md'),
+      '![Mapped figure](<../figures/my plot.png>){#fig-map width="72%" fig-align="right" fig-cap-location="top" fig-alt="Accessible plot"}\n',
+    ).snapshot();
     const result = await new BasicDocumentEngine().render({
       snapshot,
       dependencies: [{ path: '../figures/my plot.png', content: new Blob(['image'], { type: 'image/png' }) }],
@@ -58,7 +77,10 @@ describe('BasicDocumentEngine', () => {
   });
 
   it('replaces unresolved local images with a non-fetching diagnostic', async () => {
-    const snapshot = new DocumentSession(workspacePath('paper.md'), '![Missing chart](figures/missing.png){#fig-missing}\n').snapshot();
+    const snapshot = new DocumentSession(
+      workspacePath('paper.md'),
+      '![Missing chart](figures/missing.png){#fig-missing}\n',
+    ).snapshot();
     const result = await new BasicDocumentEngine().render({ snapshot });
     expect(result.warnings).toContain('Local image not found: figures/missing.png');
     expect(result.html).toContain('class="image-missing"');
@@ -93,7 +115,10 @@ describe('BasicDocumentEngine', () => {
   });
 
   it('allows section numbering to be disabled in front matter', async () => {
-    const snapshot = new DocumentSession(workspacePath('paper.qmd'), '---\nnumber-sections: false\n---\n\n# Introduction\n').snapshot();
+    const snapshot = new DocumentSession(
+      workspacePath('paper.qmd'),
+      '---\nnumber-sections: false\n---\n\n# Introduction\n',
+    ).snapshot();
     const result = await new BasicDocumentEngine().render({ snapshot });
     expect(result.html).not.toContain('section-number');
     expect(result.outline?.[0]).toMatchObject({ label: 'Introduction' });
@@ -114,7 +139,9 @@ Visible <!-- private prose note --> text.
 ~~~
 `;
     const masked = maskMarkdownHtmlComments(source);
-    const result = await new BasicDocumentEngine().render({ snapshot: new DocumentSession(workspacePath('comments.md'), source).snapshot() });
+    const result = await new BasicDocumentEngine().render({
+      snapshot: new DocumentSession(workspacePath('comments.md'), source).snapshot(),
+    });
 
     expect(masked).toHaveLength(source.length);
     expect(masked.split('\n')).toHaveLength(source.split('\n').length);
@@ -160,8 +187,25 @@ Evidence supports the result [@doe2026].
     expect(result.html).toContain('<h2>References</h2>');
   });
 
-  const render = (source: string, options: { citations?: readonly { key: string; title?: string; author?: string; year?: string; authors?: readonly ({ family: string } | { literal: string })[] }[]; allowRemoteResources?: boolean; engine?: BasicDocumentEngine } = {}) =>
-    (options.engine ?? new BasicDocumentEngine()).render({ snapshot: new DocumentSession(workspacePath('paper.qmd'), source).snapshot(), ...(options.citations ? { citations: options.citations } : {}), ...(options.allowRemoteResources !== undefined ? { allowRemoteResources: options.allowRemoteResources } : {}) });
+  const render = (
+    source: string,
+    options: {
+      citations?: readonly {
+        key: string;
+        title?: string;
+        author?: string;
+        year?: string;
+        authors?: readonly ({ family: string } | { literal: string })[];
+      }[];
+      allowRemoteResources?: boolean;
+      engine?: BasicDocumentEngine;
+    } = {},
+  ) =>
+    (options.engine ?? new BasicDocumentEngine()).render({
+      snapshot: new DocumentSession(workspacePath('paper.qmd'), source).snapshot(),
+      ...(options.citations ? { citations: options.citations } : {}),
+      ...(options.allowRemoteResources !== undefined ? { allowRemoteResources: options.allowRemoteResources } : {}),
+    });
   const doe = { key: 'doe', author: 'Doe, Jane', year: '2026', title: 'Doe paper' };
 
   it('keeps bare CR and U+2028/U+2029 segments when masking comments', () => {
@@ -177,12 +221,26 @@ Evidence supports the result [@doe2026].
   });
 
   it('never substitutes math, citations or cross-references inside code or link destinations', async () => {
-    const result = await render([
-      '```', '$x$ [@doe] @fig-a $$y$$', '```', '',
-      'Inline `$x$ @doe` code and [a link](https://x.org/$y$z$) here.', '',
-      '[r]: missing.png', '![see $x$][r]', '',
-      '::: {.callout-note}', '```', '$z$', '```', ':::', '',
-    ].join('\n'), { citations: [doe] });
+    const result = await render(
+      [
+        '```',
+        '$x$ [@doe] @fig-a $$y$$',
+        '```',
+        '',
+        'Inline `$x$ @doe` code and [a link](https://x.org/$y$z$) here.',
+        '',
+        '[r]: missing.png',
+        '![see $x$][r]',
+        '',
+        '::: {.callout-note}',
+        '```',
+        '$z$',
+        '```',
+        ':::',
+        '',
+      ].join('\n'),
+      { citations: [doe] },
+    );
     expect(result.html).not.toContain('math-inline');
     expect(result.html).not.toContain('class="citation');
     expect(result.html).toContain('$x$ [@doe] @fig-a $$y$$');
@@ -206,24 +264,55 @@ Evidence supports the result [@doe2026].
   });
 
   it('does not read e-mail addresses in links or prose as citations', async () => {
-    const result = await render('Write [contact@example.org](mailto:contact@example.org), or a@doe.org, or [x@doe]. Cite [@doe].\n', { citations: [doe] });
+    const result = await render(
+      'Write [contact@example.org](mailto:contact@example.org), or a@doe.org, or [x@doe]. Cite [@doe].\n',
+      { citations: [doe] },
+    );
     expect(result.html).toContain('<a href="mailto:contact@example.org">contact@example.org</a>');
     expect(result.html.match(/class="citation"/g)).toHaveLength(1);
   });
 
   it('numbers cross-references exactly as the renderer numbers headings, figures, equations and tables', async () => {
-    const result = await render([
-      '---', 'title: Demo', '# not a heading', '---', '',
-      'See @sec-intro, @fig-b, @eq-one, @tbl-t and @fig-missing.', '',
-      '```', '# code comment', '$$ x $$', '![Code](c.png){#fig-code}', '```', '',
-      '![](a.png)', '',
-      '# Intro {#sec-intro}', '',
-      '![Caption](b.png){#fig-b}', '',
-      '$$ y $$ {#eq-one}', '',
-      '| A | B |', '|---|---|', '| 1 | 2 |', ': Values {#tbl-t}', '',
-    ].join('\n'));
-    const labels = [...result.html.matchAll(/<a class="crossref" href="#([^"]+)"[^>]*>([^<]+)<\/a>/g)].map((match) => [match[1], match[2]]);
-    expect(labels).toEqual([['sec-intro', 'Section 1'], ['fig-b', 'Figure 1'], ['eq-one', 'Equation 1'], ['tbl-t', 'Table 1']]);
+    const result = await render(
+      [
+        '---',
+        'title: Demo',
+        '# not a heading',
+        '---',
+        '',
+        'See @sec-intro, @fig-b, @eq-one, @tbl-t and @fig-missing.',
+        '',
+        '```',
+        '# code comment',
+        '$$ x $$',
+        '![Code](c.png){#fig-code}',
+        '```',
+        '',
+        '![](a.png)',
+        '',
+        '# Intro {#sec-intro}',
+        '',
+        '![Caption](b.png){#fig-b}',
+        '',
+        '$$ y $$ {#eq-one}',
+        '',
+        '| A | B |',
+        '|---|---|',
+        '| 1 | 2 |',
+        ': Values {#tbl-t}',
+        '',
+      ].join('\n'),
+    );
+    const labels = [...result.html.matchAll(/<a class="crossref" href="#([^"]+)"[^>]*>([^<]+)<\/a>/g)].map((match) => [
+      match[1],
+      match[2],
+    ]);
+    expect(labels).toEqual([
+      ['sec-intro', 'Section 1'],
+      ['fig-b', 'Figure 1'],
+      ['eq-one', 'Equation 1'],
+      ['tbl-t', 'Table 1'],
+    ]);
     expect(result.html).toContain('@fig-missing');
     expect(result.html).toContain('<span class="figure-label">Figure 1.</span> Caption');
   });
@@ -234,7 +323,9 @@ Evidence supports the result [@doe2026].
   });
 
   it('renders nested divs and code inside callouts', async () => {
-    const result = await render('::: {.callout-note}\nOuter\n\n::: {.inner #box}\nInner $x$\n:::\n\n```\n:::\n```\n:::\n\nAfter\n');
+    const result = await render(
+      '::: {.callout-note}\nOuter\n\n::: {.inner #box}\nInner $x$\n:::\n\n```\n:::\n```\n:::\n\nAfter\n',
+    );
     expect(result.html).toContain('<aside class="callout callout-note">');
     expect(result.html).toMatch(/<div id="box" class="inner"><p>Inner <span class="math-inline"/);
     expect(result.html).toContain('<pre><code>:::\n</code></pre>');
@@ -242,7 +333,9 @@ Evidence supports the result [@doe2026].
   });
 
   it('keeps Unicode headings, ids and cross-reference keys', async () => {
-    const result = await render('# Введение\n\n# 引言 {#sec-引言}\n\n![Café](c.png){#fig-café}\n\nSee @sec-引言 and @fig-café.\n');
+    const result = await render(
+      '# Введение\n\n# 引言 {#sec-引言}\n\n![Café](c.png){#fig-café}\n\nSee @sec-引言 and @fig-café.\n',
+    );
     expect(result.html).toContain('<h1 id="введение"');
     expect(result.html).toContain('<h1 id="sec-引言"');
     expect(result.html).toContain('<figure id="fig-café"');
@@ -251,7 +344,9 @@ Evidence supports the result [@doe2026].
   });
 
   it('emits legacy ASCII and fallback heading anchors alongside Unicode primary ids', async () => {
-    const result = await render('# α Biology\n\n## 引言\n\nSee [old](#biology), [new](#α-biology) and [fallback](#mr-section-2).\n');
+    const result = await render(
+      '# α Biology\n\n## 引言\n\nSee [old](#biology), [new](#α-biology) and [fallback](#mr-section-2).\n',
+    );
     expect(result.html).toContain('<h1 id="α-biology"');
     expect(result.html).toMatch(/<span id="biology"[^>]*data-source-offset="0"[^>]*><\/span>/);
     expect(result.html).toContain('<h2 id="引言"');
@@ -296,7 +391,16 @@ Evidence supports the result [@doe2026].
   });
 
   it('keeps brace-protected corporate authors whole in citation labels', async () => {
-    const result = await render('[@who]\n', { citations: [{ key: 'who', author: 'World Health Organization', authors: [{ literal: 'World Health Organization' }], year: '2020' }] });
+    const result = await render('[@who]\n', {
+      citations: [
+        {
+          key: 'who',
+          author: 'World Health Organization',
+          authors: [{ literal: 'World Health Organization' }],
+          year: '2020',
+        },
+      ],
+    });
     expect(result.html).toContain('World Health Organization, 2020');
   });
 
@@ -328,6 +432,11 @@ Evidence supports the result [@doe2026].
   it('stops rendering when the operation is aborted', async () => {
     const controller = new AbortController();
     controller.abort();
-    await expect(new BasicDocumentEngine().render({ snapshot: new DocumentSession(workspacePath('a.md'), '# A\n').snapshot() }, { signal: controller.signal })).rejects.toThrow(/cancelled/i);
+    await expect(
+      new BasicDocumentEngine().render(
+        { snapshot: new DocumentSession(workspacePath('a.md'), '# A\n').snapshot() },
+        { signal: controller.signal },
+      ),
+    ).rejects.toThrow(/cancelled/i);
   });
 });

@@ -6,7 +6,11 @@ function subscribe(listener: () => void): () => void {
   media.addEventListener('change', listener);
   return () => media.removeEventListener('change', listener);
 }
-function systemDark(): boolean { return matchMedia(QUERY).matches; }
+function systemDark(): boolean {
+  return matchMedia(QUERY).matches;
+}
 
 /** Follows the OS colour scheme live, so the 'system' theme switches without a reload. */
-export function useSystemDark(): boolean { return useSyncExternalStore(subscribe, systemDark, () => false); }
+export function useSystemDark(): boolean {
+  return useSyncExternalStore(subscribe, systemDark, () => false);
+}

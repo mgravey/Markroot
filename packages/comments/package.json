@@ -9,7 +9,7 @@
   "dependencies": {
     "@markroot/core": "workspace:*",
     "@markroot/workspace": "workspace:*",
-    "yaml": "^2.9.0"
+    "yaml": "^2.9.1"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

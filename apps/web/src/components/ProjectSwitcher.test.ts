@@ -5,7 +5,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RecentProject } from '@markroot/settings';
 import { ProjectSwitcher, RecentProjects } from './ProjectSwitcher.js';
 
-const projects: readonly RecentProject[] = ['paper', 'notes'].map((name) => ({ id: name, name, lastOpenedAt: 1, handle: { name } as FileSystemDirectoryHandle }));
+const projects: readonly RecentProject[] = ['paper', 'notes'].map((name) => ({
+  id: name,
+  name,
+  lastOpenedAt: 1,
+  handle: { name } as FileSystemDirectoryHandle,
+}));
 let cleanup = () => {};
 afterEach(() => cleanup());
 async function mount() {
@@ -13,13 +18,27 @@ async function mount() {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
-  const props = { projects, currentId: 'notes', rootName: 'notes', onOpen: vi.fn(), onSelect: vi.fn(), onRemove: vi.fn() };
-  cleanup = () => { act(() => root.unmount()); host.remove(); };
-  await act(async () => { root.render(createElement(ProjectSwitcher, props)); });
+  const props = {
+    projects,
+    currentId: 'notes',
+    rootName: 'notes',
+    onOpen: vi.fn(),
+    onSelect: vi.fn(),
+    onRemove: vi.fn(),
+  };
+  cleanup = () => {
+    act(() => root.unmount());
+    host.remove();
+  };
+  await act(async () => {
+    root.render(createElement(ProjectSwitcher, props));
+  });
   const trigger = host.querySelector<HTMLButtonElement>('.workspace-button')!;
   const key = (target: Element | Window, value: string, options: KeyboardEventInit = {}) => {
     const event = new KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true, ...options });
-    act(() => { target.dispatchEvent(event); });
+    act(() => {
+      target.dispatchEvent(event);
+    });
     return event;
   };
   return { host, root, trigger, props, key };
@@ -48,7 +67,9 @@ describe('project selector keyboard and focus', () => {
     const { host, trigger, key } = await mount();
     const prevented = new KeyboardEvent('keydown', { key: 'O', ctrlKey: true, shiftKey: true, cancelable: true });
     prevented.preventDefault();
-    act(() => { window.dispatchEvent(prevented); });
+    act(() => {
+      window.dispatchEvent(prevented);
+    });
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     expect(key(window, 'O', { metaKey: true, shiftKey: true }).defaultPrevented).toBe(true);
     expect(host.querySelector('[role="menu"]')).not.toBeNull();
@@ -64,16 +85,24 @@ describe('project selector keyboard and focus', () => {
     expect(props.onRemove).toHaveBeenCalledWith('paper');
     expect(document.activeElement?.textContent).toBe('Open folder…');
     const select = host.querySelector<HTMLButtonElement>('[role="menuitemradio"]')!;
-    act(() => { select.click(); expect(props.onSelect).toHaveBeenCalledWith(projects[0]); });
+    act(() => {
+      select.click();
+      expect(props.onSelect).toHaveBeenCalledWith(projects[0]);
+    });
     expect(document.activeElement).toBe(trigger);
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('provides one-click recent projects on the welcome screen', async () => {
     const { host, root, props } = await mount();
-    await act(async () => { root.render(createElement(RecentProjects, props)); });
+    await act(async () => {
+      root.render(createElement(RecentProjects, props));
+    });
     const select = host.querySelector<HTMLButtonElement>('.project-select')!;
-    act(() => { select.click(); expect(props.onSelect).toHaveBeenCalledWith(projects[0]); });
+    act(() => {
+      select.click();
+      expect(props.onSelect).toHaveBeenCalledWith(projects[0]);
+    });
     act(() => host.querySelector<HTMLButtonElement>('.project-remove')!.click());
     expect(props.onRemove).toHaveBeenCalledWith('paper');
   });

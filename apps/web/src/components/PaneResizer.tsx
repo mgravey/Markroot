@@ -11,7 +11,16 @@ interface Props {
   onChange(value: number, finished: boolean): void;
 }
 
-export function PaneResizer({ className = '', label, value, min, max, keyboardStep, pixelsPerUnit = () => 1, onChange }: Props) {
+export function PaneResizer({
+  className = '',
+  label,
+  value,
+  min,
+  max,
+  keyboardStep,
+  pixelsPerUnit = () => 1,
+  onChange,
+}: Props) {
   const start = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     event.preventDefault();
@@ -36,7 +45,23 @@ export function PaneResizer({ className = '', label, value, min, max, keyboardSt
     onChange(next, true);
   };
   const aria = separatorAria(value, min, max);
-  return <div className={`pane-resizer ${className}`} role="separator" aria-label={label} aria-orientation="vertical" aria-valuemin={aria.min} aria-valuemax={aria.max} aria-valuenow={aria.now} aria-valuetext={aria.text} tabIndex={0} onPointerDown={start} onKeyDown={keyboard}><span/></div>;
+  return (
+    <div
+      className={`pane-resizer ${className}`}
+      role="separator"
+      aria-label={label}
+      aria-orientation="vertical"
+      aria-valuemin={aria.min}
+      aria-valuemax={aria.max}
+      aria-valuenow={aria.now}
+      aria-valuetext={aria.text}
+      tabIndex={0}
+      onPointerDown={start}
+      onKeyDown={keyboard}
+    >
+      <span />
+    </div>
+  );
 }
 
 /** Arrow keys step (up/right grow the leading pane), Home/End jump to the bounds; undefined for other keys. */
@@ -49,7 +74,11 @@ export function keyboardValue(key: string, value: number, min: number, max: numb
 }
 
 /** Ratios (bounds within 0..1) are announced as whole percentages; pixel widths as rounded pixels. */
-export function separatorAria(value: number, min: number, max: number): { min: number; max: number; now: number; text: string } {
+export function separatorAria(
+  value: number,
+  min: number,
+  max: number,
+): { min: number; max: number; now: number; text: string } {
   if (max <= 1) {
     const now = Math.round(clamp(value, min, max) * 100);
     return { min: Math.round(min * 100), max: Math.round(max * 100), now, text: `${now}%` };
@@ -58,4 +87,6 @@ export function separatorAria(value: number, min: number, max: number): { min: n
   return { min, max, now, text: `${now} pixels` };
 }
 
-export function clamp(value: number, min: number, max: number): number { return Math.max(min, Math.min(max, value)); }
+export function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}

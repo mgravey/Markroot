@@ -26,7 +26,9 @@ declare global {
   }
 
   interface ChromeLanguageModelFactory {
-    availability(options?: Pick<ChromeLanguageModelCreateOptions, 'expectedInputs' | 'expectedOutputs'>): Promise<ChromeLanguageModelAvailability>;
+    availability(
+      options?: Pick<ChromeLanguageModelCreateOptions, 'expectedInputs' | 'expectedOutputs'>,
+    ): Promise<ChromeLanguageModelAvailability>;
     create(options?: ChromeLanguageModelCreateOptions): Promise<ChromeLanguageModelSession>;
   }
 

@@ -16,6 +16,12 @@ describe('document outline options', () => {
   });
 
   it('can expose deeper headings and figures independently', () => {
-    expect(filterOutlineItems(items, 6, true).map((item) => item.id)).toEqual(['one', 'two', 'three', 'figure', 'table']);
+    expect(filterOutlineItems(items, 6, true).map((item) => item.id)).toEqual([
+      'one',
+      'two',
+      'three',
+      'figure',
+      'table',
+    ]);
   });
 });

@@ -10,7 +10,9 @@ export function renderPdfFigurePreview(pdf: Blob, cacheKey: string): Promise<Blo
   const preview = renderFirstPage(pdf);
   previewCache.set(cacheKey, preview);
   while (previewCache.size > MAX_PREVIEWS) previewCache.delete(previewCache.keys().next().value!);
-  void preview.catch(() => { if (previewCache.get(cacheKey) === preview) previewCache.delete(cacheKey); });
+  void preview.catch(() => {
+    if (previewCache.get(cacheKey) === preview) previewCache.delete(cacheKey);
+  });
   return preview;
 }
 
@@ -51,8 +53,10 @@ async function renderFirstPage(pdfBlob: Blob): Promise<Blob> {
 }
 
 function canvasToPng(canvas: HTMLCanvasElement): Promise<Blob> {
-  return new Promise((resolve, reject) => canvas.toBlob(
-    (blob) => blob ? resolve(blob) : reject(new Error('The PDF figure could not be converted to PNG.')),
-    'image/png',
-  ));
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error('The PDF figure could not be converted to PNG.'))),
+      'image/png',
+    ),
+  );
 }

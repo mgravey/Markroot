@@ -7,25 +7,44 @@ import { useExport } from './useExport.js';
 import { deferred, mountHook } from './hook-test-utils.js';
 
 const client = vi.hoisted(() => {
-  function gate() { let resolve!: () => void; const promise = new Promise<void>((done) => { resolve = done; }); return { promise, resolve }; }
+  function gate() {
+    let resolve!: () => void;
+    const promise = new Promise<void>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  }
   return { gate, started: gate(), ready: gate(), construct: vi.fn(), terminate: vi.fn(), export: vi.fn() };
 });
 vi.mock('../workers/export-client.js', async () => {
-  client.started.resolve(); await client.ready.promise;
-  return { WorkerExporter: class {
-    constructor() { client.construct(); }
-    export = client.export;
-    terminate = client.terminate;
-  } };
+  client.started.resolve();
+  await client.ready.promise;
+  return {
+    WorkerExporter: class {
+      constructor() {
+        client.construct();
+      }
+      export = client.export;
+      terminate = client.terminate;
+    },
+  };
 });
 vi.mock('@markroot/export', () => ({ parseExportOptions: () => ({}) }));
 
-beforeEach(() => { vi.clearAllMocks(); vi.resetModules(); client.started = client.gate(); client.ready = client.gate(); });
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.resetModules();
+  client.started = client.gate();
+  client.ready = client.gate();
+});
 
 function setup() {
   const options: Parameters<typeof useExport>[0] = {
-    snapshot: new DocumentSession(workspacePath('a.md'), 'hello').snapshot(), workspace: undefined,
-    justified: false, setNotice: vi.fn(), onWorkspaceChanged: vi.fn(),
+    snapshot: new DocumentSession(workspacePath('a.md'), 'hello').snapshot(),
+    workspace: undefined,
+    justified: false,
+    setNotice: vi.fn(),
+    onWorkspaceChanged: vi.fn(),
   };
   return { options, hook: mountHook(useExport, options) };
 }
@@ -35,11 +54,22 @@ it('cancels while export modules are loading without starting a worker', async (
   let pending!: Promise<void>;
   try {
     expect(client.construct).not.toHaveBeenCalled();
-    await act(async () => { pending = hook.current.exportDocument('html', 'download'); await client.started.promise; });
-    await act(async () => { hook.current.cancel(); client.ready.resolve(); await pending; });
-    expect(client.construct).not.toHaveBeenCalled(); expect(client.export).not.toHaveBeenCalled();
-    expect(options.setNotice).toHaveBeenLastCalledWith('Export cancelled.'); expect(hook.current.busy).toBe(false);
-  } finally { hook.unmount(); }
+    await act(async () => {
+      pending = hook.current.exportDocument('html', 'download');
+      await client.started.promise;
+    });
+    await act(async () => {
+      hook.current.cancel();
+      client.ready.resolve();
+      await pending;
+    });
+    expect(client.construct).not.toHaveBeenCalled();
+    expect(client.export).not.toHaveBeenCalled();
+    expect(options.setNotice).toHaveBeenLastCalledWith('Export cancelled.');
+    expect(hook.current.busy).toBe(false);
+  } finally {
+    hook.unmount();
+  }
 });
 
 it('opens Save As synchronously, then loads the exporter and writes the selected file', async () => {
@@ -59,9 +89,14 @@ it('opens Save As synchronously, then loads the exporter and writes the selected
       picker.resolve({ createWritable: async () => writable } as unknown as FileSystemFileHandle);
       await pending;
     });
-    expect(client.export).toHaveBeenCalledOnce(); expect(writable.write).toHaveBeenCalledWith(blob);
-    expect(writable.close).toHaveBeenCalledOnce(); expect(options.setNotice).toHaveBeenLastCalledWith('a.html is ready.');
+    expect(client.export).toHaveBeenCalledOnce();
+    expect(writable.write).toHaveBeenCalledWith(blob);
+    expect(writable.close).toHaveBeenCalledOnce();
+    expect(options.setNotice).toHaveBeenLastCalledWith('a.html is ready.');
     expect(hook.current.progress?.phase).toBe('complete');
-  } finally { hook.unmount(); delete (window as Window & { showSaveFilePicker?: unknown }).showSaveFilePicker; }
+  } finally {
+    hook.unmount();
+    delete (window as Window & { showSaveFilePicker?: unknown }).showSaveFilePicker;
+  }
   expect(client.terminate).toHaveBeenCalledOnce();
 });

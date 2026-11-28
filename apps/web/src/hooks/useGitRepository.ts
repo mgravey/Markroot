@@ -23,30 +23,56 @@ export function useGitRepository({ openPath, dirty, profile, reloadComments, set
   const [history, setHistory] = useState<readonly GitCommitSummary[]>([]);
   const [commitMessage, setCommitMessage] = useState('');
 
-  const reset = useEvent(() => { setGit(undefined); setGitBase(undefined); setGitStatus([]); setBranches([]); setCurrentBranch(undefined); setHistory([]); setGitError(undefined); setCommitMessage(''); });
-
-  /** Loads a newly opened folder's repository; returns its configured author unless a newer folder superseded it. */
-  const connect = useEvent(async (repository: IsomorphicGitRepository, superseded: () => boolean): Promise<Awaited<ReturnType<IsomorphicGitRepository['configuredAuthor']>> | undefined> => {
-    try {
-      await repository.validate();
-      const [status, branchNames, branch, commits, configured] = [await repository.status(), await repository.branches(), await repository.currentBranch(), await repository.history(20), await repository.configuredAuthor()];
-      if (superseded()) return undefined;
-      setGit(repository);
-      setGitError(undefined);
-      setGitStatus(status);
-      setBranches(branchNames);
-      setCurrentBranch(branch);
-      setHistory(commits);
-      return configured;
-    } catch (error) {
-      if (superseded()) return undefined;
-      setGit(undefined); setGitError(error instanceof Error ? error.message : String(error)); setGitStatus([]); setBranches([]); setCurrentBranch(undefined); setHistory([]);
-      return undefined;
-    }
+  const reset = useEvent(() => {
+    setGit(undefined);
+    setGitBase(undefined);
+    setGitStatus([]);
+    setBranches([]);
+    setCurrentBranch(undefined);
+    setHistory([]);
+    setGitError(undefined);
+    setCommitMessage('');
   });
 
+  /** Loads a newly opened folder's repository; returns its configured author unless a newer folder superseded it. */
+  const connect = useEvent(
+    async (
+      repository: IsomorphicGitRepository,
+      superseded: () => boolean,
+    ): Promise<Awaited<ReturnType<IsomorphicGitRepository['configuredAuthor']>> | undefined> => {
+      try {
+        await repository.validate();
+        const [status, branchNames, branch, commits, configured] = [
+          await repository.status(),
+          await repository.branches(),
+          await repository.currentBranch(),
+          await repository.history(20),
+          await repository.configuredAuthor(),
+        ];
+        if (superseded()) return undefined;
+        setGit(repository);
+        setGitError(undefined);
+        setGitStatus(status);
+        setBranches(branchNames);
+        setCurrentBranch(branch);
+        setHistory(commits);
+        return configured;
+      } catch (error) {
+        if (superseded()) return undefined;
+        setGit(undefined);
+        setGitError(error instanceof Error ? error.message : String(error));
+        setGitStatus([]);
+        setBranches([]);
+        setCurrentBranch(undefined);
+        setHistory([]);
+        return undefined;
+      }
+    },
+  );
+
   const readBase = useEvent(async () => {
-    if (git && openPath) setGitBase({ path: openPath, source: await git.readFileAtRef(openPath, 'HEAD').catch(() => '') });
+    if (git && openPath)
+      setGitBase({ path: openPath, source: await git.readFileAtRef(openPath, 'HEAD').catch(() => '') });
   });
 
   const refresh = useEvent(async () => {
@@ -60,37 +86,89 @@ export function useGitRepository({ openPath, dirty, profile, reloadComments, set
   });
 
   /** Background status refresh whose failure never masks the operation that triggered it. */
-  const refreshStatus = useEvent(() => { if (git) void git.status().then(setGitStatus, reportError); });
+  const refreshStatus = useEvent(() => {
+    if (git) void git.status().then(setGitStatus, reportError);
+  });
 
   /** Runs a Git operation; a failing refresh afterwards is reported separately, not as the operation failing. */
   async function run(operation: (repository: IsomorphicGitRepository) => Promise<string | undefined>) {
     if (!git) return;
     let message: string | undefined;
-    try { message = await operation(git); }
-    catch (error) { reportError(error); return; }
+    try {
+      message = await operation(git);
+    } catch (error) {
+      reportError(error);
+      return;
+    }
     if (message) setNotice(message);
     void refresh().catch(reportError);
   }
 
   const stage = useEvent(async (path: WorkspacePath, staged: boolean) => {
-    if (!git || dirty) { setNotice('Save the open document before changing the Git index.'); return; }
-    await run(async (repository) => { if (staged) await repository.unstage(path); else await repository.stage(path); return undefined; });
+    if (!git || dirty) {
+      setNotice('Save the open document before changing the Git index.');
+      return;
+    }
+    await run(async (repository) => {
+      if (staged) await repository.unstage(path);
+      else await repository.stage(path);
+      return undefined;
+    });
   });
-  const createCommit = useEvent(() => run(async (repository) => {
-    const oid = await repository.commit(commitMessage, profile);
-    setCommitMessage('');
-    return `Committed ${oid.slice(0, 8)}.`;
-  }));
-  const createBranch = useEvent((ref: string) => run(async (repository) => { await repository.createBranch(ref); return `Created branch ${ref}.`; }));
+  const createCommit = useEvent(() =>
+    run(async (repository) => {
+      const oid = await repository.commit(commitMessage, profile);
+      setCommitMessage('');
+      return `Committed ${oid.slice(0, 8)}.`;
+    }),
+  );
+  const createBranch = useEvent((ref: string) =>
+    run(async (repository) => {
+      await repository.createBranch(ref);
+      return `Created branch ${ref}.`;
+    }),
+  );
   const renameBranch = useEvent(async (from: string, to: string) => {
-    if (dirty) { setNotice('Save the open document before renaming a branch.'); return; }
-    await run(async (repository) => { await repository.renameBranch(from, to); return `Renamed branch ${from} to ${to}.`; });
+    if (dirty) {
+      setNotice('Save the open document before renaming a branch.');
+      return;
+    }
+    await run(async (repository) => {
+      await repository.renameBranch(from, to);
+      return `Renamed branch ${from} to ${to}.`;
+    });
   });
   const deleteBranch = useEvent(async (ref: string) => {
     if (!git || ref === currentBranch || !window.confirm(`Delete local branch ${ref}?`)) return;
-    await run(async (repository) => { await repository.deleteBranch(ref); return `Deleted branch ${ref}.`; });
+    await run(async (repository) => {
+      await repository.deleteBranch(ref);
+      return `Deleted branch ${ref}.`;
+    });
   });
   const refreshPanel = useEvent(() => refresh().catch(reportError));
 
-  return { git, gitError, gitStatus, setGitStatus, gitBase, setGitBase, readBase, branches, currentBranch, history, commitMessage, setCommitMessage, reset, connect, refresh, refreshPanel, refreshStatus, stage, createCommit, createBranch, renameBranch, deleteBranch };
+  return {
+    git,
+    gitError,
+    gitStatus,
+    setGitStatus,
+    gitBase,
+    setGitBase,
+    readBase,
+    branches,
+    currentBranch,
+    history,
+    commitMessage,
+    setCommitMessage,
+    reset,
+    connect,
+    refresh,
+    refreshPanel,
+    refreshStatus,
+    stage,
+    createCommit,
+    createBranch,
+    renameBranch,
+    deleteBranch,
+  };
 }

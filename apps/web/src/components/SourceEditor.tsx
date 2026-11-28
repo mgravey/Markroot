@@ -3,7 +3,17 @@ import { sourceSetup } from './source-setup.js';
 import { markdown } from '@codemirror/lang-markdown';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { SearchQuery, setSearchQuery } from '@codemirror/search';
-import { Compartment, EditorState, Transaction, RangeSet, RangeSetBuilder, StateEffect, StateField, type Extension, type Text } from '@codemirror/state';
+import {
+  Compartment,
+  EditorState,
+  Transaction,
+  RangeSet,
+  RangeSetBuilder,
+  StateEffect,
+  StateField,
+  type Extension,
+  type Text,
+} from '@codemirror/state';
 import { Decoration, EditorView, GutterMarker, WidgetType, gutter, keymap, type DecorationSet } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { documentBlockAt, type DocumentBlock } from '@markroot/document';
@@ -51,19 +61,40 @@ export function SourceEditor(props: Props) {
   const editing = useRef(new Compartment());
   const latest = useRef(props);
   const emitted = useRef<string | undefined>(undefined);
-  const diffed = useRef<{ value?: string; doc?: Text; base?: string | undefined; trackDoc?: Text; trackBase?: string | undefined; track: readonly EditorTrackChange[] }>({ track: [] });
+  const diffed = useRef<{
+    value?: string;
+    doc?: Text;
+    base?: string | undefined;
+    trackDoc?: Text;
+    trackBase?: string | undefined;
+    track: readonly EditorTrackChange[];
+  }>({ track: [] });
   latest.current = props;
 
   useEffect(() => {
     if (!host.current) return;
     const extensions: Extension[] = [
-      sourceSetup,
       markdown(),
       EditorView.lineWrapping,
       keymap.of([
-        { key: 'Mod-s', preventDefault: true, run: () => { latest.current.onSave(); return true; } },
-        { key: 'Mod-f', preventDefault: true, run: () => { latest.current.onFind(); return true; } },
+        {
+          key: 'Mod-s',
+          preventDefault: true,
+          run: () => {
+            latest.current.onSave();
+            return true;
+          },
+        },
+        {
+          key: 'Mod-f',
+          preventDefault: true,
+          run: () => {
+            latest.current.onFind();
+            return true;
+          },
+        },
       ]),
+      sourceSetup,
       EditorView.updateListener.of((update) => {
         if (update.docChanged && !changing.current) {
           const next = update.state.doc.toString();
@@ -101,11 +132,16 @@ export function SourceEditor(props: Props) {
       editing.current.of([EditorState.readOnly.of(props.readOnly), EditorView.editable.of(!props.readOnly)]),
       appearance.current.of(editorAppearance(props.dark, props.fontFamily, props.fontSize)),
     ];
-    const editor = new EditorView({ state: EditorState.create({ doc: props.value, extensions }), parent: host.current });
+    const editor = new EditorView({
+      state: EditorState.create({ doc: props.value, extensions }),
+      parent: host.current,
+    });
     const activateTrackChange = (event: MouseEvent) => {
       const ElementClass = editor.dom.ownerDocument.defaultView?.HTMLElement;
       const target = ElementClass
-        ? event.composedPath().find((item): item is HTMLElement => item instanceof ElementClass && Boolean(item.dataset.reviewChangeId))
+        ? event
+            .composedPath()
+            .find((item): item is HTMLElement => item instanceof ElementClass && Boolean(item.dataset.reviewChangeId))
         : undefined;
       if (!target?.dataset.reviewChangeId || !latest.current.onTrackChangeActivate) return;
       event.preventDefault();
@@ -119,7 +155,9 @@ export function SourceEditor(props: Props) {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         const viewport = editor.scrollDOM.getBoundingClientRect();
-        const position = editor.posAtCoords({ x: viewport.left + Math.min(80, viewport.width / 2), y: viewportCenter(viewport) }) ?? editor.viewport.from;
+        const position =
+          editor.posAtCoords({ x: viewport.left + Math.min(80, viewport.width / 2), y: viewportCenter(viewport) }) ??
+          editor.viewport.from;
         const block = documentBlockAt(latest.current.blocks, position);
         if (!block) return;
         latest.current.onScroll(block.id, blockProgress(position, block));
@@ -128,7 +166,9 @@ export function SourceEditor(props: Props) {
     const beginPointer = () => scrollIntent.current.beginPointer();
     const endPointer = () => scrollIntent.current.endPointer();
     const markWheel = () => scrollIntent.current.markIntent();
-    const markKeyboard = (event: KeyboardEvent) => { if (isScrollKey(event)) scrollIntent.current.markIntent(); };
+    const markKeyboard = (event: KeyboardEvent) => {
+      if (isScrollKey(event)) scrollIntent.current.markIntent();
+    };
     editor.scrollDOM.addEventListener('scroll', onScroll, { passive: true });
     editor.scrollDOM.addEventListener('wheel', markWheel, { passive: true });
     editor.scrollDOM.addEventListener('pointerdown', beginPointer, { passive: true });
@@ -149,15 +189,22 @@ export function SourceEditor(props: Props) {
       editor.destroy();
       view.current = undefined;
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- Create one editor per mount; effects below synchronize content, appearance and editability.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Create one editor per mount; effects below synchronize content, appearance and editability.
   }, []);
 
   useEffect(() => {
-    view.current?.dispatch({ effects: appearance.current.reconfigure(editorAppearance(props.dark, props.fontFamily, props.fontSize)) });
+    view.current?.dispatch({
+      effects: appearance.current.reconfigure(editorAppearance(props.dark, props.fontFamily, props.fontSize)),
+    });
   }, [props.dark, props.fontFamily, props.fontSize]);
 
   useEffect(() => {
-    view.current?.dispatch({ effects: editing.current.reconfigure([EditorState.readOnly.of(props.readOnly), EditorView.editable.of(!props.readOnly)]) });
+    view.current?.dispatch({
+      effects: editing.current.reconfigure([
+        EditorState.readOnly.of(props.readOnly),
+        EditorView.editable.of(!props.readOnly),
+      ]),
+    });
   }, [props.readOnly]);
 
   useEffect(() => {
@@ -185,7 +232,7 @@ export function SourceEditor(props: Props) {
       const doc = editor.state.doc;
       const cache = diffed.current;
       let text: string | undefined;
-      const source = () => text ??= doc.toString();
+      const source = () => (text ??= doc.toString());
       const effects: StateEffect<unknown>[] = [];
       if (cache.doc !== doc || cache.base !== comparisonBase) {
         Object.assign(cache, { doc, base: comparisonBase });
@@ -194,15 +241,24 @@ export function SourceEditor(props: Props) {
       let track: readonly EditorTrackChange[] = [];
       if (showTrackChanges && trackChangesOverride) track = trackChangesOverride;
       else if (showTrackChanges) {
-        if (cache.trackDoc !== doc || cache.trackBase !== comparisonBase) Object.assign(cache, { trackDoc: doc, trackBase: comparisonBase, track: editorTrackChanges(comparisonBase, source()) });
+        if (cache.trackDoc !== doc || cache.trackBase !== comparisonBase)
+          Object.assign(cache, {
+            trackDoc: doc,
+            trackBase: comparisonBase,
+            track: editorTrackChanges(comparisonBase, source()),
+          });
         track = cache.track;
       }
       effects.push(setTrackChanges.of({ changes: track, active: activeTrackChange }));
       editor.dispatch({ effects });
     };
-    const typing = diffed.current.value !== undefined && diffed.current.value !== props.value && !props.trackChangesOverride;
+    const typing =
+      diffed.current.value !== undefined && diffed.current.value !== props.value && !props.trackChangesOverride;
     diffed.current.value = props.value;
-    if (!typing) { refresh(); return; }
+    if (!typing) {
+      refresh();
+      return;
+    }
     const timer = window.setTimeout(refresh, DECORATION_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [props.value, props.comparisonBase, props.showTrackChanges, props.trackChangesOverride, props.activeTrackChange]);
@@ -214,7 +270,11 @@ export function SourceEditor(props: Props) {
   useEffect(() => {
     const editor = view.current;
     if (!editor) return;
-    editor.dispatch({ effects: setSearchQuery.of(new SearchQuery({ search: props.search, literal: !props.regularExpression })) });
+    editor.dispatch({
+      effects: setSearchQuery.of(
+        new SearchQuery({ search: props.search, literal: !props.regularExpression, regexp: props.regularExpression }),
+      ),
+    });
   }, [props.search, props.regularExpression]);
 
   useEffect(() => {
@@ -224,7 +284,8 @@ export function SourceEditor(props: Props) {
       const progress = Math.max(0, Math.min(1, props.scrollProgress ?? 0));
       const position = Math.min(block.to, block.from + Math.round((block.to - block.from) * progress));
       scrollIntent.current.beginProgrammatic();
-      const aligned = props.scrollAlignment === 'center' ? positionCentered(editor, position) : positionVisible(editor, position);
+      const aligned =
+        props.scrollAlignment === 'center' ? positionCentered(editor, position) : positionVisible(editor, position);
       if (!aligned) {
         editor.dispatch({ effects: EditorView.scrollIntoView(position, { y: 'center' }) });
       }
@@ -267,7 +328,10 @@ export function SourceEditor(props: Props) {
 
 const DECORATION_DEBOUNCE_MS = 250;
 
-function minimalDocumentChange(previous: string, next: string): { readonly from: number; readonly to: number; readonly insert: string } {
+function minimalDocumentChange(
+  previous: string,
+  next: string,
+): { readonly from: number; readonly to: number; readonly insert: string } {
   let from = 0;
   const shared = Math.min(previous.length, next.length);
   while (from < shared && previous.charCodeAt(from) === next.charCodeAt(from)) from += 1;
@@ -285,7 +349,8 @@ const activeBlockField = StateField.define<DecorationSet>({
   create: () => Decoration.none,
   update(value, transaction) {
     let next = value.map(transaction.changes);
-    for (const effect of transaction.effects) if (effect.is(setActiveBlock)) next = blockDecorations(transaction.state.doc, effect.value);
+    for (const effect of transaction.effects)
+      if (effect.is(setActiveBlock)) next = blockDecorations(transaction.state.doc, effect.value);
     return next;
   },
   provide: (field) => EditorView.decorations.from(field),
@@ -294,7 +359,9 @@ const activeBlockField = StateField.define<DecorationSet>({
 const setLineChanges = StateEffect.define<readonly EditorLineChange[]>();
 
 class LineChangeMarker extends GutterMarker {
-  constructor(readonly kind: EditorLineChangeKind) { super(); }
+  constructor(readonly kind: EditorLineChangeKind) {
+    super();
+  }
   override toDOM() {
     const marker = document.createElement('span');
     marker.className = `cm-line-change-marker ${this.kind}`;
@@ -307,7 +374,8 @@ const lineChangeField = StateField.define<RangeSet<GutterMarker>>({
   create: () => RangeSet.empty,
   update(markers, transaction) {
     let next = markers.map(transaction.changes);
-    for (const effect of transaction.effects) if (effect.is(setLineChanges)) next = lineChangeMarkers(transaction.state.doc, effect.value);
+    for (const effect of transaction.effects)
+      if (effect.is(setLineChanges)) next = lineChangeMarkers(transaction.state.doc, effect.value);
     return next;
   },
 });
@@ -318,12 +386,21 @@ const lineChangeGutter = [
 ];
 
 type ActiveTrackChange = Readonly<{ from: number; to: number; baseText: string }>;
-const setTrackChanges = StateEffect.define<Readonly<{ changes: readonly EditorTrackChange[]; active?: ActiveTrackChange | undefined }>>();
+const setTrackChanges =
+  StateEffect.define<Readonly<{ changes: readonly EditorTrackChange[]; active?: ActiveTrackChange | undefined }>>();
 const setActiveTrackChange = StateEffect.define<ActiveTrackChange | undefined>();
 
 class DeletedTextWidget extends WidgetType {
-  constructor(readonly value: string, readonly active: boolean, readonly changeId?: string) { super(); }
-  override eq(other: DeletedTextWidget) { return this.value === other.value && this.active === other.active && this.changeId === other.changeId; }
+  constructor(
+    readonly value: string,
+    readonly active: boolean,
+    readonly changeId?: string,
+  ) {
+    super();
+  }
+  override eq(other: DeletedTextWidget) {
+    return this.value === other.value && this.active === other.active && this.changeId === other.changeId;
+  }
   toDOM() {
     const deleted = document.createElement('span');
     deleted.className = `cm-track-delete${this.active ? ' cm-review-active' : ''}`;
@@ -332,14 +409,17 @@ class DeletedTextWidget extends WidgetType {
     if (this.changeId) deleted.dataset.reviewChangeId = this.changeId;
     return deleted;
   }
-  override ignoreEvent() { return true; }
+  override ignoreEvent() {
+    return true;
+  }
 }
 
 const trackChangesField = StateField.define<DecorationSet>({
   create: () => Decoration.none,
   update(decorations, transaction) {
     let next = decorations.map(transaction.changes);
-    for (const effect of transaction.effects) if (effect.is(setTrackChanges)) next = trackChangeDecorations(effect.value.changes, effect.value.active);
+    for (const effect of transaction.effects)
+      if (effect.is(setTrackChanges)) next = trackChangeDecorations(effect.value.changes, effect.value.active);
     return next;
   },
   provide: (field) => EditorView.decorations.from(field),
@@ -349,21 +429,41 @@ const activeTrackChangeField = StateField.define<DecorationSet>({
   create: () => Decoration.none,
   update(decorations, transaction) {
     let next = decorations.map(transaction.changes);
-    for (const effect of transaction.effects) if (effect.is(setActiveTrackChange)) {
-      const active = effect.value;
-      next = active && active.from < active.to
-        ? Decoration.set([Decoration.mark({ class: 'cm-review-active' }).range(active.from, active.to)])
-        : Decoration.none;
-    }
+    for (const effect of transaction.effects)
+      if (effect.is(setActiveTrackChange)) {
+        const active = effect.value;
+        next =
+          active && active.from < active.to
+            ? Decoration.set([Decoration.mark({ class: 'cm-review-active' }).range(active.from, active.to)])
+            : Decoration.none;
+      }
     return next;
   },
   provide: (field) => EditorView.decorations.from(field),
 });
 
 function trackChangeDecorations(changes: readonly EditorTrackChange[], active?: ActiveTrackChange): DecorationSet {
-  return Decoration.set(changes.map((change) => change.kind === 'insert'
-    ? Decoration.mark({ class: `cm-track-insert${active && change.from < active.to && change.to > active.from ? ' cm-review-active' : ''}`, attributes: { title: 'Added text', ...(change.changeId ? { 'data-review-change-id': change.changeId } : {}) } }).range(change.from, change.to)
-    : Decoration.widget({ widget: new DeletedTextWidget(change.value, Boolean(active && change.at === active.from && active.baseText.includes(change.value)), change.changeId), side: -1 }).range(change.at)), true);
+  return Decoration.set(
+    changes.map((change) =>
+      change.kind === 'insert'
+        ? Decoration.mark({
+            class: `cm-track-insert${active && change.from < active.to && change.to > active.from ? ' cm-review-active' : ''}`,
+            attributes: {
+              title: 'Added text',
+              ...(change.changeId ? { 'data-review-change-id': change.changeId } : {}),
+            },
+          }).range(change.from, change.to)
+        : Decoration.widget({
+            widget: new DeletedTextWidget(
+              change.value,
+              Boolean(active && change.at === active.from && active.baseText.includes(change.value)),
+              change.changeId,
+            ),
+            side: -1,
+          }).range(change.at),
+    ),
+    true,
+  );
 }
 
 function lineChangeMarkers(document: Text, changes: readonly EditorLineChange[]): RangeSet<GutterMarker> {
@@ -391,32 +491,71 @@ function blockDecorations(document: Text, range: SourceRange | undefined): Decor
 
 function editorTheme(dark: boolean, fontFamily: Props['fontFamily'], fontSize: number): Extension {
   const scale = fontSize / 14;
-  return EditorView.theme({
-    '&': { height: '100%', fontSize: `${fontSize}px`, backgroundColor: 'transparent' },
-    '.cm-scroller': { fontFamily: fontStack(fontFamily), lineHeight: '1.65' },
-    '.cm-gutters': { backgroundColor: 'transparent', border: 'none' },
-    '.cm-line-change-gutter': { width: `${5 * scale}px` },
-    '.cm-line-change-gutter .cm-gutterElement': { display: 'flex', alignItems: 'stretch', padding: '0' },
-    '.cm-line-change-marker': { display: 'block', width: `${3 * scale}px`, minHeight: '100%', backgroundColor: 'var(--accent)', borderRadius: `0 ${2 * scale}px ${2 * scale}px 0` },
-    '.cm-line-change-marker.modified': { backgroundColor: 'var(--orange)' },
-    '.cm-line-change-marker.deleted': { alignSelf: 'flex-start', width: `${4 * scale}px`, minHeight: `${3 * scale}px`, marginTop: `${2 * scale}px`, backgroundColor: 'var(--danger)', borderRadius: `0 ${2 * scale}px ${2 * scale}px 0` },
-    '.cm-track-insert': { color: 'var(--accent-strong)', backgroundColor: 'var(--accent-soft)', textDecoration: 'underline', textDecorationColor: 'var(--accent)', textUnderlineOffset: `${2 * scale}px`, borderRadius: `${2 * scale}px` },
-    '.cm-track-delete': { color: 'var(--danger)', backgroundColor: 'var(--danger-soft)', textDecoration: 'line-through', textDecorationThickness: `${1.5 * scale}px`, margin: `0 ${1 * scale}px`, padding: `0 ${1.5 * scale}px`, borderRadius: `${2 * scale}px`, whiteSpace: 'pre-wrap' },
-    '.cm-review-active': { fontWeight: '700' },
-    '.cm-content': { padding: `${24 * scale}px ${12 * scale}px ${64 * scale}px` },
-    '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'var(--active-line)' },
-    '.cm-current-block': { backgroundColor: 'color-mix(in srgb, var(--accent) 9%, transparent)', boxShadow: `inset ${3 * scale}px 0 0 var(--accent)` },
-  }, { dark });
+  return EditorView.theme(
+    {
+      '&': { height: '100%', fontSize: `${fontSize}px`, backgroundColor: 'transparent' },
+      '.cm-scroller': { fontFamily: fontStack(fontFamily), lineHeight: '1.65' },
+      '.cm-gutters': { backgroundColor: 'transparent', border: 'none' },
+      '.cm-line-change-gutter': { width: `${5 * scale}px` },
+      '.cm-line-change-gutter .cm-gutterElement': { display: 'flex', alignItems: 'stretch', padding: '0' },
+      '.cm-line-change-marker': {
+        display: 'block',
+        width: `${3 * scale}px`,
+        minHeight: '100%',
+        backgroundColor: 'var(--accent)',
+        borderRadius: `0 ${2 * scale}px ${2 * scale}px 0`,
+      },
+      '.cm-line-change-marker.modified': { backgroundColor: 'var(--orange)' },
+      '.cm-line-change-marker.deleted': {
+        alignSelf: 'flex-start',
+        width: `${4 * scale}px`,
+        minHeight: `${3 * scale}px`,
+        marginTop: `${2 * scale}px`,
+        backgroundColor: 'var(--danger)',
+        borderRadius: `0 ${2 * scale}px ${2 * scale}px 0`,
+      },
+      '.cm-track-insert': {
+        color: 'var(--accent-strong)',
+        backgroundColor: 'var(--accent-soft)',
+        textDecoration: 'underline',
+        textDecorationColor: 'var(--accent)',
+        textUnderlineOffset: `${2 * scale}px`,
+        borderRadius: `${2 * scale}px`,
+      },
+      '.cm-track-delete': {
+        color: 'var(--danger)',
+        backgroundColor: 'var(--danger-soft)',
+        textDecoration: 'line-through',
+        textDecorationThickness: `${1.5 * scale}px`,
+        margin: `0 ${1 * scale}px`,
+        padding: `0 ${1.5 * scale}px`,
+        borderRadius: `${2 * scale}px`,
+        whiteSpace: 'pre-wrap',
+      },
+      '.cm-review-active': { fontWeight: '700' },
+      '.cm-content': { padding: `${24 * scale}px ${12 * scale}px ${64 * scale}px` },
+      '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'var(--active-line)' },
+      '.cm-current-block': {
+        backgroundColor: 'color-mix(in srgb, var(--accent) 9%, transparent)',
+        boxShadow: `inset ${3 * scale}px 0 0 var(--accent)`,
+      },
+    },
+    { dark },
+  );
 }
 
 function editorAppearance(dark: boolean, fontFamily: Props['fontFamily'], fontSize: number): Extension {
   return [
     editorTheme(dark, fontFamily, fontSize),
-    syntaxHighlighting(HighlightStyle.define([{
-      tag: tags.url,
-      color: dark ? '#8fd8ff' : '#075f82',
-      textDecoration: 'underline',
-    }])),
+    syntaxHighlighting(
+      HighlightStyle.define([
+        {
+          tag: tags.url,
+          color: dark ? '#8fd8ff' : '#075f82',
+          textDecoration: 'underline',
+        },
+      ]),
+    ),
   ];
 }
 
@@ -424,7 +563,7 @@ function positionVisible(editor: EditorView, position: number): boolean {
   const coords = editor.coordsAtPos(position);
   const viewport = editor.scrollDOM.getBoundingClientRect();
   if (!coords) return false;
-  const margin = Math.min(48, viewport.height * .12);
+  const margin = Math.min(48, viewport.height * 0.12);
   return coords.top >= viewport.top + margin && coords.bottom <= viewport.bottom - margin;
 }
 

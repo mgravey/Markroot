@@ -17,7 +17,15 @@ interface Options {
 }
 
 /** Debounced preview rendering plus the tracked-changes base render. Owns the artifacts' object URLs. */
-export function usePreviewRender({ previewSnapshot, workspace, workspacePaths, citations, allowRemoteResources, baseSource, reportError }: Options) {
+export function usePreviewRender({
+  previewSnapshot,
+  workspace,
+  workspacePaths,
+  citations,
+  allowRemoteResources,
+  baseSource,
+  reportError,
+}: Options) {
   const engine = useMemo(() => new BasicDocumentEngine(), []);
   const resources = useMemo(() => new PreviewResourceCache(), []);
   const urls = useMemo(() => new PreviewUrlCache(), []);
@@ -30,33 +38,82 @@ export function usePreviewRender({ previewSnapshot, workspace, workspacePaths, c
   useEffect(() => () => resources.clear(), [workspace, resources]);
 
   useEffect(() => {
-    if (!previewSnapshot || !/\.(?:md|qmd)$/i.test(previewSnapshot.path)) { setResult(undefined); return; }
+    if (!previewSnapshot || !/\.(?:md|qmd)$/i.test(previewSnapshot.path)) {
+      setResult(undefined);
+      return;
+    }
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       void (async () => {
-        const dependencies = await collectPreviewResources(workspace, previewSnapshot, resources, controller.signal, workspacePaths);
+        const dependencies = await collectPreviewResources(
+          workspace,
+          previewSnapshot,
+          resources,
+          controller.signal,
+          workspacePaths,
+        );
         if (controller.signal.aborted) return;
         const lease = urls.acquire(dependencies);
         try {
-          const artifact = await engine.render({ snapshot: previewSnapshot, workspacePaths: workspacePaths ?? [], dependencies: lease.dependencies, citations, allowRemoteResources }, { signal: controller.signal });
-          if (controller.signal.aborted) { lease.release(); return; }
+          const artifact = await engine.render(
+            {
+              snapshot: previewSnapshot,
+              workspacePaths: workspacePaths ?? [],
+              dependencies: lease.dependencies,
+              citations,
+              allowRemoteResources,
+            },
+            { signal: controller.signal },
+          );
+          if (controller.signal.aborted) {
+            lease.release();
+            return;
+          }
           setResult({ artifact, snapshot: previewSnapshot, release: lease.release });
-        } catch (error) { lease.release(); throw error; }
-      })().catch((error: unknown) => { if (!controller.signal.aborted) reportError(error); });
+        } catch (error) {
+          lease.release();
+          throw error;
+        }
+      })().catch((error: unknown) => {
+        if (!controller.signal.aborted) reportError(error);
+      });
     }, 120);
-    return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [previewSnapshot, engine, allowRemoteResources, workspace, workspacePaths, citations, resources, urls, reportError]);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    previewSnapshot,
+    engine,
+    allowRemoteResources,
+    workspace,
+    workspacePaths,
+    citations,
+    resources,
+    urls,
+    reportError,
+  ]);
 
   useEffect(() => {
-    if (!previewPath || baseSource === undefined) { setRenderedBaseHtml(undefined); return; }
+    if (!previewPath || baseSource === undefined) {
+      setRenderedBaseHtml(undefined);
+      return;
+    }
     const controller = new AbortController();
     const baseSnapshot = new DocumentSession(previewPath, baseSource).snapshot();
-    void engine.render({ snapshot: baseSnapshot, workspacePaths: workspacePaths ?? [], citations, allowRemoteResources }, { signal: controller.signal })
-      .then((artifact) => { if (!controller.signal.aborted) setRenderedBaseHtml(artifact.html); })
-      .catch((error) => { if (!controller.signal.aborted) reportError(error); });
+    void engine
+      .render(
+        { snapshot: baseSnapshot, workspacePaths: workspacePaths ?? [], citations, allowRemoteResources },
+        { signal: controller.signal },
+      )
+      .then((artifact) => {
+        if (!controller.signal.aborted) setRenderedBaseHtml(artifact.html);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) reportError(error);
+      });
     return () => controller.abort();
   }, [previewPath, baseSource, engine, workspacePaths, citations, allowRemoteResources, reportError]);
 
   return { rendered: result?.artifact, renderedSnapshot: result?.snapshot, renderedBaseHtml };
 }
-

@@ -10,8 +10,23 @@ describe('review attribution', () => {
     const compare = 'one\ntwo changed\n';
     const from = compare.indexOf('changed');
     const result = attributeChanges(
-      { base, compare, changes: [{ id: 'c1', baseText: '', compareText: ' changed', baseRange: { from, to: from }, compareRange: { from, to: from + 8 } }] },
-      [{ author: alice, content: base }, { author: bob, content: compare }],
+      {
+        base,
+        compare,
+        changes: [
+          {
+            id: 'c1',
+            baseText: '',
+            compareText: ' changed',
+            baseRange: { from, to: from },
+            compareRange: { from, to: from + 8 },
+          },
+        ],
+      },
+      [
+        { author: alice, content: base },
+        { author: bob, content: compare },
+      ],
     );
     expect(result.get('c1')).toEqual([bob]);
   });

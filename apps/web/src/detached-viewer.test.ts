@@ -5,7 +5,10 @@ import { detachedViewerTitle, prepareDetachedViewerDocument } from './detached-v
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function windows() {
-  const source = new JSDOM('<!doctype html><html><head><style id="app">body{color:red}</style></head><body></body></html>', { url: 'https://markroot.example/app/' }).window;
+  const source = new JSDOM(
+    '<!doctype html><html><head><style id="app">body{color:red}</style></head><body></body></html>',
+    { url: 'https://markroot.example/app/' },
+  ).window;
   const target = new JSDOM('<!doctype html><html><head></head><body></body></html>', { url: 'about:blank' }).window;
   const close = vi.spyOn(target, 'close').mockImplementation(() => undefined);
   const root = prepareDetachedViewerDocument(source.document, target.document, 'notes.md', true);
