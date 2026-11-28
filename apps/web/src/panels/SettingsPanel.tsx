@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { BuildInfo } from '../components/BuildInfo.js';
+import { OfflineSettings } from '../components/OfflineSettings.js';
 import { Check, Moon, RefreshCw, Sun, X } from 'lucide-react';
 import { MAX_VIEWER_WIDTH, MIN_VIEWER_WIDTH, type MarkrootSettings } from '@markroot/settings';
 
@@ -199,6 +200,7 @@ export const SettingsPanel = memo(function SettingsPanel({
         />
         <span>Allow remote preview resources</span>
       </label>
+      <OfflineSettings />
       <p className="microcopy">Preferences and your local identity are stored only in this browser.</p>
       <footer className="settings-build">
         <BuildInfo full />

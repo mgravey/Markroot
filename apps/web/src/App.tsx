@@ -47,6 +47,7 @@ import { WorkspaceTree } from './components/WorkspaceTree.js';
 import { DocumentOutline } from './components/DocumentOutline.js';
 import { PaneResizer } from './components/PaneResizer.js';
 import { PaneErrorBoundary } from './components/PaneErrorBoundary.js';
+import { applyUpdate, useOfflineState } from './offline.js';
 import { BrandMark } from './components/BrandMark.js';
 import { blockProgress } from './components/scroll-sync.js';
 import { detachedViewerTitle, prepareDetachedViewerDocument } from './detached-viewer.js';
@@ -101,6 +102,7 @@ export function App() {
   const [settings, setSettings] = useState<MarkrootSettings>(defaultSettings);
   const [rightMode, setRightMode] = useState<RightMode>('preview');
   const [inspector, setInspector] = useState<Inspector>();
+  const offline = useOfflineState();
   const [includeCaptions, setIncludeCaptions] = useState(true);
   const [search, setSearch] = useState('');
   const [regularExpression, setRegularExpression] = useState(false);
@@ -1410,6 +1412,15 @@ export function App() {
               aria-label="Open document statistics"
             >
               {statistics ? `${statistics.document.textOnly.words.toLocaleString()} words` : 'Counting…'}
+            </button>
+          )}
+          {offline.phase === 'update-ready' && (
+            <button
+              className="update-ready"
+              onClick={() => applyUpdate()}
+              title="Reload to use the newer Markroot version"
+            >
+              Update ready · Reload
             </button>
           )}
           <BuildInfo />

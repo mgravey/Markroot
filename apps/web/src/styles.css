@@ -2355,3 +2355,50 @@ mark {
   display: flex;
   gap: 8px;
 }
+
+.offline-status {
+  margin-left: 0;
+}
+
+.offline-engines {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.offline-engines ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 11px;
+}
+
+.offline-engines li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.offline-engines li span:last-child {
+  color: var(--muted);
+  font:
+    10px 'IBM Plex Mono',
+    monospace;
+}
+
+.offline-engines li span.cached {
+  color: var(--accent-strong);
+}
+
+.offline-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 11px;
+}
+
+.status-bar .update-ready {
+  color: var(--accent-strong);
+  font-weight: 600;
+}

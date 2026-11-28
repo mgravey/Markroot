@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { offlineServiceWorker } from './vite-plugin-offline.js';
 
 const pandocWasmAsAsset = {
   name: 'pandoc-wasm-as-asset',
@@ -34,6 +35,7 @@ export default defineConfig(({ command }) => {
     plugins: [
       pandocWasmAsAsset,
       react(),
+      offlineServiceWorker(),
       {
         name: 'markroot-build-meta',
         transformIndexHtml: () => [
