@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { AgentToolError } from '../agent-channel.js';
+import { AgentToolError, agentRateLimit } from '../agent-channel.js';
 import type { AgentTool } from '../agent-tools.js';
 
 /**
@@ -7,10 +7,13 @@ import type { AgentTool } from '../agent-tools.js';
  * tools as agents that use the `.markroot/agent/` file channel. Tools are re-registered only when their names change;
  * calls always reach the latest definition.
  */
-export function useWebMcpTools(tools: readonly AgentTool[], enabled = true): void {
+export function useWebMcpTools(tools: readonly AgentTool[], enabled = true, workspaceScope?: object): void {
   const latest = useRef(tools);
   latest.current = tools;
   const names = tools.map((tool) => tool.name).join('\n');
+  const session = useRef<{ scope: object | undefined; limit: ReturnType<typeof agentRateLimit> }>(undefined);
+  if (!session.current || session.current.scope !== workspaceScope)
+    session.current = { scope: workspaceScope, limit: agentRateLimit() };
 
   useEffect(() => {
     const context = typeof document === 'undefined' ? undefined : document.modelContext;
@@ -31,6 +34,7 @@ export function useWebMcpTools(tools: readonly AgentTool[], enabled = true): voi
               if (!current) throw new Error(`The ${name} tool is no longer available.`);
               const args = typeof input === 'object' && input !== null && !Array.isArray(input) ? input : {};
               try {
+                session.current?.limit(name);
                 return (await current.run(args as Record<string, unknown>)) ?? null;
               } catch (error) {
                 if (error instanceof AgentToolError) throw new Error(`${error.code}: ${error.message}`);

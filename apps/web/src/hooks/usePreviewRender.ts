@@ -29,7 +29,15 @@ export function usePreviewRender({
   const engine = useMemo(() => new BasicDocumentEngine(), []);
   const resources = useMemo(() => new PreviewResourceCache(), []);
   const urls = useMemo(() => new PreviewUrlCache(), []);
-  const [result, setResult] = useState<{ artifact: RenderArtifact; snapshot: DocumentSnapshot; release(): void }>();
+  const [result, setResult] = useState<{
+    artifact: RenderArtifact;
+    snapshot: DocumentSnapshot;
+    workspace: Options['workspace'];
+    workspacePaths: Options['workspacePaths'];
+    citations: Options['citations'];
+    allowRemoteResources: boolean;
+    release(): void;
+  }>();
   const [renderedBaseHtml, setRenderedBaseHtml] = useState<string>();
   const previewPath = previewSnapshot?.path;
   // Passive cleanup runs after React has replaced the old HTML in both viewer windows.
@@ -69,7 +77,15 @@ export function usePreviewRender({
             lease.release();
             return;
           }
-          setResult({ artifact, snapshot: previewSnapshot, release: lease.release });
+          setResult({
+            artifact,
+            snapshot: previewSnapshot,
+            workspace,
+            workspacePaths,
+            citations,
+            allowRemoteResources,
+            release: lease.release,
+          });
         } catch (error) {
           lease.release();
           throw error;
@@ -115,5 +131,13 @@ export function usePreviewRender({
     return () => controller.abort();
   }, [previewPath, baseSource, engine, workspacePaths, citations, allowRemoteResources, reportError]);
 
-  return { rendered: result?.artifact, renderedSnapshot: result?.snapshot, renderedBaseHtml };
+  const renderedCurrent =
+    result !== undefined &&
+    result.snapshot.path === previewSnapshot?.path &&
+    result.snapshot.source === previewSnapshot?.source &&
+    result.workspace === workspace &&
+    result.workspacePaths === workspacePaths &&
+    result.citations === citations &&
+    result.allowRemoteResources === allowRemoteResources;
+  return { rendered: result?.artifact, renderedSnapshot: result?.snapshot, renderedCurrent, renderedBaseHtml };
 }

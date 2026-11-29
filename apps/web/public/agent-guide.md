@@ -487,13 +487,16 @@ listening: carry on with plain file edits and do not wait for answers. Example:
   "app": "Markroot",
   "session": "3f0c9a52-…",
   "heartbeatEveryMs": 5000,
-  "tools": ["state", "open", "save", "export", "notify", "search"],
+  "tools": ["state", "open", "save", "export", "notify", "search", "check"],
   "running": [],
   "project": "my-paper",
   "visible": true,
   "document": {
     "path": "paper.qmd",
     "dirty": false,
+    "version": "1764411300000:2486",
+    "externalChange": null,
+    "rendered": true,
     "selection": { "from": 812, "to": 845, "line": 31, "column": 1, "text": "Recharge declined by 12 %" }
   },
   "diagnostics": {
@@ -508,8 +511,11 @@ listening: carry on with plain file edits and do not wait for answers. Example:
   and `column` start at 1; `text` is cut to 2000 characters. "This paragraph" or "here" usually means the selection.
 - `dirty: true` means the person has unsaved edits in that file. Do not overwrite the file then: send `save` first, or
   ask them to save.
-- `diagnostics` lists citation keys with no bibliography entry and preview warnings (such as missing images) for the
-  open document. Use it to check your work.
+- `version` is an opaque identifier for the loaded disk version, or `null` when unavailable.
+  `externalChange` is `"conflict"` when a disk edit needs the person's decision, and `null` otherwise.
+- `rendered: true` means `diagnostics` describes the current editor source. It lists unresolved citation keys and
+  preview warnings such as missing images. After editing on disk, call `check` to wait for the new version and its
+  diagnostics.
 - `visible: false` means the person is in another tab or window. Requests still work.
 
 ### Sending a request
@@ -519,7 +525,7 @@ listening: carry on with plain file edits and do not wait for answers. Example:
    half-written file. Names that do not end in `.json` are ignored.
 3. Wait for `responses/<id>.json`. Check about twice a second. Markroot usually answers within a second; exports
    take longer (PDF can take a minute the first time). Give up after 2 minutes, or sooner if the heartbeat stops.
-4. Read the response, then delete it.
+4. Read the response, then delete it. Markroot also prunes responses older than ten minutes.
 
 ```json
 { "session": "3f0c9a52-…", "tool": "export", "args": { "format": "pdf" } }
@@ -559,20 +565,23 @@ you cannot fix the cause yourself.
 | Tool | Arguments | What it does |
 | --- | --- | --- |
 | `state` | none | Returns the same content as `state.json`, freshly built. |
-| `open` | `path` (`.md`/`.qmd`, relative to the folder), optional `line` | Shows that document to the person and moves the cursor to `line`. Refused with `unsaved-changes` while another document has unsaved edits. |
+| `open` | `path` (`.md`/`.qmd`, relative to the folder), optional `line` and `exact` | Shows the document and moves the cursor to `line` or selects the first occurrence of `exact` (literal and case-sensitive). With both, it prefers the first match at or after `line` and falls back to the first match in the file. Refused with `unsaved-changes` while another document has unsaved edits. |
 | `save` | none | Saves the open document. `result.saved` is `false` if there was nothing to save. |
-| `export` | `format`: `"pdf"`, `"html"` or `"docx"`; optional `path` | Exports the open document with Markroot's own Pandoc/Typst engine and writes the file beside it (`result.output`). `path`, if given, must be the open document; send `open` first for another one. Unsaved edits are included. |
+| `export` | `format`: `"pdf"`, `"html"` or `"docx"`; optional `path` | Uses Markroot's Pandoc/Typst engine and writes the result beside the source (`result.output`). Defaults to the open document and includes its unsaved edits. Other documents export from disk without switching the editor; they use their on-disk bibliographies. |
 | `notify` | `message` (1 to 500 characters) | Shows the message in Markroot's status line, for example "Draft of section 3 is ready for review". |
 | `search` | `query` (1 to 200 characters) | Opens Markroot's search on that literal phrase, highlights it in both panes, and returns `matchCount`. Use it to point the person at a passage. |
+| `check` | Optional `path` (defaults to the open document) and `timeoutMs` (1–30000, default 10000) | Checks disk immediately and waits for Markroot to load the disk version or detect a conflict, and for the current editor source to render. Returns `{ path, version, dirty, conflict, diagnostics }`. If `conflict` is true, the diagnostics describe the editor text pending the person's decision. |
 
 Error codes: `invalid-json`, `invalid-request`, `stale-session`, `unknown-tool`, `invalid-args`, `not-found`,
-`no-document`, `not-open`, `unsaved-changes`, `not-saved`, `busy` (another export is running), `export-failed`,
+`no-document`, `not-open` (`check` requires the open document), `unsaved-changes`, `not-saved`,
+`text-not-found` (no literal match), `timeout` (the document or preview did not settle),
+`rate-limited` (see message for when to retry), `busy` (another export is running), `export-failed`,
 `cancelled` (the person cancelled), `failed` (anything else).
 
 Rules:
 
-- Requests are a courtesy, not a remote control. Do not `open` documents or `notify` repeatedly while the person is
-  writing; send one request when it helps them, such as showing the result of your edit or exporting when they asked.
+- `open` and `notify` each have a separate three-second cooldown per channel session. Send them when they help the
+  person, such as showing the result of your edit.
 - Use `export` instead of installing Pandoc or Quarto when the person wants Markroot's output.
 - Never write `state.json` or `responses/` yourself, and never commit `.markroot/agent/`.
 - An agent running inside the browser page (WebMCP, `document.modelContext`) gets the same tools, with the same names

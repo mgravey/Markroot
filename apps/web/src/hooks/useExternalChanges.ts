@@ -47,6 +47,8 @@ export function useExternalChanges({
 }: Options) {
   const [conflict, setConflict] = useState<ExternalConflict>();
   const conflictRef = useRef<ExternalConflict | undefined>(undefined);
+  const checkRef = useRef<(() => Promise<string | undefined>) | undefined>(undefined);
+  const kept = useRef<{ session: DocumentSession; diskVersion: string; loadedVersion: string | undefined }>(undefined);
   /** Versions already reported but not loaded (for example files with legacy embedded comments). */
   const ignored = useRef<string | undefined>(undefined);
   const latest = useRef({ setFileVersion, setNotice });
@@ -59,6 +61,7 @@ export function useExternalChanges({
 
   const adoptVersion = useCallback(
     (version: string) => {
+      kept.current = undefined;
       fileVersionRef.current = version;
       latest.current.setFileVersion(version);
     },
@@ -90,27 +93,26 @@ export function useExternalChanges({
     if (!workspace || !session || !fileVersion || paused) return;
     const path = session.snapshot().path;
     let disposed = false;
-    let busy = false;
-    const check = async () => {
-      if (busy || disposed) return;
-      busy = true;
+    let pending: Promise<string | undefined> | undefined;
+    const scan = async () => {
       try {
-        const version = (await workspace.stat(path).catch(() => undefined))?.version;
-        if (
-          disposed ||
-          !version ||
-          version === fileVersionRef.current ||
-          version === ignored.current ||
-          version === conflictRef.current?.version
-        )
-          return;
+        const { version } = await workspace.stat(path);
+        if (disposed || !version) return;
+        if (version === fileVersionRef.current) {
+          if (conflictRef.current) showConflict(undefined);
+          return version;
+        }
+        if (version === conflictRef.current?.version) return version;
+        if (version === ignored.current) return;
         const source = new TextDecoder().decode(await workspace.readBytes(path));
-        if (disposed) return;
+        const afterRead = await workspace.stat(path);
+        if (disposed || afterRead.version !== version) return;
         const current = session.snapshot();
         // A touch, or our own save landing between the write and its bookkeeping.
         if (source === current.source) {
           adoptVersion(version);
-          return;
+          showConflict(undefined);
+          return version;
         }
         // Markroot shows such files without the legacy comment markup, so applying raw disk text would be wrong.
         if (parseComments(source).threads.length) {
@@ -121,15 +123,23 @@ export function useExternalChanges({
         const next = { path, version, source };
         if (current.dirty || !autoReload) {
           showConflict(next);
-          return;
+          return version;
         }
         applyDisk(session, next);
         latest.current.setNotice(`Reloaded ${path}: it changed outside Markroot. Undo restores the previous text.`);
+        return version;
       } catch {
         /* A file that is briefly unreadable mid-write is checked again on the next tick. */
-      } finally {
-        busy = false;
       }
+    };
+    const check = () =>
+      (pending ??= scan().finally(() => {
+        pending = undefined;
+      }));
+    checkRef.current = async () => {
+      // A scan that started before the request may have sampled the previous file version.
+      if (pending) await pending;
+      return disposed ? undefined : check();
     };
     const onVisible = () => {
       if (document.visibilityState === 'visible') void check();
@@ -140,6 +150,7 @@ export function useExternalChanges({
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       disposed = true;
+      checkRef.current = undefined;
       window.clearInterval(timer);
       window.removeEventListener('focus', onVisible);
       document.removeEventListener('visibilitychange', onVisible);
@@ -166,12 +177,29 @@ export function useExternalChanges({
   /** Keep the editor text; the next save replaces the disk version. */
   const keepMine = useCallback(() => {
     const next = conflictRef.current;
-    if (!next) return;
-    adoptVersion(next.version);
+    if (!next || !session) return;
+    const previous = kept.current;
+    kept.current = {
+      session,
+      diskVersion: next.version,
+      loadedVersion:
+        previous?.session === session && previous.diskVersion === fileVersionRef.current
+          ? previous.loadedVersion
+          : fileVersionRef.current,
+    };
+    fileVersionRef.current = next.version;
+    latest.current.setFileVersion(next.version);
     showConflict(undefined);
-  }, [adoptVersion, showConflict]);
+  }, [fileVersionRef, session, showConflict]);
 
-  return { conflict, loadDiskVersion, keepMine };
+  const checkNow = useCallback(() => checkRef.current?.() ?? Promise.resolve(undefined), []);
+  const acknowledged = kept.current;
+  const loadedVersion =
+    acknowledged && acknowledged.session === session && acknowledged.diskVersion === fileVersion
+      ? acknowledged.loadedVersion
+      : fileVersion;
+
+  return { conflict, loadDiskVersion, keepMine, checkNow, loadedVersion };
 }
 
 /** Smallest single replacement turning `before` into `after`, so editors keep the cursor and scroll position. */

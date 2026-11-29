@@ -44,6 +44,7 @@ interface Props {
   scrollAlignment: 'center' | 'reveal';
   cursorTarget?: number | undefined;
   goToLine?: number | undefined;
+  selectionTarget?: SourceRange | undefined;
   onChange(value: string): void;
   onSelection(range: SourceRange): void;
   onTrackChangeActivate?(changeId: string): void;
@@ -101,7 +102,10 @@ export function SourceEditor(props: Props) {
           emitted.current = next;
           latest.current.onChange(next);
         }
-        if (update.selectionSet) {
+        if (
+          update.selectionSet &&
+          !update.transactions.some((transaction) => transaction.isUserEvent('select.agent'))
+        ) {
           const selection = update.state.selection.main;
           latest.current.onSelection({ from: selection.from, to: selection.to });
         }
@@ -322,6 +326,24 @@ export function SourceEditor(props: Props) {
     editor.focus();
     requestAnimationFrame(() => scrollIntent.current.endProgrammatic());
   }, [props.goToLine]);
+
+  useEffect(() => {
+    const editor = view.current;
+    const range = props.selectionTarget;
+    if (!editor || !range) return;
+    // CodeMirror stores each line break as one character, including CRLF.
+    const offset = (position: number) =>
+      Math.min(editor.state.doc.length, latest.current.value.slice(0, position).replace(/\r\n/g, '\n').length);
+    const anchor = offset(range.from);
+    scrollIntent.current.beginProgrammatic();
+    editor.dispatch({
+      selection: { anchor, head: offset(range.to) },
+      effects: EditorView.scrollIntoView(anchor, { y: 'center' }),
+      userEvent: 'select.agent',
+    });
+    editor.focus();
+    requestAnimationFrame(() => scrollIntent.current.endProgrammatic());
+  }, [props.selectionTarget]);
 
   return <div className="source-editor" ref={host} aria-label="Markdown source editor" />;
 }

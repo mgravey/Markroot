@@ -303,15 +303,17 @@ export function useWorkspaceDocuments({
     else setNotice(`${path} cannot be opened in Markroot.`);
   });
 
-  async function openFile(path: WorkspacePath, fragment?: string) {
+  async function openFile(path: WorkspacePath, fragment?: string, interactive = true) {
     if (!workspace || !comments().store) return;
     if (comments().writeBusy.current) {
       setNotice('Wait for the comment to finish saving.');
       return;
     }
-    if (snapshot?.dirty) {
+    const current = activeSession.current?.snapshot();
+    if (current?.dirty) {
+      if (!interactive) return;
       if (!window.confirm('Discard unsaved edits and open another file?')) return;
-      await deletePendingSession(pendingWorkspace(), snapshot.path).catch(() => undefined);
+      await deletePendingSession(pendingWorkspace(), current.path).catch(() => undefined);
     }
     onDocumentLoading();
     sessionSubscription.current?.();
@@ -323,12 +325,14 @@ export function useWorkspaceDocuments({
     documentRequest.current += 1;
     const context = documentRequest.current;
     try {
-      const source = await workspace.readFile(path);
       const stat = await workspace.stat(path);
+      const source = await workspace.readFile(path);
       const git = repository().git;
       const base = git ? await git.readFileAtRef(path, 'HEAD').catch(() => '') : undefined;
       if (context !== documentRequest.current) return;
-      const pending = await loadPendingSession(pendingWorkspace(), path).catch(() => undefined);
+      const pending = interactive
+        ? await loadPendingSession(pendingWorkspace(), path).catch(() => undefined)
+        : undefined;
       if (context !== documentRequest.current) return;
       const diskChanged = pending?.baseVersion !== undefined && pending.baseVersion !== stat.version;
       const restore =

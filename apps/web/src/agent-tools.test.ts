@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { workspacePath } from '@markroot/core';
 import { DocumentSession } from '@markroot/document';
-import { AgentToolError } from './agent-channel.js';
+import { AgentToolError, type AgentTabState } from './agent-channel.js';
 import {
   agentHandlers,
   agentRequestNotice,
@@ -19,13 +19,16 @@ function setup(overrides: Partial<AgentToolDependencies> = {}) {
   const deps: AgentToolDependencies = {
     snapshot: () => session.snapshot(),
     documentPaths: () => [paper, notes, workspacePath('figure.png')],
-    openFile: vi.fn(async () => undefined),
+    openFile: vi.fn(async (path) => new DocumentSession(path, 'Today\nToday\n').snapshot()),
     goToLine: vi.fn(),
+    selectRange: vi.fn(),
     save: vi.fn(async () => session.markSaved()),
     exportDocument: vi.fn(async () => ({ ok: true as const, filename: 'paper.pdf', path: workspacePath('paper.pdf') })),
     exportBusy: () => false,
     notify: vi.fn(),
     search: vi.fn(() => 2),
+    checkDisk: async () => undefined,
+    checkState: () => undefined,
     ...overrides,
   };
   const definitions = createAgentTools(deps);
@@ -49,14 +52,21 @@ describe('agentTabState', () => {
       snapshot: session.snapshot(),
       selection: { from: 14, to: 9 },
       visible: false,
-      citedKeys: ['known', 'missing'],
-      knownKeys: new Set(['known']),
-      warnings: ['Local image not found: a.png'],
+      version: 'v1',
+      externalChange: null,
+      diagnostics: { unresolvedCitations: ['missing'], warnings: ['Local image not found: a.png'] },
     });
     expect(state).toEqual({
       project: 'paper',
       visible: false,
-      document: { path: 'paper.qmd', dirty: false, selection: { from: 9, to: 14, line: 3, column: 1, text: 'Text ' } },
+      document: {
+        path: 'paper.qmd',
+        dirty: false,
+        version: 'v1',
+        externalChange: null,
+        rendered: true,
+        selection: { from: 9, to: 14, line: 3, column: 1, text: 'Text ' },
+      },
       diagnostics: { unresolvedCitations: ['missing'], warnings: ['Local image not found: a.png'] },
     });
   });
@@ -67,9 +77,9 @@ describe('agentTabState', () => {
       snapshot: undefined,
       selection: { from: 0, to: 0 },
       visible: true,
-      citedKeys: undefined,
-      knownKeys: new Set(),
-      warnings: [],
+      version: undefined,
+      externalChange: null,
+      diagnostics: undefined,
     });
     expect(state.document).toBeNull();
     expect(state.diagnostics.unresolvedCitations).toEqual([]);
@@ -84,6 +94,24 @@ describe('agent tools', () => {
     expect(deps.goToLine).toHaveBeenCalledWith(4);
     expect(await tools.open!({ path: 'paper.qmd' })).toEqual({ path: 'paper.qmd' });
     expect(deps.openFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('selects the first literal match at or after the requested line in a newly opened file', async () => {
+    const { tools, deps } = setup({
+      openFile: async (path) => new DocumentSession(path, 'A.b\nacb\nA.b\nA.b\n').snapshot(),
+    });
+    await expect(tools.open!({ path: notes, line: 2, exact: 'A.b' })).resolves.toEqual({ path: notes, line: 2 });
+    expect(deps.selectRange).toHaveBeenCalledExactlyOnceWith({ from: 8, to: 11 });
+    expect(deps.goToLine).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the first match and reports missing or invalid exact text', async () => {
+    const { tools, deps } = setup();
+    await tools.open!({ path: paper, line: 99, exact: 'Text' });
+    expect(deps.selectRange).toHaveBeenCalledExactlyOnceWith({ from: 9, to: 13 });
+    expect(await errorCode(() => tools.open!({ path: paper, exact: 'text' }))).toBe('text-not-found');
+    expect(await errorCode(() => tools.open!({ path: paper, exact: '' }))).toBe('invalid-args');
+    expect(deps.selectRange).toHaveBeenCalledOnce();
   });
 
   it('refuses unsafe, missing or non-document paths and bad lines', async () => {
@@ -123,13 +151,27 @@ describe('agent tools', () => {
       output: 'paper.pdf',
       includesUnsavedEdits: false,
     });
-    expect(deps.exportDocument).toHaveBeenCalledWith('pdf');
+    expect(deps.exportDocument).toHaveBeenCalledWith('pdf', paper);
+  });
+
+  it('exports the requested disk document even with other unsaved edits or no open document', async () => {
+    const { tools, deps, session } = setup();
+    session.replace('Unsaved', 'source');
+    expect(await tools.export!({ format: 'pdf' })).toMatchObject({ source: paper, includesUnsavedEdits: true });
+    expect(await tools.export!({ format: 'pdf', path: notes })).toMatchObject({
+      source: notes,
+      includesUnsavedEdits: false,
+    });
+    expect(deps.exportDocument).toHaveBeenLastCalledWith('pdf', notes);
+    expect(deps.openFile).not.toHaveBeenCalled();
+    expect(await setup({ snapshot: () => undefined }).tools.export!({ format: 'pdf', path: notes })).toMatchObject({
+      source: notes,
+    });
   });
 
   it('refuses exports it cannot run', async () => {
     const { tools } = setup();
     expect(await errorCode(() => tools.export!({ format: 'epub' }))).toBe('invalid-args');
-    expect(await errorCode(() => tools.export!({ format: 'pdf', path: 'notes/todo.md' }))).toBe('not-open');
     expect(await errorCode(() => setup({ snapshot: () => undefined }).tools.export!({ format: 'pdf' }))).toBe(
       'no-document',
     );
@@ -146,6 +188,58 @@ describe('agent tools', () => {
     expect(deps.notify).toHaveBeenCalledWith('Draft ready');
     expect(await errorCode(() => tools.notify!({ message: '' }))).toBe('invalid-args');
     expect(await errorCode(() => tools.notify!({ message: 'x'.repeat(501) }))).toBe('invalid-args');
+  });
+});
+
+describe('check', () => {
+  const state: AgentTabState = {
+    project: 'paper',
+    visible: true,
+    document: {
+      path: paper,
+      dirty: false,
+      version: 'v1',
+      externalChange: null,
+      rendered: true,
+      selection: { from: 0, to: 0, line: 1, column: 1, text: '' },
+    },
+    diagnostics: { unresolvedCitations: ['missing'], warnings: [] },
+  };
+
+  it('is read-only and validates the path and timeout', async () => {
+    const { tools, definitions } = setup({ checkState: () => ({ state, conflictVersion: undefined }) });
+    expect(definitions.find((tool) => tool.name === 'check')?.readOnly).toBe(true);
+    expect(await errorCode(() => tools.check!({ path: notes }))).toBe('not-open');
+    expect(await errorCode(() => tools.check!({ path: '../paper.qmd' }))).toBe('invalid-args');
+    expect(await errorCode(() => tools.check!({ timeoutMs: 30001 }))).toBe('invalid-args');
+    expect(await errorCode(() => setup().tools.check!({}))).toBe('no-document');
+  });
+
+  it('times out when disk access stalls', async () => {
+    vi.useFakeTimers();
+    try {
+      const { tools } = setup({
+        checkState: () => ({ state, conflictVersion: undefined }),
+        checkDisk: () => new Promise(() => undefined),
+      });
+      const result = expect(tools.check!({ timeoutMs: 35 })).rejects.toMatchObject({ code: 'timeout' });
+      await vi.advanceTimersByTimeAsync(35);
+      await result;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ends when the checked document closes during the disk read', async () => {
+    let open = true;
+    const { tools } = setup({
+      checkState: () => (open ? { state, conflictVersion: undefined } : undefined),
+      checkDisk: async () => {
+        open = false;
+        return 'v1';
+      },
+    });
+    await expect(tools.check!({ path: './paper.qmd' })).rejects.toMatchObject({ code: 'not-open' });
   });
 });
 
