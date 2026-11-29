@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { isAbortError, workspacePath } from '@markroot/core';
 import type { DocumentSnapshot } from '@markroot/document';
 import type { ExportFormat } from '@markroot/export';
+import type { WorkspacePath } from '@markroot/core';
 import type { GuardedWorkspace } from '@markroot/workspace';
 import { collectDocumentResources } from '../document-resources.js';
 import type { WorkerExporter } from '../workers/export-client.js';
@@ -25,6 +26,11 @@ interface Options {
   readonly onWorkspaceChanged: () => void;
 }
 
+/** What an export produced; `path` is set when the file was written into the folder. */
+export type ExportOutcome =
+  | { readonly ok: true; readonly filename: string; readonly path?: WorkspacePath }
+  | { readonly ok: false; readonly message: string; readonly cancelled?: boolean };
+
 export function useExport({
   snapshot,
   workspace,
@@ -45,93 +51,102 @@ export function useExport({
     [],
   );
 
-  const exportDocument = useEvent(async (format: ExportFormat, destination: ExportDestination) => {
-    if (!snapshot || busy) return;
-    const controller = new AbortController();
-    controllerRef.current = controller;
-    setBusy(true);
-    setProgress({
-      format,
-      phase: 'resources',
-      completed: 0,
-      total: exportStepTotal(format),
-      message: 'Starting local export',
-    });
-    try {
-      let saveHandle: FileSystemFileHandle | undefined;
-      if (destination === 'save-as' && 'showSaveFilePicker' in window) {
-        saveHandle = await (
-          window as Window & { showSaveFilePicker(options: SaveFilePickerOptions): Promise<FileSystemFileHandle> }
-        ).showSaveFilePicker({
-          suggestedName: `${fileBasename(snapshot.path)}.${format}`,
-          types: [
-            { description: `${format.toUpperCase()} document`, accept: { [exportMime(format)]: [`.${format}`] } },
-          ],
-        });
-      }
-      setNotice(`Preparing ${format.toUpperCase()} locally…`);
+  const exportDocument = useEvent(
+    async (format: ExportFormat, destination: ExportDestination): Promise<ExportOutcome> => {
+      if (!snapshot) return { ok: false, message: 'No document is open.' };
+      if (busy) return { ok: false, message: 'Another export is still running.' };
+      const controller = new AbortController();
+      controllerRef.current = controller;
+      setBusy(true);
       setProgress({
         format,
         phase: 'resources',
         completed: 0,
         total: exportStepTotal(format),
-        message: 'Collecting document resources',
+        message: 'Starting local export',
       });
-      const [{ parseExportOptions }, { WorkerExporter }] = await Promise.all([
-        import('@markroot/export'),
-        import('../workers/export-client.js'),
-      ]);
-      controller.signal.throwIfAborted();
-      const exporter = (exporterRef.current ??= new WorkerExporter());
-      const exportOptions = parseExportOptions(snapshot.source);
-      const resources = workspace
-        ? await collectDocumentResources(workspace, snapshot, format, exportOptions, {
-            signal: controller.signal,
-            onProgress: (update) => setProgress(appExportProgress(format, update)),
-          })
-        : [];
-      const result = await exporter.export(
-        {
+      try {
+        let saveHandle: FileSystemFileHandle | undefined;
+        if (destination === 'save-as' && 'showSaveFilePicker' in window) {
+          saveHandle = await (
+            window as Window & { showSaveFilePicker(options: SaveFilePickerOptions): Promise<FileSystemFileHandle> }
+          ).showSaveFilePicker({
+            suggestedName: `${fileBasename(snapshot.path)}.${format}`,
+            types: [
+              { description: `${format.toUpperCase()} document`, accept: { [exportMime(format)]: [`.${format}`] } },
+            ],
+          });
+        }
+        setNotice(`Preparing ${format.toUpperCase()} locally…`);
+        setProgress({
           format,
-          source: snapshot.source,
-          filename: snapshot.path,
-          resources,
-          justified,
-          ...(extraBibliography ? { extraBibliography } : {}),
-          ...exportOptions,
-        },
-        {
-          signal: controller.signal,
-          onProgress: (update) => {
-            setNotice(update.message ?? `Exporting ${format.toUpperCase()}…`);
-            setProgress(appExportProgress(format, update));
+          phase: 'resources',
+          completed: 0,
+          total: exportStepTotal(format),
+          message: 'Collecting document resources',
+        });
+        const [{ parseExportOptions }, { WorkerExporter }] = await Promise.all([
+          import('@markroot/export'),
+          import('../workers/export-client.js'),
+        ]);
+        controller.signal.throwIfAborted();
+        const exporter = (exporterRef.current ??= new WorkerExporter());
+        const exportOptions = parseExportOptions(snapshot.source);
+        const resources = workspace
+          ? await collectDocumentResources(workspace, snapshot, format, exportOptions, {
+              signal: controller.signal,
+              onProgress: (update) => setProgress(appExportProgress(format, update)),
+            })
+          : [];
+        const result = await exporter.export(
+          {
+            format,
+            source: snapshot.source,
+            filename: snapshot.path,
+            resources,
+            justified,
+            ...(extraBibliography ? { extraBibliography } : {}),
+            ...exportOptions,
           },
-        },
-      );
-      const total = exportStepTotal(format);
-      setProgress({ format, phase: 'save', completed: total - 1, total, message: exportSaveMessage(destination) });
-      let wroteToWorkspace = false;
-      if (saveHandle) {
-        const writable = await saveHandle.createWritable();
-        await writable.write(result.blob);
-        await writable.close();
-      } else if (destination === 'workspace' && workspace) {
-        const parent = snapshot.path.includes('/') ? snapshot.path.slice(0, snapshot.path.lastIndexOf('/') + 1) : '';
-        const outputPath = workspacePath(`${parent}${result.filename}`);
-        await workspace.writeBytes(outputPath, new Uint8Array(await result.blob.arrayBuffer()));
-        wroteToWorkspace = true;
-      } else download(result.blob, result.filename);
-      setProgress({ format, phase: 'complete', completed: total, total, message: `${result.filename} is ready` });
-      setNotice(`${result.filename} is ready${destination === 'workspace' ? ' beside the source' : ''}.`);
-      if (wroteToWorkspace) onWorkspaceChanged();
-    } catch (error) {
-      setProgress(undefined);
-      setNotice(isAbortError(error) ? 'Export cancelled.' : error instanceof Error ? error.message : String(error));
-    } finally {
-      if (controllerRef.current === controller) controllerRef.current = undefined;
-      setBusy(false);
-    }
-  });
+          {
+            signal: controller.signal,
+            onProgress: (update) => {
+              setNotice(update.message ?? `Exporting ${format.toUpperCase()}…`);
+              setProgress(appExportProgress(format, update));
+            },
+          },
+        );
+        const total = exportStepTotal(format);
+        setProgress({ format, phase: 'save', completed: total - 1, total, message: exportSaveMessage(destination) });
+        let outputPath: WorkspacePath | undefined;
+        if (saveHandle) {
+          const writable = await saveHandle.createWritable();
+          await writable.write(result.blob);
+          await writable.close();
+        } else if (destination === 'workspace' && workspace) {
+          const parent = snapshot.path.includes('/') ? snapshot.path.slice(0, snapshot.path.lastIndexOf('/') + 1) : '';
+          outputPath = workspacePath(`${parent}${result.filename}`);
+          await workspace.writeBytes(outputPath, new Uint8Array(await result.blob.arrayBuffer()));
+        } else download(result.blob, result.filename);
+        setProgress({ format, phase: 'complete', completed: total, total, message: `${result.filename} is ready` });
+        setNotice(`${result.filename} is ready${destination === 'workspace' ? ' beside the source' : ''}.`);
+        if (outputPath) onWorkspaceChanged();
+        return { ok: true, filename: result.filename, ...(outputPath ? { path: outputPath } : {}) };
+      } catch (error) {
+        setProgress(undefined);
+        const message = isAbortError(error)
+          ? 'Export cancelled.'
+          : error instanceof Error
+            ? error.message
+            : String(error);
+        setNotice(message);
+        return { ok: false, message, ...(isAbortError(error) ? { cancelled: true } : {}) };
+      } finally {
+        if (controllerRef.current === controller) controllerRef.current = undefined;
+        setBusy(false);
+      }
+    },
+  );
   const cancel = useCallback(() => controllerRef.current?.abort(), []);
 
   return { busy, progress, exportDocument, cancel };
