@@ -15,7 +15,7 @@ export const ExportPanel = memo(function ExportPanel({
   busy: boolean;
   progress: ExportProgressState | undefined;
   onCancel(): void;
-  onExport(format: ExportFormat, destination: ExportDestination): Promise<void>;
+  onExport(format: ExportFormat, destination: ExportDestination): Promise<unknown>;
 }) {
   const [destination, setDestination] = useState<ExportDestination>('download');
   return (

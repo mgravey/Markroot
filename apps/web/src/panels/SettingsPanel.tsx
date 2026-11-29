@@ -190,6 +190,16 @@ export const SettingsPanel = memo(function SettingsPanel({
       <label className="check">
         <input
           type="checkbox"
+          checked={settings.agentChannel}
+          onChange={(event) => onChange({ ...settings, agentChannel: event.target.checked })}
+        />
+        <span>
+          Let AI agents talk to this tab through <code>.markroot/agent/</code> (see the agent guide)
+        </span>
+      </label>
+      <label className="check">
+        <input
+          type="checkbox"
           checked={settings.aiCommitSuggestions}
           onChange={(event) => onAiCommitSuggestionsChange(event.target.checked)}
         />

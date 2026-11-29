@@ -16,6 +16,8 @@ write standard Pandoc Markdown.
   they would compute does not exist unless it is saved as a file. See [section 7](#7-quarto-code-chunks).
 - Exports use Pandoc (HTML, DOCX) and Pandoc plus Typst (PDF), running in the browser. There is no LaTeX and no
   Quarto CLI. The preview and the exports differ in a few places; see [section 4](#preview-and-export-differences).
+- If the person allows it, you can also see what they have open and ask Markroot to open, save or export a
+  document. See [section 12](#12-talking-to-the-open-markroot-tab).
 - Never add tool-specific markers, hidden IDs or comment anchors to document text. Markroot keeps documents clean and
   stores comments in separate files.
 
@@ -461,3 +463,115 @@ All data are in the `data/` folder.
 ::: {#refs}
 :::
 ```
+
+## 12. Talking to the open Markroot tab
+
+When the person turns on **Settings → Let AI agents talk to this tab**, the Markroot tab that has the folder open
+also talks to you through files in `.markroot/agent/`. Markroot ignores this folder in Git (it writes its own
+`.gitignore` there). Everything below is optional: editing files as described above always works.
+
+```text
+.markroot/agent/
+├── state.json            # written by Markroot: what the person has open, plus a heartbeat
+├── requests/<id>.json    # written by you
+└── responses/<id>.json   # written by Markroot
+```
+
+### Is Markroot listening?
+
+Read `.markroot/agent/state.json`. If the file is missing, or its `heartbeat` is more than 30 seconds old, no tab is
+listening: carry on with plain file edits and do not wait for answers. Example:
+
+```json
+{
+  "protocol": 1,
+  "app": "Markroot",
+  "session": "3f0c9a52-…",
+  "heartbeatEveryMs": 5000,
+  "tools": ["state", "open", "save", "export", "notify"],
+  "running": [],
+  "project": "my-paper",
+  "visible": true,
+  "document": {
+    "path": "paper.qmd",
+    "dirty": false,
+    "selection": { "from": 812, "to": 845, "line": 31, "column": 1, "text": "Recharge declined by 12 %" }
+  },
+  "diagnostics": {
+    "unresolvedCitations": ["smith2025"],
+    "warnings": ["Local image not found: figures/map.png"]
+  },
+  "heartbeat": "2026-11-29T10:15:02.000Z"
+}
+```
+
+- `document` is `null` when no document is open. `selection` offsets count UTF-16 characters in the source; `line`
+  and `column` start at 1; `text` is cut to 2000 characters. "This paragraph" or "here" usually means the selection.
+- `dirty: true` means the person has unsaved edits in that file. Do not overwrite the file then: send `save` first, or
+  ask them to save.
+- `diagnostics` lists citation keys with no bibliography entry and preview warnings (such as missing images) for the
+  open document. Use it to check your work.
+- `visible: false` means the person is in another tab or window. Requests still work.
+
+### Sending a request
+
+1. Pick an id of 1 to 64 letters, digits, `-` or `_`, unique for this session.
+2. Write the request to a temporary name, then rename it to `requests/<id>.json`, so Markroot never reads a
+   half-written file. Names that do not end in `.json` are ignored.
+3. Wait for `responses/<id>.json`. Check about twice a second. Markroot usually answers within a second; exports
+   take longer (PDF can take a minute the first time). Give up after 2 minutes, or sooner if the heartbeat stops.
+4. Read the response, then delete it.
+
+```json
+{ "session": "3f0c9a52-…", "tool": "export", "args": { "format": "pdf" } }
+```
+
+`session` must be copied from `state.json`. It changes each time Markroot reconnects, so requests left over from an
+earlier session are refused with `stale-session`; read `state.json` again and resend.
+
+```sh
+dir=.markroot/agent
+session=$(sed -n 's/.*"session": "\([^"]*\)".*/\1/p' "$dir/state.json")
+id=export-$(date +%s)
+mkdir -p "$dir/requests"
+printf '{"session":"%s","tool":"export","args":{"format":"pdf"}}' "$session" > "$dir/requests/$id.tmp"
+mv "$dir/requests/$id.tmp" "$dir/requests/$id.json"
+for i in $(seq 240); do [ -f "$dir/responses/$id.json" ] && break; sleep 0.5; done
+cat "$dir/responses/$id.json" && rm "$dir/responses/$id.json"
+```
+
+The response:
+
+```json
+{
+  "protocol": 1,
+  "id": "export-1764411302",
+  "ok": true,
+  "result": { "source": "paper.qmd", "format": "pdf", "output": "paper.pdf", "includesUnsavedEdits": false },
+  "finishedAt": "2026-11-29T10:15:20.000Z"
+}
+```
+
+On failure `ok` is `false` and `error` is `{ "code": "…", "message": "…" }`. Show the message to the person when
+you cannot fix the cause yourself.
+
+### Tools
+
+| Tool | Arguments | What it does |
+| --- | --- | --- |
+| `state` | none | Returns the same content as `state.json`, freshly built. |
+| `open` | `path` (`.md`/`.qmd`, relative to the folder), optional `line` | Shows that document to the person and moves the cursor to `line`. Refused with `unsaved-changes` while another document has unsaved edits. |
+| `save` | none | Saves the open document. `result.saved` is `false` if there was nothing to save. |
+| `export` | `format`: `"pdf"`, `"html"` or `"docx"`; optional `path` | Exports the open document with Markroot's own Pandoc/Typst engine and writes the file beside it (`result.output`). `path`, if given, must be the open document; send `open` first for another one. Unsaved edits are included. |
+| `notify` | `message` (1 to 500 characters) | Shows the message in Markroot's status line, for example "Draft of section 3 is ready for review". |
+
+Error codes: `invalid-json`, `invalid-request`, `stale-session`, `unknown-tool`, `invalid-args`, `not-found`,
+`no-document`, `not-open`, `unsaved-changes`, `not-saved`, `busy` (another export is running), `export-failed`,
+`cancelled` (the person cancelled), `failed` (anything else).
+
+Rules:
+
+- Requests are a courtesy, not a remote control. Do not `open` documents or `notify` repeatedly while the person is
+  writing; send one request when it helps them, such as showing the result of your edit or exporting when they asked.
+- Use `export` instead of installing Pandoc or Quarto when the person wants Markroot's output.
+- Never write `state.json` or `responses/` yourself, and never commit `.markroot/agent/`.
