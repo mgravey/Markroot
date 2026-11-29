@@ -71,13 +71,15 @@ export class CommentStore {
   constructor(private readonly workspace: GuardedWorkspace) {}
 
   /** Threads of a document; unreadable threads are skipped (see loadWithIssues). */
-  async load(document: WorkspacePath): Promise<readonly CommentThread[]> {
-    return (await this.loadWithIssues(document)).threads;
+  async load(document: WorkspacePath, embedded?: readonly CommentThread[]): Promise<readonly CommentThread[]> {
+    return (await this.loadWithIssues(document, embedded)).threads;
   }
 
-  async loadWithIssues(document: WorkspacePath): Promise<CommentLoadResult> {
+  /** Saved sidecars, including tombstones, take precedence over any embedded copies awaiting migration. */
+  async loadWithIssues(document: WorkspacePath, embedded: readonly CommentThread[] = []): Promise<CommentLoadResult> {
     const threads: CommentThread[] = [];
     const broken: BrokenCommentThread[] = [];
+    const persisted = new Set<string>();
     for (const entry of await this.list(ROOT)) {
       if (entry.kind !== 'directory') continue;
       const id = entry.path.split('/').at(-1)!;
@@ -87,6 +89,7 @@ export class CommentStore {
         // A directory without thread.yaml can be an interrupted write; retain its messages.
         if (!record || record.document !== document) continue;
         owner = record.document;
+        persisted.add(id);
         const state = await this.state(record);
         if (state.deleted) continue;
         const messages: CommentMessage[] = [];
@@ -118,7 +121,10 @@ export class CommentStore {
       }
     }
     return {
-      threads: threads.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)),
+      threads: [
+        ...threads.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)),
+        ...embedded.filter((thread) => !persisted.has(thread.id)),
+      ],
       broken,
     };
   }
@@ -176,6 +182,12 @@ export class CommentStore {
   async reply(document: WorkspacePath, id: string, body: string, author: AuthorIdentity): Promise<void> {
     await this.requireState(document, id);
     await this.writeMessage(id, newMessage(body, author, new Date().toISOString()));
+  }
+
+  /** Finds the owner when a caller has only the thread ID. Reply still rechecks the thread's state before writing. */
+  async threadDocument(id: string): Promise<WorkspacePath | undefined> {
+    const record = await this.record(id);
+    return record ? workspacePath(record.document) : undefined;
   }
 
   async setStatus(
@@ -267,7 +279,7 @@ export class CommentStore {
   private async requireState(document: WorkspacePath, id: string): Promise<ThreadState> {
     const record = await this.record(id);
     const state = record && record.document === document ? await this.state(record) : undefined;
-    if (!state || state.deleted) throw new Error(`Comment thread not found: ${id}`);
+    if (!state || state.deleted) throw new MarkrootError('NOT_FOUND', `Comment thread not found: ${id}`);
     return state;
   }
   private async events(id: string): Promise<ThreadEvent[]> {

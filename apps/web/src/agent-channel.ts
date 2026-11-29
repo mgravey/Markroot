@@ -42,6 +42,7 @@ export interface AgentDocumentState {
   readonly version: string | null;
   readonly externalChange: 'conflict' | null;
   readonly rendered: boolean;
+  readonly comments: { readonly open: number };
   readonly selection: {
     readonly from: number;
     readonly to: number;

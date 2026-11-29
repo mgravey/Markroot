@@ -160,6 +160,15 @@ describe('agent guide', () => {
       search: () => 0,
       checkDisk: async () => undefined,
       checkState: () => undefined,
+      comments: {
+        createAgentComment: async () => {
+          throw new Error('Unexpected comment write');
+        },
+        replyToAgentThread: async () => {
+          throw new Error('Unexpected reply');
+        },
+        listAgentThreads: async () => locateComments('', []),
+      },
     });
     const documented = [...channelSection.matchAll(/^\| `([a-z]+)` \|/gm)].map((match) => match[1]);
     expect(documented).toEqual(['state', ...Object.keys(tools)]);
@@ -179,6 +188,7 @@ describe('agent guide', () => {
           externalChange: null,
           rendered: true,
           selection: { from: 0, to: 0, line: 1, column: 1, text: '' },
+          comments: { open: 2 },
         },
         diagnostics: { unresolvedCitations: [], warnings: [] },
       }),
@@ -186,10 +196,12 @@ describe('agent guide', () => {
     await channel.start();
     const published = JSON.parse(await workspace.readFile(workspacePath('.markroot/agent/state.json'))) as {
       document: object;
+      tools: string[];
     };
-    const example = JSON.parse(state!.replaceAll('…', '')) as { document: object };
+    const example = JSON.parse(state!.replaceAll('…', '')) as typeof published;
     expect(Object.keys(published).sort()).toEqual(Object.keys(example).sort());
     expect(Object.keys(published.document).sort()).toEqual(Object.keys(example.document).sort());
+    expect(published.tools).toEqual(example.tools);
     expect(Object.keys(JSON.parse(request!.replaceAll('…', '')) as object)).toEqual(['session', 'tool', 'args']);
 
     const codes = new Set<string>();
@@ -214,6 +226,8 @@ describe('agent guide', () => {
       'text-not-found',
       'timeout',
       'rate-limited',
+      'ambiguous-text',
+      'thread-not-found',
     ])
       expect(channelSection).toContain(`\`${code}\``);
   });

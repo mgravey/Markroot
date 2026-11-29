@@ -437,6 +437,7 @@ export function App() {
 
   const visible = usePageVisible();
   const conflict = externalChanges.conflict?.path === snapshot?.path ? externalChanges.conflict : undefined;
+  const openComments = comments?.threads.filter((thread) => thread.status === 'open').length ?? 0;
   const agentState = useMemo(
     () =>
       agentTabState({
@@ -453,6 +454,7 @@ export function App() {
           renderedSnapshot?.source === snapshot?.source
             ? { unresolvedCitations: rendered.unresolvedCitations, warnings: rendered.warnings }
             : undefined,
+        openComments,
       }),
     [
       rootName,
@@ -464,6 +466,7 @@ export function App() {
       rendered,
       renderedCurrent,
       renderedSnapshot,
+      openComments,
     ],
   );
   const getAgentCheckState = useEvent((expected: DocumentSession | undefined) => {
@@ -522,6 +525,7 @@ export function App() {
     },
     checkDisk: externalChanges.checkNow,
     checkState: () => getAgentCheckState(session),
+    comments: commentState,
   });
   useWebMcpTools([...agentTools, agentStateTool(() => agentState)], Boolean(workspace), workspace);
   const agent = useAgentChannel({

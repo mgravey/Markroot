@@ -29,6 +29,7 @@ function setup(overrides: Partial<AgentToolDependencies> = {}) {
     search: vi.fn(() => 2),
     checkDisk: async () => undefined,
     checkState: () => undefined,
+    comments: { createAgentComment: vi.fn(), replyToAgentThread: vi.fn(), listAgentThreads: vi.fn() },
     ...overrides,
   };
   const definitions = createAgentTools(deps);
@@ -55,6 +56,7 @@ describe('agentTabState', () => {
       version: 'v1',
       externalChange: null,
       diagnostics: { unresolvedCitations: ['missing'], warnings: ['Local image not found: a.png'] },
+      openComments: 2,
     });
     expect(state).toEqual({
       project: 'paper',
@@ -66,6 +68,7 @@ describe('agentTabState', () => {
         externalChange: null,
         rendered: true,
         selection: { from: 9, to: 14, line: 3, column: 1, text: 'Text ' },
+        comments: { open: 2 },
       },
       diagnostics: { unresolvedCitations: ['missing'], warnings: ['Local image not found: a.png'] },
     });
@@ -80,6 +83,7 @@ describe('agentTabState', () => {
       version: undefined,
       externalChange: null,
       diagnostics: undefined,
+      openComments: 0,
     });
     expect(state.document).toBeNull();
     expect(state.diagnostics.unresolvedCitations).toEqual([]);
@@ -202,6 +206,7 @@ describe('check', () => {
       externalChange: null,
       rendered: true,
       selection: { from: 0, to: 0, line: 1, column: 1, text: '' },
+      comments: { open: 0 },
     },
     diagnostics: { unresolvedCitations: ['missing'], warnings: [] },
   };

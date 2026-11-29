@@ -10,6 +10,7 @@ import {
   type AgentTabState,
   type AgentToolHandler,
 } from './agent-channel.js';
+import { createAgentCommentTools, type AgentCommentDependencies } from './agent-tools-comments.js';
 import type { ExportOutcome } from './hooks/useExport.js';
 import { createAgentCheckTools } from './agent-tools-check.js';
 
@@ -27,6 +28,7 @@ interface StateInput {
   readonly externalChange: 'conflict' | null;
   /** Diagnostics from a render of the open source. */
   readonly diagnostics: AgentTabState['diagnostics'] | undefined;
+  readonly openComments: number;
 }
 
 /** The tab state published in `state.json`. */
@@ -38,6 +40,7 @@ export function agentTabState({
   version,
   externalChange,
   diagnostics,
+  openComments,
 }: StateInput): AgentTabState {
   let document: AgentTabState['document'] = null;
   if (snapshot) {
@@ -49,6 +52,7 @@ export function agentTabState({
       version: version ?? null,
       externalChange,
       rendered: diagnostics !== undefined,
+      comments: { open: openComments },
       selection: {
         from,
         to,
@@ -80,6 +84,7 @@ export interface AgentToolDependencies {
   readonly checkDisk: () => Promise<string | undefined>;
   readonly checkState: () =>
     { readonly state: AgentTabState; readonly conflictVersion: string | undefined } | undefined;
+  readonly comments: AgentCommentDependencies;
 }
 
 /**
@@ -97,6 +102,8 @@ export interface AgentTool {
   readonly readOnly?: boolean;
   /** Status-line text shown when an agent calls the tool, so the person sees what it asked for. */
   readonly notice?: (args: AgentArgs) => string | undefined;
+  /** Show the notice only once the tool succeeds, in both transports. */
+  readonly noticeOnSuccess?: boolean;
   readonly run: AgentToolHandler;
 }
 
@@ -108,7 +115,7 @@ const NO_ARGS = { type: 'object', properties: {}, additionalProperties: false } 
 
 /** Tools an agent can ask the open tab for, besides the built-in `state`. */
 export function createAgentTools(deps: AgentToolDependencies): readonly AgentTool[] {
-  return [
+  const tools: AgentTool[] = [
     {
       name: 'open',
       title: 'Open a document',
@@ -231,7 +238,21 @@ export function createAgentTools(deps: AgentToolDependencies): readonly AgentToo
       },
     },
     ...createAgentCheckTools(deps),
+    ...createAgentCommentTools(deps, (args) => documentPath(args, deps)),
   ];
+  return tools.map((tool) =>
+    tool.noticeOnSuccess
+      ? {
+          ...tool,
+          async run(args) {
+            const result = await tool.run(args);
+            const message = tool.notice?.(args);
+            if (message) deps.notify(message);
+            return result;
+          },
+        }
+      : tool,
+  );
 }
 
 /** The tools as request handlers for the file channel. */
@@ -245,7 +266,7 @@ export function createAgentHandlers(deps: AgentToolDependencies): AgentHandlers 
 
 /** Short description of a request for the status line, so the person sees what the agent asked for. */
 export function agentRequestNotice(tools: readonly AgentTool[], name: string, args: AgentArgs): string | undefined {
-  return tools.find((tool) => tool.name === name)?.notice?.(args);
+  return tools.find((tool) => tool.name === name && !tool.noticeOnSuccess)?.notice?.(args);
 }
 
 /** The built-in `state` tool for WebMCP; the file channel answers `state` itself, with its session fields. */
@@ -254,7 +275,7 @@ export function agentStateTool(state: () => AgentTabState): AgentTool {
     name: 'state',
     title: 'What the person has open',
     description:
-      'Returns the open document, the selection (with its text), unsaved-edit flag, unresolved citations and preview warnings.',
+      'Returns the open document, selection, unsaved-edit flag, open comment count, unresolved citations and preview warnings.',
     inputSchema: NO_ARGS,
     readOnly: true,
     run: () => state(),

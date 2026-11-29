@@ -306,8 +306,9 @@ Inline R expressions such as `` `r mean(x)` `` are shown as code, not evaluated.
 ## 8. Review comments
 
 The person's review comments live in `.markroot/comments/`, one folder per thread. They are ordinary files committed
-with Git. Read them to see what reviewers asked for. You may reply to a thread or start a new one, following these
-templates exactly. Malformed files show up as errors in Markroot.
+with Git. When the tab is listening, prefer the `comment`, `reply` and `threads` tools in section 12 so Markroot can
+calculate anchors and update the Comments panel. When the tab is offline, use the sidecar templates below. Malformed
+files show up as errors in Markroot.
 
 ```text
 .markroot/comments/<thread-id>/thread.yaml
@@ -487,7 +488,7 @@ listening: carry on with plain file edits and do not wait for answers. Example:
   "app": "Markroot",
   "session": "3f0c9a52-…",
   "heartbeatEveryMs": 5000,
-  "tools": ["state", "open", "save", "export", "notify", "search", "check"],
+  "tools": ["state", "open", "save", "export", "notify", "search", "check", "comment", "reply", "threads"],
   "running": [],
   "project": "my-paper",
   "visible": true,
@@ -497,7 +498,8 @@ listening: carry on with plain file edits and do not wait for answers. Example:
     "version": "1764411300000:2486",
     "externalChange": null,
     "rendered": true,
-    "selection": { "from": 812, "to": 845, "line": 31, "column": 1, "text": "Recharge declined by 12 %" }
+    "selection": { "from": 812, "to": 845, "line": 31, "column": 1, "text": "Recharge declined by 12 %" },
+    "comments": { "open": 2 }
   },
   "diagnostics": {
     "unresolvedCitations": ["smith2025"],
@@ -516,6 +518,7 @@ listening: carry on with plain file edits and do not wait for answers. Example:
 - `rendered: true` means `diagnostics` describes the current editor source. It lists unresolved citation keys and
   preview warnings such as missing images. After editing on disk, call `check` to wait for the new version and its
   diagnostics.
+- `document.comments.open` counts open review threads on the document, including detached ones.
 - `visible: false` means the person is in another tab or window. Requests still work.
 
 ### Sending a request
@@ -571,12 +574,30 @@ you cannot fix the cause yourself.
 | `notify` | `message` (1 to 500 characters) | Shows the message in Markroot's status line, for example "Draft of section 3 is ready for review". |
 | `search` | `query` (1 to 200 characters) | Opens Markroot's search on that literal phrase, highlights it in both panes, and returns `matchCount`. Use it to point the person at a passage. |
 | `check` | Optional `path` (defaults to the open document) and `timeoutMs` (1–30000, default 10000) | Checks disk immediately and waits for Markroot to load the disk version or detect a conflict, and for the current editor source to render. Returns `{ path, version, dirty, conflict, diagnostics }`. If `conflict` is true, the diagnostics describe the editor text pending the person's decision. |
+| `comment` | `exact`, `body`; optional `path`, `prefix`, `suffix`, `author` | Starts a review thread on a literal match in saved source. Defaults to the open document. Returns `threadId`, `document`, `from` and `to` (UTF-16 offsets). |
+| `reply` | `threadId`, `body`; optional `author` | Adds a reply to an open or resolved thread and returns `threadId` and `document`. |
+| `threads` | Optional `path` and `status` (`"open"`, `"resolved"` or `"all"`) | Lists review threads for the open document and defaults to `"open"`. Returns `document`, `total` and `threads` with IDs, statuses, anchors and recent messages. |
 
 Error codes: `invalid-json`, `invalid-request`, `stale-session`, `unknown-tool`, `invalid-args`, `not-found`,
 `no-document`, `not-open` (`check` requires the open document), `unsaved-changes`, `not-saved`,
 `text-not-found` (no literal match), `timeout` (the document or preview did not settle),
-`rate-limited` (see message for when to retry), `busy` (another export is running), `export-failed`,
+`rate-limited` (see message for when to retry), `busy` (another export or comment write is running, or comments are
+read-only during a comparison), `export-failed`,
 `cancelled` (the person cancelled), `failed` (anything else).
+
+Comment tools also return `text-not-found` (no match for the passage and supplied context), `ambiguous-text` (more than
+one match) and `thread-not-found` (missing or deleted thread). For `comment`, copy `exact` from the saved Markdown or QMD
+source. If it repeats, supply up to 32 characters of immediate `prefix` and/or `suffix` context. A dirty target returns
+`unsaved-changes`; save documents with legacy embedded comments in Markroot to migrate them before commenting or
+replying to an embedded thread. Replies to sidecar threads work while the editor has unsaved changes.
+
+For writes, `exact` and `body` can each contain up to 10,000 UTF-16 code units. The optional `author` is a display name
+of up to 100 code units and defaults to `AI agent`. Markroot records the actor ID as `ai-agent`.
+
+`threads` returns at most 25 threads and 10 recent messages per thread, with `total` and `messageCount` giving the full
+counts. A thread has `id`, `status`, `detached`, `exact` and `line` (1-based, or `null` when detached). Messages have
+`author` (display name), `createdAt` and `body`. The list cuts `exact` and `body` to 1,000 UTF-16 code units and
+excludes deleted threads.
 
 Rules:
 

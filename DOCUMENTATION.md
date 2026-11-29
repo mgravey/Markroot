@@ -135,6 +135,7 @@ With **Settings → Let AI agents talk to this tab** on (`agentChannel`, off by 
 `agent-tools-check.ts` implements the read-only `check` request. It triggers `useExternalChanges` immediately and waits for the observed disk version to match the loaded version or a pending conflict. The preview must have completed for the current editor source in both cases. `BasicDocumentEngine` supplies unresolved citations and warnings in the same render artifact. The published `document` records the loaded `version`, pending `externalChange`, and `rendered` freshness. Choosing **Keep my edits** advances the guarded save baseline while the loaded version still describes the editor's base.
 
 `open` refuses to leave unsaved edits and can select a literal source passage. `useExport` takes an optional source path. It uses the open document's buffer for that path and otherwise reads the requested Markdown/QMD from disk, with resources and output relative to that document. Each channel session enforces a separate three-second cooldown for `open` and `notify`. The file channel checks responses at most every 30 seconds and prunes protocol responses whose `finishedAt` is more than ten minutes old.
+`apps/web/src/agent-tools-comments.ts` extends the shared registry with `comment`, `reply` and read-only `threads`. The published state includes `document.comments.open`, which counts open threads including detached anchors. Both transports announce successful comment and reply writes in the status line.
 
 ## Comments
 
@@ -175,6 +176,8 @@ Comment actions save any pending document edits first, then write sidecars immed
 Legacy `markroot:anchor:v1` markers and the terminal `markroot:threads:v1` envelope are read on opening a document. The editor shows clean Markdown; on save, sidecars are persisted and validated **before** the cleaned document replaces the original. Migration retains IDs and replies and can retry after interruption without duplicating replies or resetting newer resolutions. If persistence or validation fails, the on-disk embedded source remains available. Invalid legacy data is reported rather than discarded. Rendering and export retain compatibility with legacy markup.
 
 The rendered document continues to show compact cards in a non-reflowing lane beside their located passages, with active-range highlighting and access to the complete discussion in the Comments panel. Code, YAML, and raw-block selections use block-level ranges without inserting anything into the selected content.
+
+Agent comment writes share the Comments panel's sidecar write, refresh and Git status path. The `comment` tool matches literal text against the saved document and computes the selector for a unique match. Markroot asks the agent to save a dirty target first. Agents can target another document in the folder without switching the editor. The `reply` tool finds a thread by ID and checks its deletion state before writing a message. The `threads` tool locates comments against the open editor source or the saved source of another document and caps the response size.
 
 ## Security and privacy
 
