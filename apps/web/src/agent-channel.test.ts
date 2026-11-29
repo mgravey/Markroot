@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { workspacePath } from '@markroot/core';
 import { MemoryWorkspace } from '@markroot/workspace';
+import { AGENT_INBOX } from './agent-inbox.js';
+import { createAgentInboxTools } from './agent-tools-inbox.js';
+import { agentHandlers } from './agent-tools.js';
 import {
   AGENT_HEARTBEAT_MS,
   AGENT_STATE_PATH,
@@ -23,11 +26,13 @@ function setup(handlers: AgentHandlers = {}, tab: () => AgentTabState = () => ta
   const workspace = new MemoryWorkspace({});
   let clock = 1_000_000;
   const onRequest = vi.fn();
+  const onInboxChange = vi.fn();
   const channel = new AgentChannel({
     workspace,
     handlers: () => handlers,
     state: tab,
     onRequest,
+    onInboxChange,
     session: 'session-1',
     guideUrl: 'https://example.test/agent-guide.md',
     now: () => clock,
@@ -50,7 +55,7 @@ function setup(handlers: AgentHandlers = {}, tab: () => AgentTabState = () => ta
       () => true,
       () => false,
     );
-  return { workspace, channel, request, response, state, advance, exists, onRequest };
+  return { workspace, channel, request, response, state, advance, exists, onRequest, onInboxChange };
 }
 
 describe('agent channel', () => {
@@ -112,6 +117,36 @@ describe('agent channel', () => {
     await channel.poll();
     await channel.idle();
     expect(await response('s')).toMatchObject({ ok: true, result: { session: 'session-1', project: 'paper' } });
+  });
+
+  it('publishes pending counts and answers inbox requests through the file channel', async () => {
+    const handlers = {};
+    const { channel, workspace, request, response, advance, state, onInboxChange } = setup(handlers);
+    Object.assign(handlers, agentHandlers(createAgentInboxTools(() => channel.inbox)));
+    const context = { kind: 'thread', document: 'paper.qmd', selection: null, threadId: 'thread-1' } as const;
+    const first = await channel.inbox.send(context, 'Keep this across reconnects.');
+    await channel.start();
+    expect(await state()).toHaveProperty('inbox', 1);
+    advance(1000);
+    const second = await channel.inbox.send(context, 'Check this too.');
+    await request('list', { session: 'session-1', tool: 'inbox' });
+    await channel.poll();
+    await channel.idle();
+    await channel.publish();
+    expect(await state()).toHaveProperty('inbox', 2);
+    expect(await response('list')).toMatchObject({ ok: true, result: [first, second] });
+
+    await workspace.remove(workspacePath(`${AGENT_INBOX}/${first.id}.json`));
+    await request('done', { session: 'session-1', tool: 'inbox_done', args: { id: second.id } });
+    await channel.poll();
+    await channel.idle();
+    expect(onInboxChange).toHaveBeenLastCalledWith([second], true);
+    expect(await response('done')).toMatchObject({ ok: true, result: { removed: true } });
+    await channel.poll();
+    advance(1000);
+    await channel.publish();
+    expect(await state()).toHaveProperty('inbox', 0);
+    expect(onInboxChange).toHaveBeenLastCalledWith([], true);
   });
 
   it('refuses stale sessions, unknown tools and failing handlers with error codes', async () => {

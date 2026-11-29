@@ -132,6 +132,8 @@ With **Settings → Let AI agents talk to this tab** on (`agentChannel`, off by 
 
 `useAgentChannel` runs the channel. One tab per folder answers, elected with the Web Lock `markroot-agent:<workspace id>`; other tabs wait and take over when it closes. Checks are driven by `workers/agent-ticker.worker.ts`, because background tabs throttle page timers to about once a minute while dedicated worker timers keep running. Turning the setting off or closing the folder removes `state.json`, so agents see that no tab is listening. Keep the guide's section 12 in sync: `agent-guide.test.ts` checks its tool table, `state.json` example keys and error codes against the code.
 
+With the channel active, **Ask AI agent** captures a source or rendered selection, and **Send to AI agent** includes the comment thread ID and its located source range when available. `AgentInbox` writes each request to `.markroot/agent/inbox/<uuid>.json`, using a temporary name and workspace move when available. Channel polls count valid items in `state.inbox` and update the status bar and Settings list. An item that disappears produces a brief pickup notice unless it was withdrawn in the tab. Pending files survive channel reconnects. The shared `inbox` and `inbox_done` tools list and acknowledge requests for file agents and for WebMCP in the active tab.
+
 ## Comments
 
 Comments keep Markdown and QMD source free of application markers. A selection in either the source editor or rendered view creates a thread with an original anchor: document path, commit (when available), SHA-256 of the saved document, character offsets, selected text, and 32 characters of context on each side. The SHA-256 identifies uncommitted saved text too; the Git commit alone is not assumed to contain it.

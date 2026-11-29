@@ -60,7 +60,17 @@ import { useExport } from './hooks/useExport.js';
 import { useResolvedCitations } from './hooks/useResolvedCitations.js';
 import { AgentGuideLink, agentGuideUrl } from './components/AgentGuideLink.js';
 import { useAgentChannel } from './hooks/useAgentChannel.js';
-import { agentHandlers, agentRequestNotice, agentStateTool, agentTabState, createAgentTools } from './agent-tools.js';
+import {
+  agentHandlers,
+  agentRequestNotice,
+  agentSelection,
+  agentStateTool,
+  agentTabState,
+  createAgentTools,
+} from './agent-tools.js';
+import type { AgentChannel } from './agent-channel.js';
+import { AgentInbox, type AgentInboxContext } from './agent-inbox.js';
+import { AgentInboxList, AgentRequestDialog } from './components/AgentInboxControls.js';
 import { useWebMcpTools } from './hooks/useWebMcpTools.js';
 import { BuildInfo } from './components/BuildInfo.js';
 import { useDocumentStatistics } from './hooks/useDocumentStatistics.js';
@@ -120,6 +130,11 @@ export function App() {
   const [selection, setSelection] = useState<SourceRange>({ from: 0, to: 0 });
   const [sourceCursorTarget, setSourceCursorTarget] = useState<number>();
   const [notice, setNotice] = useState<string>();
+  const [agentDraft, setAgentDraft] = useState<{
+    context: AgentInboxContext;
+    channel: AgentChannel;
+    portal?: HTMLElement;
+  }>();
   const [trackChangesOpen, setTrackChangesOpen] = useState(false);
   // Identifies the open document; bumped only when a different file or folder replaces it.
   // Identifies the open folder; a slower folder connection never overwrites a newer one.
@@ -175,6 +190,7 @@ export function App() {
       resetReview();
     }),
     onFolderReset: useEvent(() => {
+      setAgentDraft(undefined);
       documentHistory.flush();
       historyPreview.close();
       closeCommitDialog(false);
@@ -441,6 +457,7 @@ export function App() {
       }),
     [rootName, snapshot, selection, visible, statistics, knownCitationKeys, rendered?.warnings],
   );
+  const inbox = useMemo(() => (workspace ? new AgentInbox(workspace) : undefined), [workspace]);
   const agentTools = createAgentTools({
     snapshot: () => session?.snapshot(),
     documentPaths: () => workspacePaths,
@@ -459,11 +476,12 @@ export function App() {
       const current = snapshotRef.current;
       return current ? searchDocument(current, query).length : 0;
     },
+    inbox: () => inbox,
   });
-  useWebMcpTools([...agentTools, agentStateTool(() => agentState)], Boolean(session));
   const agent = useAgentChannel({
     enabled: settings.agentChannel && Boolean(workspace),
     workspace,
+    inbox,
     lockName: workspace ? (workspaceIdRef.current ?? rootName) : undefined,
     state: agentState,
     handlers: agentHandlers(agentTools),
@@ -474,6 +492,51 @@ export function App() {
     onError: reportError,
     guideUrl: agentGuideUrl(),
   });
+  useWebMcpTools(
+    [
+      ...agentTools.filter((tool) => agent.active || !tool.requiresAgentChannel),
+      agentStateTool(() => ({ ...agentState, inbox: agent.inbox.length })),
+    ],
+    Boolean(session) || agent.active,
+  );
+  const canAskAgent = agent.active && Boolean(snapshot) && !review && !historyPreview.active;
+  const canAskAgentAboutSelection = canAskAgent && selection.to > selection.from;
+  const askAgentAboutSelection = (portal?: HTMLElement) => {
+    if (!agent.channel || !snapshot || !canAskAgentAboutSelection) return;
+    setAgentDraft({
+      channel: agent.channel,
+      ...(portal ? { portal } : {}),
+      context: {
+        kind: 'selection',
+        document: snapshot.path,
+        selection: agentSelection(snapshot.source, selection),
+        threadId: null,
+      },
+    });
+  };
+  const sendThreadToAgent = (threadId: string) => {
+    if (!agent.channel || !snapshot || !canAskAgent) return;
+    const range = comments?.ranges.get(threadId);
+    setAgentDraft({
+      channel: agent.channel,
+      context: {
+        kind: 'thread',
+        document: snapshot.path,
+        selection: range ? agentSelection(snapshot.source, range) : null,
+        threadId,
+      },
+    });
+  };
+  const agentRequestDialog =
+    agentDraft &&
+    agentDraft.channel === agent.channel &&
+    (!agentDraft.portal || agentDraft.portal === detachedViewerRoot?.ownerDocument.body) ? (
+      <AgentRequestDialog
+        context={agentDraft.context}
+        onSend={(message) => agentDraft.channel.inbox.send(agentDraft.context, message)}
+        onClose={() => setAgentDraft((current) => (current === agentDraft ? undefined : current))}
+      />
+    ) : null;
 
   useEffect(() => {
     if (!findOpen) return;
@@ -890,6 +953,14 @@ export function App() {
       </button>
       {(rightMode === 'preview' || review) && trackChangesToggle}
       <span className="spacer" />
+      {rightMode === 'preview' && canAskAgentAboutSelection && (
+        <button
+          className="pane-agent-action"
+          onClick={() => askAgentAboutSelection(detached ? detachedViewerRoot?.ownerDocument.body : undefined)}
+        >
+          Ask AI agent
+        </button>
+      )}
       <span>
         {Math.round((settings.viewerFontSize / 17) * 100)}% view · {rendered?.engine ?? 'source model'}
       </span>
@@ -1216,6 +1287,11 @@ export function App() {
                   <span>{review ? 'Source · branch review' : 'Source'}</span>
                   {trackChangesToggle}
                   <span className="spacer" />
+                  {canAskAgentAboutSelection && (
+                    <button className="pane-agent-action" onClick={() => askAgentAboutSelection()}>
+                      Ask AI agent
+                    </button>
+                  )}
                   {detachedViewerRoot && (
                     <>
                       <button
@@ -1385,6 +1461,8 @@ export function App() {
                     onReply={commentState.reply}
                     onStatus={commentState.setStatus}
                     onDelete={commentState.remove}
+                    onAskAgent={canAskAgent ? () => askAgentAboutSelection() : undefined}
+                    onSendThreadToAgent={canAskAgent ? sendThreadToAgent : undefined}
                   />
                 )}
                 {inspector === 'citations' && (
@@ -1422,6 +1500,16 @@ export function App() {
                     aiModelSetup={aiModelSetup}
                     onChange={updateSettings}
                     onAiCommitSuggestionsChange={updateAiCommitSuggestions}
+                    agentInbox={
+                      agent.active && (
+                        <AgentInboxList
+                          items={agent.inbox}
+                          onWithdraw={(id) => {
+                            void agent.channel?.inbox.remove(id, 'withdraw').catch(reportError);
+                          }}
+                        />
+                      )
+                    }
                   />
                 )}
               </Suspense>
@@ -1437,13 +1525,15 @@ export function App() {
               : 'Local writing workspace'}
           </span>
           <span className="spacer" />
+          {agent.active && <span role="status">{agent.pickedUp ? 'AI agent picked up your request' : ''}</span>}
           {agent.active && (
             <button
               className="agent-channel-status"
               onClick={() => setInspector('settings')}
-              title="AI agents working in this folder can read what you are doing and ask Markroot to open, save or export documents (.markroot/agent/). Turn it off in Settings."
+              title="Manage the agent channel and pending requests in Settings"
             >
               Agent channel on
+              {agent.inbox.length > 0 ? ` · ${agent.inbox.length} waiting` : ''}
             </button>
           )}
           {presentedSnapshot && (
@@ -1467,6 +1557,9 @@ export function App() {
           <BuildInfo />
         </footer>
       </div>
+      {agentDraft?.portal && agentRequestDialog
+        ? createPortal(agentRequestDialog, agentDraft.portal)
+        : agentRequestDialog}
       {commitDialog && (
         <Suspense fallback={null}>
           <CommitProposalDialog

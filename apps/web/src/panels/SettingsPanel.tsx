@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 import { AgentGuideLink } from '../components/AgentGuideLink.js';
 import { BuildInfo } from '../components/BuildInfo.js';
 import { OfflineSettings } from '../components/OfflineSettings.js';
@@ -16,11 +16,13 @@ export const SettingsPanel = memo(function SettingsPanel({
   aiModelSetup,
   onChange,
   onAiCommitSuggestionsChange,
+  agentInbox,
 }: {
   settings: MarkrootSettings;
   aiModelSetup: AiModelSetupState | undefined;
   onChange(settings: MarkrootSettings): void;
   onAiCommitSuggestionsChange(enabled: boolean): void;
+  agentInbox?: ReactNode;
 }) {
   const fontOptions = (
     <>
@@ -197,6 +199,7 @@ export const SettingsPanel = memo(function SettingsPanel({
           Let AI agents talk to this tab through <code>.markroot/agent/</code> (see the agent guide)
         </span>
       </label>
+      {agentInbox}
       <label className="check">
         <input
           type="checkbox"

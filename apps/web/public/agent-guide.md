@@ -472,6 +472,7 @@ also talks to you through files in `.markroot/agent/`. Markroot ignores this fol
 ```text
 .markroot/agent/
 ├── state.json            # written by Markroot: what the person has open, plus a heartbeat
+├── inbox/<id>.json       # written by Markroot: requests from the person
 ├── requests/<id>.json    # written by you
 └── responses/<id>.json   # written by Markroot
 ```
@@ -487,8 +488,9 @@ listening: carry on with plain file edits and do not wait for answers. Example:
   "app": "Markroot",
   "session": "3f0c9a52-…",
   "heartbeatEveryMs": 5000,
-  "tools": ["state", "open", "save", "export", "notify", "search"],
+  "tools": ["state", "open", "save", "export", "notify", "search", "inbox", "inbox_done"],
   "running": [],
+  "inbox": 1,
   "project": "my-paper",
   "visible": true,
   "document": {
@@ -511,6 +513,7 @@ listening: carry on with plain file edits and do not wait for answers. Example:
 - `diagnostics` lists citation keys with no bibliography entry and preview warnings (such as missing images) for the
   open document. Use it to check your work.
 - `visible: false` means the person is in another tab or window. Requests still work.
+- `inbox` is the number of pending requests from the person at the last poll.
 
 ### Sending a request
 
@@ -564,6 +567,8 @@ you cannot fix the cause yourself.
 | `export` | `format`: `"pdf"`, `"html"` or `"docx"`; optional `path` | Exports the open document with Markroot's own Pandoc/Typst engine and writes the file beside it (`result.output`). `path`, if given, must be the open document; send `open` first for another one. Unsaved edits are included. |
 | `notify` | `message` (1 to 500 characters) | Shows the message in Markroot's status line, for example "Draft of section 3 is ready for review". |
 | `search` | `query` (1 to 200 characters) | Opens Markroot's search on that literal phrase, highlights it in both panes, and returns `matchCount`. Use it to point the person at a passage. |
+| `inbox` | none | Returns an array of pending requests from the person, oldest first. |
+| `inbox_done` | `id` (inbox item UUID) | Removes the item after you handle it and returns `{ "removed": true }`. Returns `not-found` if the item is gone or the ID does not identify an item. |
 
 Error codes: `invalid-json`, `invalid-request`, `stale-session`, `unknown-tool`, `invalid-args`, `not-found`,
 `no-document`, `not-open`, `unsaved-changes`, `not-saved`, `busy` (another export is running), `export-failed`,
@@ -576,4 +581,31 @@ Rules:
 - Use `export` instead of installing Pandoc or Quarto when the person wants Markroot's output.
 - Never write `state.json` or `responses/` yourself, and never commit `.markroot/agent/`.
 - An agent running inside the browser page (WebMCP, `document.modelContext`) gets the same tools, with the same names
-  and arguments, without the files.
+  and arguments, without the files. The inbox tools are available while the tab's agent channel is active.
+
+### Requests from the person
+
+When the person uses **Ask AI agent** on a selection or **Send to AI agent** on a comment thread, Markroot writes a
+request to `.markroot/agent/inbox/<id>.json`. Check the inbox while working with the person, and handle outstanding
+requests oldest first. Read the files directly or call `inbox`. Ignore temporary files and retry a JSON file if
+you catch it partway through a write. Pending items remain across reconnects and can be withdrawn in Markroot.
+
+```json
+{
+  "protocol": 1,
+  "id": "17e796a2-b2f6-4925-8d9a-75369d0f2b95",
+  "createdAt": "2026-11-29T10:15:02.000Z",
+  "kind": "selection",
+  "message": "Check this percentage against the results table.",
+  "document": "paper.qmd",
+  "selection": { "from": 812, "to": 837, "line": 31, "column": 1, "text": "Recharge declined by 12 %" },
+  "threadId": null
+}
+```
+
+`document` is a folder-relative path or `null`. `selection` uses the same offsets and 2000-character text limit as
+`state.json`, and can be `null`. An item with `kind: "thread"` has a `threadId` so you can read its comment sidecar
+and find the discussion and original anchor. A selection item has `threadId: null`.
+
+Act on the request and reply via `notify` or a comment reply. Then delete that item's file or call `inbox_done` with
+its `id`. Markroot shows a brief pickup notice when it sees the item disappear.

@@ -1,4 +1,5 @@
 import { errorName, workspacePath, type WorkspacePath } from '@markroot/core';
+import { AgentInbox, type AgentInboxItem } from './agent-inbox.js';
 
 /**
  * File channel between AI agents (Codex, Claude Code, …) and the open Markroot tab. Both see the same folder, so the
@@ -23,6 +24,7 @@ export interface AgentChannelWorkspace {
   listFiles(path?: WorkspacePath): Promise<readonly { readonly path: WorkspacePath; readonly kind: string }[]>;
   readBytes(path: WorkspacePath): Promise<Uint8Array>;
   writeFile(path: WorkspacePath, content: string): Promise<boolean>;
+  move?(source: WorkspacePath, destination: WorkspacePath): Promise<void>;
   remove(path: WorkspacePath, options?: Readonly<{ recursive?: boolean }>): Promise<void>;
 }
 
@@ -77,11 +79,13 @@ export interface AgentResponse {
 
 interface ChannelOptions {
   readonly workspace: AgentChannelWorkspace;
+  readonly inbox?: AgentInbox | undefined;
   /** Fresh handlers on every call, so they always see the current document. */
   readonly handlers: () => AgentHandlers;
   readonly state: () => AgentTabState;
   /** Called before a request runs (to tell the person what the agent asked for). */
   readonly onRequest?: (tool: string, args: AgentArgs) => void;
+  readonly onInboxChange?: (items: readonly AgentInboxItem[], pickedUp: boolean) => void;
   /** Absolute URL of agent-guide.md, quoted in the folder's README. */
   readonly guideUrl?: string;
   readonly session?: string;
@@ -91,6 +95,7 @@ interface ChannelOptions {
 export class AgentChannel {
   /** Requests must quote this; requests left over from an earlier session are refused. */
   readonly session: string;
+  readonly inbox: AgentInbox;
   private readonly now: () => number;
   private readonly attempts = new Map<string, number>();
   private readonly running = new Map<string, Promise<void>>();
@@ -98,10 +103,16 @@ export class AgentChannel {
   private lastState = '';
   private lastWrite = Number.NEGATIVE_INFINITY;
   private closed = false;
+  private inboxItems: readonly AgentInboxItem[] = [];
 
   constructor(private readonly options: ChannelOptions) {
     this.session = options.session ?? crypto.randomUUID();
     this.now = options.now ?? Date.now;
+    this.inbox = options.inbox ?? new AgentInbox(options.workspace, this.now);
+  }
+
+  get pendingInbox(): readonly AgentInboxItem[] {
+    return this.inboxItems;
   }
 
   /** Prepares the folder: keeps it out of Git, explains itself, and drops responses from earlier sessions. */
@@ -110,6 +121,7 @@ export class AgentChannel {
     await workspace.writeFile(workspacePath(`${AGENT_DIRECTORY}/.gitignore`), '*\n');
     await workspace.writeFile(workspacePath(`${AGENT_DIRECTORY}/README.md`), readme(this.options.guideUrl));
     await workspace.remove(AGENT_RESPONSES, { recursive: true }).catch(ignoreMissing);
+    this.inboxItems = (await this.inbox.poll()).items;
     await this.publish(true);
   }
 
@@ -132,6 +144,11 @@ export class AgentChannel {
   /** Starts every new request; long ones (exports) keep running while later checks continue. */
   async poll(): Promise<void> {
     if (this.closed) return;
+    const { items, pickedUp } = await this.inbox.poll();
+    if (this.closed) return;
+    const changed = items.length !== this.inboxItems.length || items.some((item, i) => item !== this.inboxItems[i]);
+    this.inboxItems = items;
+    if (changed || pickedUp) this.options.onInboxChange?.(items, pickedUp);
     const { workspace } = this.options;
     let entries: readonly { readonly path: WorkspacePath; readonly kind: string }[];
     try {
@@ -177,6 +194,7 @@ export class AgentChannel {
       heartbeatEveryMs: AGENT_HEARTBEAT_MS,
       tools,
       running: [...this.runningTools].map(([id, tool]) => ({ id, tool })),
+      inbox: this.inboxItems.length,
       ...this.options.state(),
     };
   }
@@ -277,7 +295,8 @@ export function lineAndColumn(source: string, offset: number): { line: number; c
 const readme = (guideUrl = 'agent-guide.md') => `# Markroot agent channel
 
 Markroot writes this folder while "Let AI agents talk to this tab" is on in its settings. Agents read
-state.json and drop JSON requests into requests/; Markroot answers in responses/. The folder is ignored by Git.
+state.json and drop JSON requests into requests/; Markroot answers in responses/. Requests from the person
+appear in inbox/. Read and respond to them, then delete the corresponding files. The folder is ignored by Git.
 
 Protocol: section 12 of ${guideUrl}
 `;

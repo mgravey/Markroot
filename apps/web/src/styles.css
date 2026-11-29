@@ -2246,6 +2246,95 @@ mark {
   color: var(--accent);
   background: var(--accent-soft);
 }
+.pane-title .pane-agent-action,
+.comment-agent-action,
+.agent-inbox button,
+.agent-request-actions button:not(.primary) {
+  min-height: 28px;
+  padding: 4px 8px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-radius: 5px;
+  font-size: 12px;
+}
+.pane-agent-action {
+  white-space: nowrap;
+}
+.comment-agent-action.wide {
+  width: 100%;
+  margin-top: 6px;
+}
+.thread-list .comment-agent-action {
+  margin-top: 8px;
+}
+.agent-request-dialog {
+  width: min(420px, calc(100vw - 32px));
+  padding: 16px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+.agent-request-dialog::backdrop {
+  background: rgb(10 18 16 / 48%);
+}
+.agent-request-dialog h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.agent-request-context {
+  margin: 6px 0 14px;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.agent-request-dialog [role='alert'] {
+  color: var(--danger);
+}
+.agent-request-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.agent-inbox {
+  margin: 8px 0 12px;
+  padding: 10px;
+  background: var(--surface-strong);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.agent-inbox h3,
+.agent-inbox p {
+  margin: 0;
+  font-size: 12px;
+}
+.agent-inbox h3 {
+  margin-bottom: 6px;
+}
+.agent-inbox ul {
+  display: grid;
+  gap: 8px;
+  max-height: 220px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.agent-inbox li {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.agent-inbox li p {
+  white-space: pre-wrap;
+}
+.agent-inbox small {
+  color: var(--muted);
+}
 .build-info {
   color: var(--muted);
   font-size: 11px;

@@ -18,6 +18,8 @@ interface Props {
   onReply(id: string): void;
   onStatus(id: string, status: 'open' | 'resolved'): void;
   onDelete(id: string): void;
+  onAskAgent?: (() => void) | undefined;
+  onSendThreadToAgent?: ((id: string) => void) | undefined;
 }
 
 export const CommentsPanel = memo(function CommentsPanel({
@@ -35,6 +37,8 @@ export const CommentsPanel = memo(function CommentsPanel({
   onReply,
   onStatus,
   onDelete,
+  onAskAgent,
+  onSendThreadToAgent,
 }: Props) {
   return (
     <fieldset disabled={busy} className="inspector-body" style={{ border: 0, margin: 0, minWidth: 0 }}>
@@ -54,6 +58,11 @@ export const CommentsPanel = memo(function CommentsPanel({
         <MessageSquare size={15} />
         Add comment
       </button>
+      {onAskAgent && (
+        <button className="wide comment-agent-action" disabled={selection.to <= selection.from} onClick={onAskAgent}>
+          Ask AI agent
+        </button>
+      )}
       <div className="thread-list">
         {parsed?.threads.map((thread) => {
           const orphan = parsed.orphans.includes(thread.id);
@@ -94,6 +103,11 @@ export const CommentsPanel = memo(function CommentsPanel({
                 />
                 <button onClick={() => onReply(thread.id)}>Send</button>
               </div>
+              {onSendThreadToAgent && (
+                <button className="comment-agent-action" onClick={() => onSendThreadToAgent(thread.id)}>
+                  Send to AI agent
+                </button>
+              )}
             </article>
           );
         })}

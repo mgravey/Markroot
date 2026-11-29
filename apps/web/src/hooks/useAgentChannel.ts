@@ -6,10 +6,12 @@ import {
   type AgentHandlers,
   type AgentTabState,
 } from '../agent-channel.js';
+import type { AgentInbox, AgentInboxItem } from '../agent-inbox.js';
 
 interface Options {
   readonly enabled: boolean;
   readonly workspace: AgentChannelWorkspace | undefined;
+  readonly inbox?: AgentInbox | undefined;
   /** One name per folder: only one tab answers for a folder at a time. */
   readonly lockName: string | undefined;
   readonly state: AgentTabState;
@@ -27,7 +29,12 @@ export interface AgentChannelStatus {
   readonly active: boolean;
   /** Another tab already answers for this folder; this one takes over when it closes. */
   readonly waiting: boolean;
+  readonly channel?: AgentChannel;
+  readonly inbox: readonly AgentInboxItem[];
+  readonly pickedUp: boolean;
 }
+
+const INACTIVE: AgentChannelStatus = { active: false, waiting: false, inbox: [], pickedUp: false };
 
 /**
  * Lets AI agents that work in the same folder read what the person is doing and ask this tab to open, save or
@@ -36,6 +43,7 @@ export interface AgentChannelStatus {
 export function useAgentChannel({
   enabled,
   workspace,
+  inbox,
   lockName,
   state,
   handlers,
@@ -45,7 +53,7 @@ export function useAgentChannel({
   intervalMs = 500,
   createTicker = workerTicker,
 }: Options): AgentChannelStatus {
-  const [status, setStatus] = useState<AgentChannelStatus>({ active: false, waiting: false });
+  const [status, setStatus] = useState<AgentChannelStatus>(INACTIVE);
   const latest = useRef({ state, handlers, onRequest, onError });
   latest.current = { state, handlers, onRequest, onError };
   const tickerRef = useRef(createTicker);
@@ -54,6 +62,7 @@ export function useAgentChannel({
   useEffect(() => {
     if (!enabled || !workspace || !lockName) return;
     const lifecycle = new AbortController();
+    let pickupTimer: number | undefined;
     let release: () => void = () => undefined;
     const released = new Promise<void>((resolve) => (release = resolve));
     const report = (error: unknown) => {
@@ -62,12 +71,20 @@ export function useAgentChannel({
 
     const serve = async () => {
       if (lifecycle.signal.aborted) return;
-      setStatus({ active: true, waiting: false });
       const channel = new AgentChannel({
         workspace,
+        inbox,
         handlers: () => latest.current.handlers,
         state: () => latest.current.state,
         onRequest: (tool, args) => latest.current.onRequest?.(tool, args),
+        onInboxChange: (inbox, pickedUp) => {
+          if (lifecycle.signal.aborted) return;
+          setStatus((current) => ({ ...current, inbox, pickedUp: current.pickedUp || pickedUp }));
+          if (pickedUp) {
+            window.clearTimeout(pickupTimer);
+            pickupTimer = window.setTimeout(() => setStatus((current) => ({ ...current, pickedUp: false })), 4000);
+          }
+        },
         ...(guideUrl ? { guideUrl } : {}),
       });
       let busy = false;
@@ -90,6 +107,7 @@ export function useAgentChannel({
       try {
         await channel.start();
         if (!lifecycle.signal.aborted) {
+          setStatus({ active: true, waiting: false, channel, inbox: channel.pendingInbox, pickedUp: false });
           stopTicker = tickerRef.current(intervalMs, tick);
           document.addEventListener('visibilitychange', onVisibility);
           tick();
@@ -105,7 +123,7 @@ export function useAgentChannel({
 
     const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
     if (locks) {
-      setStatus({ active: false, waiting: true });
+      setStatus({ ...INACTIVE, waiting: true });
       void locks
         .request(`markroot-agent:${lockName}`, { signal: lifecycle.signal }, serve)
         .catch((error: unknown) => (lifecycle.signal.aborted ? undefined : report(error)));
@@ -114,9 +132,10 @@ export function useAgentChannel({
     return () => {
       lifecycle.abort();
       release();
-      setStatus({ active: false, waiting: false });
+      window.clearTimeout(pickupTimer);
+      setStatus(INACTIVE);
     };
-  }, [enabled, workspace, lockName, guideUrl, intervalMs]);
+  }, [enabled, workspace, inbox, lockName, guideUrl, intervalMs]);
 
   return status;
 }

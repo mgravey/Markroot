@@ -11,6 +11,8 @@ import {
   type AgentToolHandler,
 } from './agent-channel.js';
 import type { ExportOutcome } from './hooks/useExport.js';
+import type { AgentInbox } from './agent-inbox.js';
+import { createAgentInboxTools } from './agent-tools-inbox.js';
 
 const EXPORT_FORMATS: readonly ExportFormat[] = ['pdf', 'html', 'docx'];
 const DOCUMENT = /\.(?:md|qmd)$/i;
@@ -40,17 +42,10 @@ export function agentTabState({
 }: StateInput): AgentTabState {
   let document: AgentTabState['document'] = null;
   if (snapshot) {
-    const from = Math.min(selection.from, selection.to, snapshot.source.length);
-    const to = Math.min(Math.max(selection.from, selection.to), snapshot.source.length);
     document = {
       path: snapshot.path,
       dirty: snapshot.dirty,
-      selection: {
-        from,
-        to,
-        ...lineAndColumn(snapshot.source, from),
-        text: snapshot.source.slice(from, to).slice(0, MAX_SELECTION_TEXT),
-      },
+      selection: agentSelection(snapshot.source, selection),
     };
   }
   return {
@@ -61,6 +56,20 @@ export function agentTabState({
       unresolvedCitations: (citedKeys ?? []).filter((key) => !knownKeys.has(key)),
       warnings: [...warnings],
     },
+  };
+}
+
+export function agentSelection(
+  source: string,
+  range: SourceRange,
+): NonNullable<AgentTabState['document']>['selection'] {
+  const from = Math.max(0, Math.min(range.from, range.to, source.length));
+  const to = Math.min(Math.max(range.from, range.to, from), source.length);
+  return {
+    from,
+    to,
+    ...lineAndColumn(source, from),
+    text: source.slice(from, Math.min(to, from + MAX_SELECTION_TEXT)),
   };
 }
 
@@ -75,6 +84,7 @@ export interface AgentToolDependencies {
   readonly notify: (message: string) => void;
   /** Opens Markroot search on a literal phrase and returns the number of source matches. */
   readonly search: (query: string) => number;
+  readonly inbox?: () => AgentInbox | undefined;
 }
 
 /**
@@ -90,6 +100,8 @@ export interface AgentTool {
   readonly inputSchema: Readonly<Record<string, unknown>>;
   /** Changes neither files nor what the person sees. */
   readonly readOnly?: boolean;
+  /** Only available in WebMCP while this tab serves the folder's agent channel. */
+  readonly requiresAgentChannel?: boolean;
   /** Status-line text shown when an agent calls the tool, so the person sees what it asked for. */
   readonly notice?: (args: AgentArgs) => string | undefined;
   readonly run: AgentToolHandler;
@@ -221,6 +233,7 @@ export function createAgentTools(deps: AgentToolDependencies): readonly AgentToo
         return { matchCount: deps.search(query) };
       },
     },
+    ...createAgentInboxTools(deps.inbox ?? (() => undefined)),
   ];
 }
 
@@ -244,7 +257,7 @@ export function agentStateTool(state: () => AgentTabState): AgentTool {
     name: 'state',
     title: 'What the person has open',
     description:
-      'Returns the open document, the selection (with its text), unsaved-edit flag, unresolved citations and preview warnings.',
+      'Returns the open document, selection, unsaved-edit flag, unresolved citations, preview warnings and inbox count.',
     inputSchema: NO_ARGS,
     readOnly: true,
     run: () => state(),
