@@ -9,3 +9,5 @@
 - [Agent guide](agent-guide.md): how to lay out a project folder and write documents, citations and review comments
   that Markroot renders and exports correctly, and (section 12) how to talk to an open Markroot tab through
   `.markroot/agent/`. Read it before editing a Markroot project.
+- [Markroot agent helper](markroot-agent.mjs): a Node.js 18+ CLI and MCP stdio server for the open tab. Markroot also
+  copies it into `.markroot/agent/` when the channel starts.

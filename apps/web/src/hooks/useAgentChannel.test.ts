@@ -27,7 +27,9 @@ function setup(overrides: Partial<Parameters<typeof useAgentChannel>[0]> = {}) {
     workspace,
     lockName: 'folder-1',
     state: tab,
-    handlers: { notify: vi.fn(() => 'shown') },
+    tools: [
+      { name: 'notify', title: 'Notify', description: 'Show a notice.', inputSchema: {}, run: vi.fn(() => 'shown') },
+    ],
     onError: vi.fn(),
     createTicker: (_ms, tick) => {
       ticks.push(tick);
@@ -63,7 +65,7 @@ describe('useAgentChannel', () => {
       ticks[0]!();
       await settle();
     });
-    expect(options.handlers.notify).toHaveBeenCalledTimes(1);
+    expect(options.tools[0]?.run).toHaveBeenCalledTimes(1);
     expect(await exists('.markroot/agent/responses/r1.json')).toBe(true);
 
     hook.render({ ...options, enabled: false });

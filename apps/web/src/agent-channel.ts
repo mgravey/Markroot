@@ -1,4 +1,5 @@
 import { errorName, workspacePath, type WorkspacePath } from '@markroot/core';
+import type { AgentTool } from './agent-tools.js';
 
 /**
  * File channel between AI agents (Codex, Claude Code, …) and the open Markroot tab. Both see the same folder, so the
@@ -7,6 +8,7 @@ import { errorName, workspacePath, type WorkspacePath } from '@markroot/core';
 export const AGENT_PROTOCOL = 1;
 export const AGENT_DIRECTORY = '.markroot/agent';
 export const AGENT_STATE_PATH = workspacePath(`${AGENT_DIRECTORY}/state.json`);
+export const AGENT_TOOLS_PATH = workspacePath(`${AGENT_DIRECTORY}/tools.json`);
 export const AGENT_REQUESTS = workspacePath(`${AGENT_DIRECTORY}/requests`);
 export const AGENT_RESPONSES = workspacePath(`${AGENT_DIRECTORY}/responses`);
 /** `state.json` is rewritten at least this often while the tab is connected. */
@@ -16,7 +18,6 @@ const MIN_STATE_INTERVAL_MS = 1000;
 /** A request that is still not valid JSON after this many checks is answered with an error. */
 const MAX_PARSE_ATTEMPTS = 3;
 const REQUEST_FILE = /^([A-Za-z0-9_-]{1,64})\.json$/;
-const BUILT_IN_TOOLS = ['state'] as const;
 
 /** The workspace calls the channel needs. */
 export interface AgentChannelWorkspace {
@@ -66,6 +67,19 @@ export type AgentArgs = Readonly<Record<string, unknown>>;
 export type AgentToolHandler = (args: AgentArgs) => unknown;
 export type AgentHandlers = Readonly<Record<string, AgentToolHandler>>;
 
+/** Shared definition for WebMCP and the file channel's built-in tool. */
+export function agentStateTool(state: () => AgentTabState): AgentTool {
+  return {
+    name: 'state',
+    title: 'What the person has open',
+    description:
+      'Returns the open document, the selection (with its text), unsaved-edit flag, unresolved citations and preview warnings.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    readOnly: true,
+    run: () => state(),
+  };
+}
+
 export interface AgentResponse {
   readonly protocol: number;
   readonly id: string;
@@ -77,8 +91,8 @@ export interface AgentResponse {
 
 interface ChannelOptions {
   readonly workspace: AgentChannelWorkspace;
-  /** Fresh handlers on every call, so they always see the current document. */
-  readonly handlers: () => AgentHandlers;
+  /** Fresh definitions on every call, so tools always see the current document. */
+  readonly tools: () => readonly AgentTool[];
   readonly state: () => AgentTabState;
   /** Called before a request runs (to tell the person what the agent asked for). */
   readonly onRequest?: (tool: string, args: AgentArgs) => void;
@@ -96,27 +110,46 @@ export class AgentChannel {
   private readonly running = new Map<string, Promise<void>>();
   private readonly runningTools = new Map<string, string>();
   private lastState = '';
+  private lastTools = '';
   private lastWrite = Number.NEGATIVE_INFINITY;
   private closed = false;
+  private readonly stateTool: AgentTool;
 
   constructor(private readonly options: ChannelOptions) {
     this.session = options.session ?? crypto.randomUUID();
     this.now = options.now ?? Date.now;
+    this.stateTool = agentStateTool(options.state);
   }
 
   /** Prepares the folder: keeps it out of Git, explains itself, and drops responses from earlier sessions. */
   async start(): Promise<void> {
     const { workspace } = this.options;
+    const { default: agentHelper } = await import('../public/markroot-agent.mjs?raw');
     await workspace.writeFile(workspacePath(`${AGENT_DIRECTORY}/.gitignore`), '*\n');
     await workspace.writeFile(workspacePath(`${AGENT_DIRECTORY}/README.md`), readme(this.options.guideUrl));
+    await workspace.writeFile(workspacePath(`${AGENT_DIRECTORY}/markroot-agent.mjs`), agentHelper);
     await workspace.remove(AGENT_RESPONSES, { recursive: true }).catch(ignoreMissing);
     await this.publish(true);
   }
 
-  /** Writes `state.json` when the state changed or the heartbeat is due. Returns whether it wrote. */
+  /** Publishes changed tool metadata and writes `state.json` when its state or heartbeat is due. */
   async publish(force = false): Promise<boolean> {
     if (this.closed) return false;
-    const body = this.stateBody();
+    const definitions = this.tools();
+    const tools = definitions.map(({ name, title, description, inputSchema, readOnly = false }) => ({
+      name,
+      title,
+      description,
+      inputSchema,
+      readOnly,
+    }));
+    const manifest = `${JSON.stringify({ protocol: AGENT_PROTOCOL, tools }, null, 2)}\n`;
+    if (manifest !== this.lastTools) {
+      await this.options.workspace.writeFile(AGENT_TOOLS_PATH, manifest);
+      this.lastTools = manifest;
+      if (this.closed) return false;
+    }
+    const body = this.stateBody(definitions);
     const signature = JSON.stringify(body);
     const elapsed = this.now() - this.lastWrite;
     const due =
@@ -168,14 +201,17 @@ export class AgentChannel {
     await this.options.workspace.remove(AGENT_STATE_PATH).catch(() => undefined);
   }
 
-  private stateBody() {
-    const tools = [...BUILT_IN_TOOLS, ...Object.keys(this.options.handlers())];
+  private tools(): readonly AgentTool[] {
+    return [this.stateTool, ...this.options.tools()];
+  }
+
+  private stateBody(definitions = this.tools()) {
     return {
       protocol: AGENT_PROTOCOL,
       app: 'Markroot',
       session: this.session,
       heartbeatEveryMs: AGENT_HEARTBEAT_MS,
-      tools,
+      tools: definitions.map(({ name }) => name),
       running: [...this.runningTools].map(([id, tool]) => ({ id, tool })),
       ...this.options.state(),
     };
@@ -211,10 +247,10 @@ export class AgentChannel {
         let result: unknown;
         if (tool === 'state') result = { ...this.stateBody(), heartbeat: new Date(this.now()).toISOString() };
         else {
-          const handler = this.options.handlers()[tool];
-          if (!handler) throw new AgentToolError('unknown-tool', `Unknown tool "${tool}".`);
+          const definition = this.options.tools().find(({ name }) => name === tool);
+          if (!definition) throw new AgentToolError('unknown-tool', `Unknown tool "${tool}".`);
           this.options.onRequest?.(tool, args);
-          result = await handler(args);
+          result = await definition.run(args);
         }
         response = { protocol: AGENT_PROTOCOL, id, ok: true, result: result ?? null };
       } catch (error) {
@@ -277,7 +313,7 @@ export function lineAndColumn(source: string, offset: number): { line: number; c
 const readme = (guideUrl = 'agent-guide.md') => `# Markroot agent channel
 
 Markroot writes this folder while "Let AI agents talk to this tab" is on in its settings. Agents read
-state.json and drop JSON requests into requests/; Markroot answers in responses/. The folder is ignored by Git.
+state.json and tools.json, and can run node markroot-agent.mjs --help from this folder. The folder is ignored by Git.
 
 Protocol: section 12 of ${guideUrl}
 `;

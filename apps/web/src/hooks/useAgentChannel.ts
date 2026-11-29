@@ -1,11 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  AgentChannel,
-  type AgentArgs,
-  type AgentChannelWorkspace,
-  type AgentHandlers,
-  type AgentTabState,
-} from '../agent-channel.js';
+import { AgentChannel, type AgentArgs, type AgentChannelWorkspace, type AgentTabState } from '../agent-channel.js';
+import type { AgentTool } from '../agent-tools.js';
 
 interface Options {
   readonly enabled: boolean;
@@ -13,7 +8,7 @@ interface Options {
   /** One name per folder: only one tab answers for a folder at a time. */
   readonly lockName: string | undefined;
   readonly state: AgentTabState;
-  readonly handlers: AgentHandlers;
+  readonly tools: readonly AgentTool[];
   readonly onRequest?: (tool: string, args: AgentArgs) => void;
   readonly onError?: (error: unknown) => void;
   readonly guideUrl?: string;
@@ -38,7 +33,7 @@ export function useAgentChannel({
   workspace,
   lockName,
   state,
-  handlers,
+  tools,
   onRequest,
   onError,
   guideUrl,
@@ -46,8 +41,8 @@ export function useAgentChannel({
   createTicker = workerTicker,
 }: Options): AgentChannelStatus {
   const [status, setStatus] = useState<AgentChannelStatus>({ active: false, waiting: false });
-  const latest = useRef({ state, handlers, onRequest, onError });
-  latest.current = { state, handlers, onRequest, onError };
+  const latest = useRef({ state, tools, onRequest, onError });
+  latest.current = { state, tools, onRequest, onError };
   const tickerRef = useRef(createTicker);
   tickerRef.current = createTicker;
 
@@ -65,7 +60,7 @@ export function useAgentChannel({
       setStatus({ active: true, waiting: false });
       const channel = new AgentChannel({
         workspace,
-        handlers: () => latest.current.handlers,
+        tools: () => latest.current.tools,
         state: () => latest.current.state,
         onRequest: (tool, args) => latest.current.onRequest?.(tool, args),
         ...(guideUrl ? { guideUrl } : {}),

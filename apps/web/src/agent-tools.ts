@@ -224,7 +224,7 @@ export function createAgentTools(deps: AgentToolDependencies): readonly AgentToo
   ];
 }
 
-/** The tools as request handlers for the file channel. */
+/** Index tool handlers by name. */
 export function agentHandlers(tools: readonly AgentTool[]): AgentHandlers {
   return Object.fromEntries(tools.map((tool) => [tool.name, tool.run]));
 }
@@ -238,18 +238,7 @@ export function agentRequestNotice(tools: readonly AgentTool[], name: string, ar
   return tools.find((tool) => tool.name === name)?.notice?.(args);
 }
 
-/** The built-in `state` tool for WebMCP; the file channel answers `state` itself, with its session fields. */
-export function agentStateTool(state: () => AgentTabState): AgentTool {
-  return {
-    name: 'state',
-    title: 'What the person has open',
-    description:
-      'Returns the open document, the selection (with its text), unsaved-edit flag, unresolved citations and preview warnings.',
-    inputSchema: NO_ARGS,
-    readOnly: true,
-    run: () => state(),
-  };
-}
+export { agentStateTool } from './agent-channel.js';
 
 function documentPath(args: AgentArgs, deps: AgentToolDependencies): WorkspacePath {
   if (typeof args.path !== 'string' || !args.path.trim())

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { parseBibTeX } from '@markroot/citations';
 import { locateComments } from '@markroot/comments';
 import { CommentStore } from '@markroot/comments';
@@ -9,7 +11,7 @@ import { BrowserDocumentExporter } from '@markroot/export';
 import { BasicDocumentEngine, quartoExportSource } from '@markroot/rendering';
 import { MemoryWorkspace } from '@markroot/workspace';
 import { AgentChannel, AgentToolError } from './agent-channel.js';
-import { createAgentHandlers } from './agent-tools.js';
+import { agentHandlers, createAgentTools } from './agent-tools.js';
 
 // The guide served at /agent-guide.md is handed to AI agents. Its examples must keep working in Markroot.
 const guide = await readFile(new URL('../public/agent-guide.md', import.meta.url), 'utf8');
@@ -147,7 +149,7 @@ describe('agent guide', () => {
 
   it('documents the agent channel protocol that Markroot answers', async () => {
     const channelSection = section(12);
-    const tools = createAgentHandlers({
+    const definitions = createAgentTools({
       snapshot: () => undefined,
       documentPaths: () => [],
       openFile: async () => undefined,
@@ -158,6 +160,7 @@ describe('agent guide', () => {
       notify: () => undefined,
       search: () => 0,
     });
+    const tools = agentHandlers(definitions);
     const documented = [...channelSection.matchAll(/^\| `([a-z]+)` \|/gm)].map((match) => match[1]);
     expect(documented).toEqual(['state', ...Object.keys(tools)]);
 
@@ -165,7 +168,7 @@ describe('agent guide', () => {
     const workspace = new MemoryWorkspace({});
     const channel = new AgentChannel({
       workspace,
-      handlers: () => tools,
+      tools: () => definitions,
       state: () => ({
         project: 'p',
         visible: true,
@@ -192,5 +195,18 @@ describe('agent guide', () => {
     await record(() => tools.notify!({}));
     for (const code of [...codes, 'invalid-json', 'stale-session', 'unknown-tool', 'busy', 'export-failed'])
       expect(channelSection).toContain(`\`${code}\``);
+  });
+
+  it('documents commands exposed by the shipped agent helper', () => {
+    const helper = fileURLToPath(new URL('../public/markroot-agent.mjs', import.meta.url));
+    const help = execFileSync(process.execPath, [helper, '--help'], { encoding: 'utf8' });
+    const channelSection = section(12);
+    const commands = [...channelSection.matchAll(/node \.markroot\/agent\/markroot-agent\.mjs (inbox done|\w+)/g)].map(
+      (match) => match[1],
+    );
+    expect(commands).toEqual(['call', 'state', 'tools', 'inbox', 'inbox', 'inbox done', 'mcp']);
+    for (const command of commands) expect(help).toMatch(new RegExp(`^  ${command}(?: |$)`, 'm'));
+    expect(fences(channelSection, 'toml')[0]).toMatch(/^args = \["[^"]*\/markroot-agent\.mjs",.*"mcp"\]$/m);
+    expect(llms).toContain('(markroot-agent.mjs)');
   });
 });
