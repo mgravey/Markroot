@@ -1,5 +1,10 @@
 # Changes
 
+## Export file names and placed bibliography
+
+- Name downloaded and Save As exports after the document title (else the file name) plus a compact local timestamp, for example `My Paper 20261129-1549.pdf`. Exports written beside the source keep their stable name.
+- Put the automatic references list under a final `# References` or `# Bibliography` heading instead of adding a second heading.
+
 ## DOI and arXiv citations
 
 - Resolve `[@doi:…]` and `[@arxiv:…]` citations (pandoc-smart-cite syntax) that are missing from the project bibliography through doi.org, in the preview and in HTML/DOCX/PDF exports.

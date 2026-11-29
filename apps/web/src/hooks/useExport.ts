@@ -7,6 +7,7 @@ import { quartoExportSource } from '@markroot/rendering';
 import type { WorkspacePath } from '@markroot/core';
 import type { GuardedWorkspace } from '@markroot/workspace';
 import { collectDocumentResources } from '../document-resources.js';
+import { exportDownloadName } from '../export-filename.js';
 import type { WorkerExporter } from '../workers/export-client.js';
 import {
   appExportProgress,
@@ -77,7 +78,11 @@ export function useExport({
           saveHandle = await (
             window as Window & { showSaveFilePicker(options: SaveFilePickerOptions): Promise<FileSystemFileHandle> }
           ).showSaveFilePicker({
-            suggestedName: `${fileBasename(sourcePath)}.${format}`,
+            suggestedName: exportDownloadName(
+              sourcePath,
+              snapshot?.path === sourcePath ? snapshot.source : undefined,
+              format,
+            ),
             types: [
               { description: `${format.toUpperCase()} document`, accept: { [exportMime(format)]: [`.${format}`] } },
             ],
@@ -137,7 +142,10 @@ export function useExport({
         const total = exportStepTotal(format);
         setProgress({ format, phase: 'save', completed: total - 1, total, message: exportSaveMessage(destination) });
         let outputPath: WorkspacePath | undefined;
+        // Beside the source the name stays stable, so a new export replaces the previous one.
+        let filename = result.filename;
         if (saveHandle) {
+          filename = saveHandle.name || filename;
           const writable = await saveHandle.createWritable();
           await writable.write(result.blob);
           await writable.close();
@@ -145,11 +153,14 @@ export function useExport({
           const parent = sourcePath.slice(0, sourcePath.lastIndexOf('/') + 1);
           outputPath = workspacePath(`${parent}${result.filename}`);
           await workspace.writeBytes(outputPath, new Uint8Array(await result.blob.arrayBuffer()));
-        } else download(result.blob, result.filename);
-        setProgress({ format, phase: 'complete', completed: total, total, message: `${result.filename} is ready` });
-        setNotice(`${result.filename} is ready${destination === 'workspace' ? ' beside the source' : ''}.`);
+        } else {
+          filename = exportDownloadName(sourcePath, current.source, format);
+          download(result.blob, filename);
+        }
+        setProgress({ format, phase: 'complete', completed: total, total, message: `${filename} is ready` });
+        setNotice(`${filename} is ready${destination === 'workspace' ? ' beside the source' : ''}.`);
         if (outputPath) onWorkspaceChanged();
-        return { ok: true, filename: result.filename, ...(outputPath ? { path: outputPath } : {}) };
+        return { ok: true, filename, ...(outputPath ? { path: outputPath } : {}) };
       } catch (error) {
         setProgress(undefined);
         const message = isAbortError(error)
@@ -183,9 +194,6 @@ function download(blob: Blob, filename: string): void {
   anchor.download = filename;
   anchor.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-function fileBasename(path: string): string {
-  return (path.split('/').at(-1) ?? 'document').replace(/\.(?:md|qmd)$/i, '');
 }
 function exportMime(format: ExportFormat): string {
   return format === 'html'

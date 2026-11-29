@@ -28,6 +28,7 @@
     "@markroot/export": "workspace:*",
     "@markroot/git": "workspace:*",
     "@markroot/history": "workspace:*",
+    "@markroot/metadata": "workspace:*",
     "@markroot/rendering": "workspace:*",
     "@markroot/review": "workspace:*",
     "@markroot/settings": "workspace:*",

@@ -75,7 +75,7 @@ it('cancels while export modules are loading without starting a worker', async (
 
 it('opens Save As synchronously, then loads the exporter and writes the selected file', async () => {
   client.ready.resolve();
-  const { hook, options } = setup();
+  const { hook, options } = setup('---\ntitle: "Field notes: spring"\n---\n\nhello');
   const picker = deferred<FileSystemFileHandle>();
   const showSaveFilePicker = vi.fn(() => picker.promise);
   Object.assign(window, { showSaveFilePicker });
@@ -85,15 +85,20 @@ it('opens Save As synchronously, then loads the exporter and writes the selected
   try {
     await act(async () => {
       const pending = hook.current.exportDocument('html', 'save-as');
-      expect(showSaveFilePicker).toHaveBeenCalledWith(expect.objectContaining({ suggestedName: 'a.html' }));
+      expect(showSaveFilePicker).toHaveBeenCalledWith(
+        expect.objectContaining({ suggestedName: expect.stringMatching(/^Field notes spring \d{8}-\d{4}\.html$/) }),
+      );
       expect(client.construct).not.toHaveBeenCalled();
-      picker.resolve({ createWritable: async () => writable } as unknown as FileSystemFileHandle);
+      picker.resolve({
+        name: 'Chosen.html',
+        createWritable: async () => writable,
+      } as unknown as FileSystemFileHandle);
       await pending;
     });
     expect(client.export).toHaveBeenCalledOnce();
     expect(writable.write).toHaveBeenCalledWith(blob);
     expect(writable.close).toHaveBeenCalledOnce();
-    expect(options.setNotice).toHaveBeenLastCalledWith('a.html is ready.');
+    expect(options.setNotice).toHaveBeenLastCalledWith('Chosen.html is ready.');
     expect(hook.current.progress?.phase).toBe('complete');
   } finally {
     hook.unmount();
@@ -112,6 +117,7 @@ it('exports QMD chunks the way the preview shows them', async () => {
       await hook.current.exportDocument('html', 'download');
     });
     expect(client.export).toHaveBeenCalledWith(expect.objectContaining({ source: 'Intro\n\n' }), expect.anything());
+    expect(hook.current.progress?.message).toMatch(/^a \d{8}-\d{4}\.html is ready$/);
   } finally {
     download.mockRestore();
     hook.unmount();

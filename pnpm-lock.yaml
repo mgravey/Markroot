@@ -92,6 +92,9 @@ importers:
       '@markroot/history':
         specifier: workspace:*
         version: link:../../packages/history
+      '@markroot/metadata':
+        specifier: workspace:*
+        version: link:../../packages/metadata
       '@markroot/rendering':
         specifier: workspace:*
         version: link:../../packages/rendering
