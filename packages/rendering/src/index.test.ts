@@ -177,6 +177,29 @@ Evidence supports the result [@doe2026].
     expect(result.html.indexOf('id="ref-doe2026"')).toBeLessThan(result.html.indexOf('id="appendix"'));
   });
 
+  it('places automatic references under a final References heading without adding another', async () => {
+    const source = 'Evidence [@doe2026].\n\n# References\n';
+    const result = await new BasicDocumentEngine().render({
+      snapshot: new DocumentSession(workspacePath('references.md'), source).snapshot(),
+      citations: [{ key: 'doe2026', author: 'Doe, Jane', year: '2026', title: 'Final heading bibliography' }],
+    });
+
+    expect(result.html).not.toContain('<h2>References</h2>');
+    const headings = result.html.match(/<h[1-6][^>]*>(?:(?!<\/h[1-6]>)[\s\S])*References/g);
+    expect(headings).toHaveLength(1);
+    expect(result.html.indexOf(headings![0])).toBeLessThan(result.html.indexOf('id="ref-doe2026"'));
+  });
+
+  it('adds its own references heading when a References section is followed by a peer section', async () => {
+    const source = 'Evidence [@doe2026].\n\n# References\n\n# Appendix\n';
+    const result = await new BasicDocumentEngine().render({
+      snapshot: new DocumentSession(workspacePath('references.md'), source).snapshot(),
+      citations: [{ key: 'doe2026', author: 'Doe, Jane', year: '2026', title: 'Peer heading bibliography' }],
+    });
+
+    expect(result.html).toContain('<h2>References</h2>');
+  });
+
   it('retains an automatic references section when no refs placeholder exists', async () => {
     const result = await new BasicDocumentEngine().render({
       snapshot: new DocumentSession(workspacePath('references.md'), 'Evidence [@doe2026].\n').snapshot(),

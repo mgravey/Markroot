@@ -190,7 +190,12 @@ export class BasicDocumentEngine implements DocumentEngine {
     }
     const bodyHtml = sections.join('\n');
     const explicitReferences = bodyHtml.includes(REFERENCES_PLACEHOLDER);
-    const references = renderReferences(citations, citationMap, explicitReferences);
+    // Like Pandoc, a document that ends with a References/Bibliography section gets the list under that heading.
+    const references = renderReferences(
+      citations,
+      citationMap,
+      explicitReferences || endsWithReferencesSection(outline),
+    );
     let placed = false;
     const placedHtml = explicitReferences
       ? bodyHtml.replaceAll(REFERENCES_PLACEHOLDER, () => (placed ? '' : ((placed = true), references)))
@@ -799,6 +804,13 @@ function renderReferences(
   return explicitPlacement
     ? `<div class="references references-explicit" id="refs" aria-label="References">${list}</div>`
     : `<section class="references" aria-label="References"><h2>References</h2>${list}</section>`;
+}
+
+function endsWithReferencesSection(outline: readonly DocumentOutlineItem[]): boolean {
+  const sections = outline.filter((item) => item.kind === 'section').reverse();
+  const index = sections.findIndex((item) => /^(?:references|bibliography)$/i.test(item.label.trim()));
+  const level = sections[index]?.level ?? 1;
+  return index >= 0 && !sections.slice(0, index).some((later) => (later.level ?? 1) <= level);
 }
 
 function isReferencesPlaceholder(source: string): boolean {

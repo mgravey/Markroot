@@ -256,7 +256,8 @@ entry and cite its key instead.
 
 ### Placing the bibliography
 
-The references list is added at the end of the document. To place it elsewhere, add an empty div:
+The references list is added at the end of the document, under a final `# References` (or `# Bibliography`) heading
+if the document ends with one, otherwise under its own "References" heading. To place it elsewhere, add an empty div:
 
 ```markdown
 # References {.unnumbered}
