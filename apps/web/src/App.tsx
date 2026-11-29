@@ -428,6 +428,7 @@ export function App() {
 
   const visible = usePageVisible();
   const knownCitationKeys = useMemo(() => new Set(citations.map((record) => record.key)), [citations]);
+  const openComments = comments?.threads.filter((thread) => thread.status === 'open').length ?? 0;
   const agentState = useMemo(
     () =>
       agentTabState({
@@ -438,8 +439,9 @@ export function App() {
         citedKeys: statistics?.document.uniqueCitationKeys,
         knownKeys: knownCitationKeys,
         warnings: rendered?.warnings ?? EMPTY_WARNINGS,
+        openComments,
       }),
-    [rootName, snapshot, selection, visible, statistics, knownCitationKeys, rendered?.warnings],
+    [rootName, snapshot, selection, visible, statistics, knownCitationKeys, rendered?.warnings, openComments],
   );
   const agentTools = createAgentTools({
     snapshot: () => session?.snapshot(),
@@ -459,6 +461,7 @@ export function App() {
       const current = snapshotRef.current;
       return current ? searchDocument(current, query).length : 0;
     },
+    comments: commentState,
   });
   useWebMcpTools([...agentTools, agentStateTool(() => agentState)], Boolean(session));
   const agent = useAgentChannel({

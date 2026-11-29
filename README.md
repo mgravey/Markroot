@@ -58,7 +58,7 @@ Vitest includes deterministic jsdom tests for serialized saves, document replace
 
 `pnpm check` runs dependency boundaries, Prettier, ESLint, strict TypeScript checks, tests with coverage thresholds, and the production build. Use `pnpm format` to fix formatting, `pnpm lint` for type-aware promise/assertion checks and React hook rules, or `pnpm vitest run --coverage` for the per-file V8 text coverage table and HTML reports in `coverage/`. Workspace boundaries check imports, re-exports, private paths, cycles, and unused `@markroot/*` declarations.
 
-Open the local HTTPS/localhost URL in a Chromium desktop browser (Chrome, Edge, Opera, Vivaldi or Arc). Firefox, Safari and mobile browsers do not currently expose the required directory picker API; `AGENTS.md` tracks this so support can be revisited when that changes.
+Open the local HTTPS/localhost URL in a Chromium desktop browser (Chrome, Edge, Opera, Vivaldi or Arc). Firefox and Safari lack the required directory picker. Chrome on Android exposes it, but Markroot's full workflow there is unverified. See `AGENTS.md` for the browser support check.
 
 AI commit suggestions additionally require the Chrome Prompt API, compatible desktop hardware, an unmetered connection, and at least 22 GB free on the volume containing the Chrome profile. The feature is disabled by default. Selecting it in Settings immediately asks Chrome to create a local session, which triggers Gemini Nano's browser-managed download when needed and reports preparation progress inline. Chrome API rejections are shown as red errors; a slow download is never treated as a failure based only on elapsed time. This browser component download may not appear in the page's DevTools Network panel; inspect `chrome://on-device-internals` for authoritative model status. Only the candidate Git diff is processed by the on-device model, and Markroot does not use a cloud fallback.
 
@@ -79,6 +79,8 @@ Commit `.markroot/comments/` alongside your documents to share comments across b
 ## Working with AI agents
 
 Give a writing agent (Claude, Codex, …) the address of the agent guide: `https://www.mgravey.com/markroot/agent-guide.md`, or **Guide for AI agents** on the welcome screen and in Settings, which has a copy button. It tells the agent how to lay out the folder, write front matter, figures, tables, cross-references and citations, read and answer review comments, and what Markroot's preview and exports do not support. Markroot reloads files the agent changes while they are open. If you turn on **Settings → Let AI agents talk to this tab**, the agent can also see which document and selection you have open, and ask Markroot to open, save or export a document (PDF, HTML, DOCX) through files in `.markroot/agent/`, with no extension or local server. The source is [`apps/web/public/agent-guide.md`](./apps/web/public/agent-guide.md).
+
+While Markroot is listening, agents can list review threads, add a comment by quoting saved source text, and reply by thread ID. Markroot writes the Git-tracked sidecars and updates the open document's Comments panel.
 
 See [DOCUMENTATION.md](./DOCUMENTATION.md) for architecture, formats, limitations, and test guidance.
 

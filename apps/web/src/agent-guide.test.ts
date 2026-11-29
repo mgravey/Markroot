@@ -9,7 +9,7 @@ import { BrowserDocumentExporter } from '@markroot/export';
 import { BasicDocumentEngine, quartoExportSource } from '@markroot/rendering';
 import { MemoryWorkspace } from '@markroot/workspace';
 import { AgentChannel, AgentToolError } from './agent-channel.js';
-import { createAgentHandlers } from './agent-tools.js';
+import { agentTabState, createAgentHandlers } from './agent-tools.js';
 
 // The guide served at /agent-guide.md is handed to AI agents. Its examples must keep working in Markroot.
 const guide = await readFile(new URL('../public/agent-guide.md', import.meta.url), 'utf8');
@@ -157,6 +157,15 @@ describe('agent guide', () => {
       exportBusy: () => false,
       notify: () => undefined,
       search: () => 0,
+      comments: {
+        createAgentComment: async () => {
+          throw new Error('Unexpected comment write');
+        },
+        replyToAgentThread: async () => {
+          throw new Error('Unexpected reply');
+        },
+        listAgentThreads: async () => locateComments('', []),
+      },
     });
     const documented = [...channelSection.matchAll(/^\| `([a-z]+)` \|/gm)].map((match) => match[1]);
     expect(documented).toEqual(['state', ...Object.keys(tools)]);
@@ -166,17 +175,27 @@ describe('agent guide', () => {
     const channel = new AgentChannel({
       workspace,
       handlers: () => tools,
-      state: () => ({
-        project: 'p',
-        visible: true,
-        document: null,
-        diagnostics: { unresolvedCitations: [], warnings: [] },
-      }),
+      state: () =>
+        agentTabState({
+          project: 'p',
+          visible: true,
+          snapshot: new DocumentSession(workspacePath('paper.qmd'), 'Text.').snapshot(),
+          selection: { from: 0, to: 0 },
+          citedKeys: undefined,
+          knownKeys: new Set(),
+          warnings: [],
+          openComments: 2,
+        }),
     });
     await channel.start();
-    const published = JSON.parse(await workspace.readFile(workspacePath('.markroot/agent/state.json'))) as object;
-    const example = JSON.parse(state!.replaceAll('…', '')) as object;
+    const published = JSON.parse(await workspace.readFile(workspacePath('.markroot/agent/state.json'))) as {
+      document: object;
+      tools: string[];
+    };
+    const example = JSON.parse(state!.replaceAll('…', '')) as typeof published;
     expect(Object.keys(published).sort()).toEqual(Object.keys(example).sort());
+    expect(Object.keys(published.document).sort()).toEqual(Object.keys(example.document).sort());
+    expect(published.tools).toEqual(example.tools);
     expect(Object.keys(JSON.parse(request!.replaceAll('…', '')) as object)).toEqual(['session', 'tool', 'args']);
 
     const codes = new Set<string>();
@@ -190,7 +209,17 @@ describe('agent guide', () => {
     await record(() => tools.export!({ format: 'pdf' }));
     await record(() => tools.open!({ path: 'x.md' }));
     await record(() => tools.notify!({}));
-    for (const code of [...codes, 'invalid-json', 'stale-session', 'unknown-tool', 'busy', 'export-failed'])
+    for (const code of [
+      ...codes,
+      'invalid-json',
+      'stale-session',
+      'unknown-tool',
+      'busy',
+      'export-failed',
+      'text-not-found',
+      'ambiguous-text',
+      'thread-not-found',
+    ])
       expect(channelSection).toContain(`\`${code}\``);
   });
 });

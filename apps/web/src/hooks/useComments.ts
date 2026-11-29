@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AuthorIdentity, SourceRange, WorkspacePath } from '@markroot/core';
+import { errorName, type AuthorIdentity, type SourceRange, type WorkspacePath } from '@markroot/core';
 import type { DocumentSession, DocumentSnapshot } from '@markroot/document';
 import {
   CommentStore,
   commentRevision,
   createSelector,
   locateComments,
+  parseComments,
   type BrokenCommentThread,
   type CommentThread,
 } from '@markroot/comments';
 import type { IsomorphicGitRepository } from '@markroot/git';
 import type { GuardedWorkspace } from '@markroot/workspace';
+import { AgentToolError } from '../agent-channel.js';
 import { useEvent } from './useEvent.js';
 
 type CommentOperation = (
@@ -75,7 +77,7 @@ export function useComments({
       path: WorkspacePath,
     ) => {
       legacy.current = migration;
-      setThreads([...sidecars, ...migration.filter((thread) => !sidecars.some((item) => item.id === thread.id))]);
+      setThreads(withLegacy(sidecars, migration));
       const notice = brokenCommentsNotice(broken, path);
       brokenShown.current = notice ?? '';
       return notice;
@@ -114,32 +116,141 @@ export function useComments({
     };
   }, [store, session, reload, reportReloadError]);
 
-  async function change(operation: CommentOperation) {
-    if (!store || !workspace || !session || writeBusy.current || reviewing) return;
+  async function write<T>(
+    commentStore: CommentStore,
+    operation: () => Promise<{ path?: WorkspacePath; result: T }>,
+    uiNotice = false,
+  ): Promise<T> {
+    const context = loadRequest.current;
+    refreshRequest.current += 1;
     writeBusy.current = true;
-    loadRequest.current += 1;
     setBusy(true);
     try {
-      // New anchors and resolutions refer to text that has actually been persisted.
-      const current = session.snapshot().dirty ? await saveDocument() : session.snapshot();
-      if (!current) return;
-      if ((await workspace.readFile(current.path)) !== current.source)
-        throw new Error('The document changed outside Markroot. Reload it before commenting.');
-      const commit = git ? ((await git.history(1).catch(() => []))[0]?.oid ?? null) : null;
-      await operation(store, current, await commentRevision(current.source, commit));
-      const loaded = await store.loadWithIssues(current.path);
-      setThreads(loaded.threads);
-      const notice = brokenCommentsNotice(loaded.broken, current.path);
-      brokenShown.current = notice ?? '';
-      setNotice(`Comment saved. Stage its YAML files in Git to include it in a commit.${notice ? ` ${notice}` : ''}`);
+      const { path, result } = await operation();
+      if (!path) return result;
+      if (context === loadRequest.current && session?.snapshot().path === path) {
+        try {
+          const loaded = await commentStore.loadWithIssues(path, legacy.current);
+          if (context === loadRequest.current) {
+            setThreads(loaded.threads);
+            const notice = brokenCommentsNotice(loaded.broken, path);
+            brokenShown.current = notice ?? '';
+            if (uiNotice)
+              setNotice(
+                `Comment saved. Stage its YAML files in Git to include it in a commit.${notice ? ` ${notice}` : ''}`,
+              );
+          }
+        } catch (error) {
+          // The sidecar write succeeded. A refresh failure must not cause a duplicate on retry.
+          reportError(error);
+        }
+      }
       onCommentsWritten();
-    } catch (error) {
-      reportError(error);
+      return result;
     } finally {
       writeBusy.current = false;
       setBusy(false);
     }
   }
+
+  async function revisionOf(source: string) {
+    const commit = git ? ((await git.history(1).catch(() => []))[0]?.oid ?? null) : null;
+    return commentRevision(source, commit);
+  }
+
+  async function change(operation: CommentOperation) {
+    if (!store || !workspace || !session || writeBusy.current || reviewing) return;
+    try {
+      await write(
+        store,
+        async () => {
+          // New anchors and resolutions refer to text that has actually been persisted.
+          const current = session.snapshot().dirty ? await saveDocument() : session.snapshot();
+          if (!current) return { result: undefined };
+          if ((await workspace.readFile(current.path)) !== current.source)
+            throw new Error('The document changed outside Markroot. Reload it before commenting.');
+          await operation(store, current, await revisionOf(current.source));
+          return { path: current.path, result: undefined };
+        },
+        true,
+      );
+    } catch (error) {
+      reportError(error);
+    }
+  }
+
+  function agentStore() {
+    if (!store || !workspace) throw new AgentToolError('not-found', 'No workspace is open.');
+    if (writeBusy.current || reviewing)
+      throw new AgentToolError('busy', 'Finish the comment write or close the comparison before changing comments.');
+    return store;
+  }
+
+  async function readSaved(path: WorkspacePath): Promise<string> {
+    if (!workspace) throw new AgentToolError('not-found', 'No workspace is open.');
+    try {
+      return await workspace.readFile(path);
+    } catch (error) {
+      if (isMissing(error)) throw new AgentToolError('not-found', `${path} is not in the folder.`);
+      throw error;
+    }
+  }
+
+  const createAgentComment = useEvent(
+    async (path: WorkspacePath, selectRange: (source: string) => SourceRange, body: string, author: AuthorIdentity) => {
+      const commentStore = agentStore();
+      const needsSave = () =>
+        new AgentToolError('unsaved-changes', `Save ${path} in Markroot before adding a comment.`);
+      const open = session?.path === path ? session : undefined;
+      function checkOpenSource(source: string) {
+        const current = open?.snapshot();
+        if (current?.dirty) throw needsSave();
+        if (current && current.source !== source)
+          throw new AgentToolError('failed', `The saved source of ${path} changed. Reload it before commenting.`);
+      }
+      return write(commentStore, async () => {
+        if (open?.snapshot().dirty) throw needsSave();
+        const source = await readSaved(path);
+        if (parseComments(source).cleanSource !== source) throw needsSave();
+        checkOpenSource(source);
+        const range = selectRange(source);
+        const revision = await revisionOf(source);
+        checkOpenSource(source);
+        const threadId = await commentStore.create(path, source, range, body, author, revision);
+        return { path, result: { threadId, document: path, ...range } };
+      });
+    },
+  );
+
+  const replyToAgentThread = useEvent(async (id: string, body: string, author: AuthorIdentity) => {
+    const commentStore = agentStore();
+    const notFound = () =>
+      new AgentToolError(
+        'thread-not-found',
+        `No available comment thread has ID ${id}. Save embedded comments in Markroot before replying.`,
+      );
+    return write(commentStore, async () => {
+      const path = await commentStore.threadDocument(id);
+      if (!path) throw notFound();
+      try {
+        await commentStore.reply(path, id, body, author);
+      } catch (error) {
+        if (isMissing(error)) throw notFound();
+        throw error;
+      }
+      return { path, result: { threadId: id, document: path } };
+    });
+  });
+
+  const listAgentThreads = useEvent(async (path: WorkspacePath) => {
+    if (!store) throw new AgentToolError('not-found', 'No workspace is open.');
+    const current = session?.snapshot();
+    const open = current?.path === path ? current : undefined;
+    const { cleanSource, threads: migration } = open
+      ? { cleanSource: open.source, threads: legacy.current }
+      : parseComments(await readSaved(path));
+    return locateComments(cleanSource, await store.load(path, migration));
+  });
 
   const add = useEvent(async () => {
     if (!snapshot || selection.to <= selection.from || !body.trim()) return;
@@ -214,7 +325,18 @@ export function useComments({
     reply,
     setStatus,
     remove,
+    createAgentComment,
+    replyToAgentThread,
+    listAgentThreads,
   };
+}
+
+function withLegacy(sidecars: readonly CommentThread[], legacy: readonly CommentThread[]): readonly CommentThread[] {
+  return [...sidecars, ...legacy.filter((thread) => !sidecars.some((item) => item.id === thread.id))];
+}
+
+function isMissing(error: unknown): boolean {
+  return errorName(error) === 'MarkrootError' && (error as { code?: string }).code === 'NOT_FOUND';
 }
 
 export function brokenCommentsNotice(broken: readonly BrokenCommentThread[], path: WorkspacePath): string | undefined {

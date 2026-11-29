@@ -36,6 +36,7 @@ export interface AgentTabState {
 export interface AgentDocumentState {
   readonly path: string;
   readonly dirty: boolean;
+  readonly comments: { readonly open: number };
   readonly selection: {
     readonly from: number;
     readonly to: number;

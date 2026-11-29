@@ -26,6 +26,7 @@ function setup(overrides: Partial<AgentToolDependencies> = {}) {
     exportBusy: () => false,
     notify: vi.fn(),
     search: vi.fn(() => 2),
+    comments: { createAgentComment: vi.fn(), replyToAgentThread: vi.fn(), listAgentThreads: vi.fn() },
     ...overrides,
   };
   const definitions = createAgentTools(deps);
@@ -52,11 +53,17 @@ describe('agentTabState', () => {
       citedKeys: ['known', 'missing'],
       knownKeys: new Set(['known']),
       warnings: ['Local image not found: a.png'],
+      openComments: 2,
     });
     expect(state).toEqual({
       project: 'paper',
       visible: false,
-      document: { path: 'paper.qmd', dirty: false, selection: { from: 9, to: 14, line: 3, column: 1, text: 'Text ' } },
+      document: {
+        path: 'paper.qmd',
+        dirty: false,
+        selection: { from: 9, to: 14, line: 3, column: 1, text: 'Text ' },
+        comments: { open: 2 },
+      },
       diagnostics: { unresolvedCitations: ['missing'], warnings: ['Local image not found: a.png'] },
     });
   });
@@ -70,6 +77,7 @@ describe('agentTabState', () => {
       citedKeys: undefined,
       knownKeys: new Set(),
       warnings: [],
+      openComments: 0,
     });
     expect(state.document).toBeNull();
     expect(state.diagnostics.unresolvedCitations).toEqual([]);
