@@ -162,6 +162,15 @@ describe('SourceEditor', () => {
     expect(onSelection).toHaveBeenLastCalledWith({ from: 0, to: 0 });
   });
 
+  it('selects the requested source range across CRLF line breaks', () => {
+    const source = '# Title\r\n\r\nSelect this.\r\n';
+    const { view, render } = mount({ value: source });
+    const from = source.indexOf('Select');
+    render({ selectionTarget: { from, to: from + 'Select this'.length } });
+    expect(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to)).toBe('Select this');
+    expect(view.hasFocus).toBe(true);
+  });
+
   it('pastes known workspace paths relative to the open Markdown document', () => {
     const initial = '[Figure]()';
     const { view, onChange } = mount({ value: initial, workspacePaths: [workspacePath('assets/my figure.png')] });

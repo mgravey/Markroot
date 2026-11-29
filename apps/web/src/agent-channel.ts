@@ -15,6 +15,9 @@ export const AGENT_HEARTBEAT_MS = 5000;
 const MIN_STATE_INTERVAL_MS = 1000;
 /** A request that is still not valid JSON after this many checks is answered with an error. */
 const MAX_PARSE_ATTEMPTS = 3;
+const RESPONSE_LIFETIME_MS = 10 * 60 * 1000;
+const RESPONSE_PRUNE_INTERVAL_MS = 30 * 1000;
+const REQUEST_COOLDOWN_MS = 3000;
 const REQUEST_FILE = /^([A-Za-z0-9_-]{1,64})\.json$/;
 const BUILT_IN_TOOLS = ['state'] as const;
 
@@ -36,6 +39,9 @@ export interface AgentTabState {
 export interface AgentDocumentState {
   readonly path: string;
   readonly dirty: boolean;
+  readonly version: string | null;
+  readonly externalChange: 'conflict' | null;
+  readonly rendered: boolean;
   readonly selection: {
     readonly from: number;
     readonly to: number;
@@ -60,6 +66,19 @@ export class AgentToolError extends Error {
     super(message);
     this.name = 'AgentToolError';
   }
+}
+
+/** Each transport keeps a limiter for its own session. Check before showing a request notice. */
+export function agentRateLimit(now: () => number = Date.now): (tool: string) => void {
+  const nextAllowed = new Map<string, number>();
+  return (tool) => {
+    if (tool !== 'open' && tool !== 'notify') return;
+    const time = now();
+    const remaining = (nextAllowed.get(tool) ?? time) - time;
+    if (remaining > 0)
+      throw new AgentToolError('rate-limited', `"${tool}" can run once every 3 seconds. Retry in ${remaining} ms.`);
+    nextAllowed.set(tool, time + REQUEST_COOLDOWN_MS);
+  };
 }
 
 export type AgentArgs = Readonly<Record<string, unknown>>;
@@ -92,16 +111,19 @@ export class AgentChannel {
   /** Requests must quote this; requests left over from an earlier session are refused. */
   readonly session: string;
   private readonly now: () => number;
+  private readonly limit: (tool: string) => void;
   private readonly attempts = new Map<string, number>();
   private readonly running = new Map<string, Promise<void>>();
   private readonly runningTools = new Map<string, string>();
   private lastState = '';
   private lastWrite = Number.NEGATIVE_INFINITY;
+  private lastPrune = Number.NEGATIVE_INFINITY;
   private closed = false;
 
   constructor(private readonly options: ChannelOptions) {
     this.session = options.session ?? crypto.randomUUID();
     this.now = options.now ?? Date.now;
+    this.limit = agentRateLimit(this.now);
   }
 
   /** Prepares the folder: keeps it out of Git, explains itself, and drops responses from earlier sessions. */
@@ -132,6 +154,8 @@ export class AgentChannel {
   /** Starts every new request; long ones (exports) keep running while later checks continue. */
   async poll(): Promise<void> {
     if (this.closed) return;
+    await this.pruneResponses();
+    if (this.closed) return;
     const { workspace } = this.options;
     let entries: readonly { readonly path: WorkspacePath; readonly kind: string }[];
     try {
@@ -154,6 +178,31 @@ export class AgentChannel {
         this.runningTools.delete(id);
       });
       this.running.set(id, task);
+    }
+  }
+
+  private async pruneResponses(): Promise<void> {
+    const now = this.now();
+    if (now - this.lastPrune < RESPONSE_PRUNE_INTERVAL_MS) return;
+    this.lastPrune = now;
+    const { workspace } = this.options;
+    const entries = await workspace.listFiles(AGENT_RESPONSES).catch(() => []);
+    for (const entry of entries) {
+      if (this.closed) return;
+      const id = REQUEST_FILE.exec(entry.path.slice(AGENT_RESPONSES.length + 1))?.[1];
+      if (entry.kind !== 'file' || !id || this.running.has(id)) continue;
+      try {
+        const response: unknown = JSON.parse(new TextDecoder().decode(await workspace.readBytes(entry.path)));
+        if (
+          !this.closed &&
+          isRecord(response) &&
+          typeof response.finishedAt === 'string' &&
+          Date.parse(response.finishedAt) < now - RESPONSE_LIFETIME_MS
+        )
+          await workspace.remove(entry.path);
+      } catch {
+        // A response can disappear when the agent reads it or be temporarily unavailable.
+      }
     }
   }
 
@@ -213,6 +262,7 @@ export class AgentChannel {
         else {
           const handler = this.options.handlers()[tool];
           if (!handler) throw new AgentToolError('unknown-tool', `Unknown tool "${tool}".`);
+          this.limit(tool);
           this.options.onRequest?.(tool, args);
           result = await handler(args);
         }

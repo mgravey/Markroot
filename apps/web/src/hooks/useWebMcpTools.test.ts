@@ -61,6 +61,23 @@ describe('useWebMcpTools', () => {
     hook.unmount();
   });
 
+  it('keeps the rate limit across renders and resets it for another folder', async () => {
+    const registered = stubContext();
+    const tools = [tool('notify', () => 'shown')];
+    const scope = {};
+    const hook = mountHook((folder: object) => useWebMcpTools(tools, true, folder), scope);
+    try {
+      const execute = registered[0]![0].execute;
+      expect(await execute({})).toBe('shown');
+      hook.render(scope);
+      await expect(execute({})).rejects.toThrow('rate-limited');
+      hook.render({});
+      expect(await execute({})).toBe('shown');
+    } finally {
+      hook.unmount();
+    }
+  });
+
   it('does nothing without WebMCP or when disabled', () => {
     const hook = mountHook(({ tools }: { tools: readonly AgentTool[] }) => useWebMcpTools(tools), {
       tools: [tool('open', () => undefined)],

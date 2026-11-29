@@ -152,11 +152,14 @@ describe('agent guide', () => {
       documentPaths: () => [],
       openFile: async () => undefined,
       goToLine: () => undefined,
+      selectRange: () => undefined,
       save: async () => undefined,
       exportDocument: async () => ({ ok: false, message: '' }),
       exportBusy: () => false,
       notify: () => undefined,
       search: () => 0,
+      checkDisk: async () => undefined,
+      checkState: () => undefined,
     });
     const documented = [...channelSection.matchAll(/^\| `([a-z]+)` \|/gm)].map((match) => match[1]);
     expect(documented).toEqual(['state', ...Object.keys(tools)]);
@@ -169,14 +172,24 @@ describe('agent guide', () => {
       state: () => ({
         project: 'p',
         visible: true,
-        document: null,
+        document: {
+          path: 'paper.qmd',
+          dirty: false,
+          version: 'v1',
+          externalChange: null,
+          rendered: true,
+          selection: { from: 0, to: 0, line: 1, column: 1, text: '' },
+        },
         diagnostics: { unresolvedCitations: [], warnings: [] },
       }),
     });
     await channel.start();
-    const published = JSON.parse(await workspace.readFile(workspacePath('.markroot/agent/state.json'))) as object;
-    const example = JSON.parse(state!.replaceAll('…', '')) as object;
+    const published = JSON.parse(await workspace.readFile(workspacePath('.markroot/agent/state.json'))) as {
+      document: object;
+    };
+    const example = JSON.parse(state!.replaceAll('…', '')) as { document: object };
     expect(Object.keys(published).sort()).toEqual(Object.keys(example).sort());
+    expect(Object.keys(published.document).sort()).toEqual(Object.keys(example.document).sort());
     expect(Object.keys(JSON.parse(request!.replaceAll('…', '')) as object)).toEqual(['session', 'tool', 'args']);
 
     const codes = new Set<string>();
@@ -190,7 +203,18 @@ describe('agent guide', () => {
     await record(() => tools.export!({ format: 'pdf' }));
     await record(() => tools.open!({ path: 'x.md' }));
     await record(() => tools.notify!({}));
-    for (const code of [...codes, 'invalid-json', 'stale-session', 'unknown-tool', 'busy', 'export-failed'])
+    await record(() => tools.check!({ path: 'paper.qmd' }));
+    for (const code of [
+      ...codes,
+      'invalid-json',
+      'stale-session',
+      'unknown-tool',
+      'busy',
+      'export-failed',
+      'text-not-found',
+      'timeout',
+      'rate-limited',
+    ])
       expect(channelSection).toContain(`\`${code}\``);
   });
 });

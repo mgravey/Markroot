@@ -105,6 +105,60 @@ describe('agent channel', () => {
     expect(await exists('.markroot/agent/requests/a1.json')).toBe(false);
   });
 
+  it('limits open and notify independently and announces only admitted requests', async () => {
+    const open = vi.fn(() => 'opened');
+    const notify = vi.fn(() => 'shown');
+    const { channel, request, response, advance, onRequest } = setup({ open, notify });
+    await channel.start();
+    for (const tool of ['open', 'notify']) {
+      await request(`${tool}-1`, { session: 'session-1', tool });
+      await request(`${tool}-2`, { session: 'session-1', tool });
+    }
+    await channel.poll();
+    await channel.idle();
+    expect(open).toHaveBeenCalledOnce();
+    expect(notify).toHaveBeenCalledOnce();
+    expect(onRequest).toHaveBeenCalledTimes(2);
+    expect(await response('open-2')).toMatchObject({
+      error: { code: 'rate-limited', message: expect.stringContaining('3000 ms') },
+    });
+    expect(await response('notify-2')).toMatchObject({ error: { code: 'rate-limited' } });
+    advance(2999);
+    await request('open-3', { session: 'session-1', tool: 'open' });
+    await channel.poll();
+    await channel.idle();
+    expect(await response('open-3')).toMatchObject({ error: { message: expect.stringContaining('1 ms') } });
+    advance(1);
+    await request('open-4', { session: 'session-1', tool: 'open' });
+    await channel.poll();
+    await channel.idle();
+    expect(await response('open-4')).toMatchObject({ ok: true, result: 'opened' });
+  });
+
+  it('prunes responses older than ten minutes at most once every thirty seconds without requests', async () => {
+    const { workspace, channel, request, advance, exists } = setup();
+    const list = vi.spyOn(workspace, 'listFiles');
+    await channel.start();
+    await request('old', { session: 'session-1', tool: 'state' });
+    await channel.poll();
+    await channel.idle();
+    advance(600_000);
+    await request('fresh', { session: 'session-1', tool: 'state' });
+    await channel.poll();
+    await channel.idle();
+    const root = '.markroot/agent/responses';
+    expect(await exists(`${root}/old.json`)).toBe(true);
+    list.mockClear();
+    advance(29_999);
+    await channel.poll();
+    expect(list).not.toHaveBeenCalledWith(root);
+    advance(1);
+    await channel.poll();
+    expect(list).toHaveBeenCalledWith(root);
+    expect(await exists(`${root}/old.json`)).toBe(false);
+    expect(await exists(`${root}/fresh.json`)).toBe(true);
+  });
+
   it('answers the built-in state tool without a handler', async () => {
     const { channel, request, response } = setup();
     await channel.start();

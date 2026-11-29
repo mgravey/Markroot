@@ -11,6 +11,7 @@ import {
   type AgentToolHandler,
 } from './agent-channel.js';
 import type { ExportOutcome } from './hooks/useExport.js';
+import { createAgentCheckTools } from './agent-tools-check.js';
 
 const EXPORT_FORMATS: readonly ExportFormat[] = ['pdf', 'html', 'docx'];
 const DOCUMENT = /\.(?:md|qmd)$/i;
@@ -22,10 +23,10 @@ interface StateInput {
   readonly snapshot: DocumentSnapshot | undefined;
   readonly selection: SourceRange;
   readonly visible: boolean;
-  /** Citation keys used in the document and the keys the project (or a lookup) defines. */
-  readonly citedKeys: readonly string[] | undefined;
-  readonly knownKeys: ReadonlySet<string>;
-  readonly warnings: readonly string[];
+  readonly version: string | undefined;
+  readonly externalChange: 'conflict' | null;
+  /** Diagnostics from a render of the open source. */
+  readonly diagnostics: AgentTabState['diagnostics'] | undefined;
 }
 
 /** The tab state published in `state.json`. */
@@ -34,9 +35,9 @@ export function agentTabState({
   snapshot,
   selection,
   visible,
-  citedKeys,
-  knownKeys,
-  warnings,
+  version,
+  externalChange,
+  diagnostics,
 }: StateInput): AgentTabState {
   let document: AgentTabState['document'] = null;
   if (snapshot) {
@@ -45,6 +46,9 @@ export function agentTabState({
     document = {
       path: snapshot.path,
       dirty: snapshot.dirty,
+      version: version ?? null,
+      externalChange,
+      rendered: diagnostics !== undefined,
       selection: {
         from,
         to,
@@ -57,24 +61,25 @@ export function agentTabState({
     project,
     visible,
     document,
-    diagnostics: {
-      unresolvedCitations: (citedKeys ?? []).filter((key) => !knownKeys.has(key)),
-      warnings: [...warnings],
-    },
+    diagnostics: diagnostics ?? { unresolvedCitations: [], warnings: [] },
   };
 }
 
 export interface AgentToolDependencies {
   readonly snapshot: () => DocumentSnapshot | undefined;
   readonly documentPaths: () => readonly WorkspacePath[];
-  readonly openFile: (path: WorkspacePath) => Promise<void>;
+  readonly openFile: (path: WorkspacePath) => Promise<DocumentSnapshot | undefined>;
   readonly goToLine: (line: number) => void;
+  readonly selectRange: (range: SourceRange) => void;
   readonly save: () => Promise<unknown>;
-  readonly exportDocument: (format: ExportFormat) => Promise<ExportOutcome>;
+  readonly exportDocument: (format: ExportFormat, path: WorkspacePath) => Promise<ExportOutcome>;
   readonly exportBusy: () => boolean;
   readonly notify: (message: string) => void;
   /** Opens Markroot search on a literal phrase and returns the number of source matches. */
   readonly search: (query: string) => number;
+  readonly checkDisk: () => Promise<string | undefined>;
+  readonly checkState: () =>
+    { readonly state: AgentTabState; readonly conflictVersion: string | undefined } | undefined;
 }
 
 /**
@@ -108,10 +113,10 @@ export function createAgentTools(deps: AgentToolDependencies): readonly AgentToo
       name: 'open',
       title: 'Open a document',
       description:
-        'Shows a document to the person and optionally moves the cursor to a line. Refused while another document has unsaved edits.',
+        'Shows a document and optionally moves the cursor to a line or selects literal text. Refused while another document has unsaved edits.',
       inputSchema: {
         type: 'object',
-        properties: { path: PATH_ARG, line: { type: 'integer', minimum: 1 } },
+        properties: { path: PATH_ARG, line: { type: 'integer', minimum: 1 }, exact: { type: 'string', minLength: 1 } },
         required: ['path'],
         additionalProperties: false,
       },
@@ -119,16 +124,24 @@ export function createAgentTools(deps: AgentToolDependencies): readonly AgentToo
       async run(args) {
         const path = documentPath(args, deps);
         const line = optionalLine(args);
-        const current = deps.snapshot();
+        const exact = args.exact;
+        if (exact !== undefined && (typeof exact !== 'string' || !exact.length))
+          throw new AgentToolError('invalid-args', '"exact" must be a non-empty string.');
+        let current = deps.snapshot();
         if (current?.path !== path) {
           if (current?.dirty)
             throw new AgentToolError(
               'unsaved-changes',
               `${current.path} has unsaved edits. Ask the person to save, or send "save" first.`,
             );
-          await deps.openFile(path);
+          current = await deps.openFile(path);
+          if (current?.path !== path) throw new AgentToolError('failed', `${path} could not be opened.`);
         }
-        if (line !== undefined) deps.goToLine(line);
+        if (exact !== undefined) {
+          const range = literalRange(current.source, exact, line);
+          if (!range) throw new AgentToolError('text-not-found', `The requested text was not found in ${path}.`);
+          deps.selectRange(range);
+        } else if (line !== undefined) deps.goToLine(line);
         return { path, ...(line !== undefined ? { line } : {}) };
       },
     },
@@ -151,9 +164,9 @@ export function createAgentTools(deps: AgentToolDependencies): readonly AgentToo
     },
     {
       name: 'export',
-      title: 'Export the open document',
+      title: 'Export a document',
       description:
-        "Exports the open document with Markroot's Pandoc/Typst engine and writes the file beside it. Unsaved edits are included.",
+        "Exports a document with Markroot's Pandoc/Typst engine and writes the file beside it. Unsaved edits are included for the open document.",
       inputSchema: {
         type: 'object',
         properties: { format: { type: 'string', enum: EXPORT_FORMATS }, path: PATH_ARG },
@@ -167,20 +180,16 @@ export function createAgentTools(deps: AgentToolDependencies): readonly AgentToo
         if (typeof format !== 'string' || !EXPORT_FORMATS.includes(format as ExportFormat))
           throw new AgentToolError('invalid-args', '"format" must be "pdf", "html" or "docx".');
         const current = deps.snapshot();
-        if (!current) throw new AgentToolError('no-document', 'No document is open. Send "open" first.');
-        if (args.path !== undefined && documentPath(args, deps) !== current.path)
-          throw new AgentToolError(
-            'not-open',
-            `Only the open document (${current.path}) can be exported. Send "open" first.`,
-          );
+        const path = args.path === undefined ? current?.path : documentPath(args, deps);
+        if (!path) throw new AgentToolError('no-document', 'No document is open. Supply a "path" to export.');
         if (deps.exportBusy()) throw new AgentToolError('busy', 'Another export is still running.');
-        const outcome = await deps.exportDocument(format as ExportFormat);
+        const outcome = await deps.exportDocument(format as ExportFormat, path);
         if (!outcome.ok) throw new AgentToolError(outcome.cancelled ? 'cancelled' : 'export-failed', outcome.message);
         return {
-          source: current.path,
+          source: path,
           format,
           output: outcome.path ?? outcome.filename,
-          includesUnsavedEdits: current.dirty,
+          includesUnsavedEdits: current?.path === path && current.dirty,
         };
       },
     },
@@ -221,6 +230,7 @@ export function createAgentTools(deps: AgentToolDependencies): readonly AgentToo
         return { matchCount: deps.search(query) };
       },
     },
+    ...createAgentCheckTools(deps),
   ];
 }
 
@@ -270,4 +280,15 @@ function optionalLine(args: AgentArgs): number | undefined {
   if (typeof args.line !== 'number' || !Number.isInteger(args.line) || args.line < 1)
     throw new AgentToolError('invalid-args', '"line" must be a positive whole number.');
   return args.line;
+}
+
+function literalRange(source: string, exact: string, line = 1): SourceRange | undefined {
+  let start = 0;
+  for (let current = 1; current < line && start < source.length; current += 1) {
+    const newline = source.indexOf('\n', start);
+    start = newline === -1 ? source.length : newline + 1;
+  }
+  const preferred = source.indexOf(exact, start);
+  const from = preferred === -1 ? source.indexOf(exact) : preferred;
+  return from === -1 ? undefined : { from, to: from + exact.length };
 }

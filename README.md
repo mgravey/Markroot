@@ -80,6 +80,8 @@ Commit `.markroot/comments/` alongside your documents to share comments across b
 
 Give a writing agent (Claude, Codex, …) the address of the agent guide: `https://www.mgravey.com/markroot/agent-guide.md`, or **Guide for AI agents** on the welcome screen and in Settings, which has a copy button. It tells the agent how to lay out the folder, write front matter, figures, tables, cross-references and citations, read and answer review comments, and what Markroot's preview and exports do not support. Markroot reloads files the agent changes while they are open. If you turn on **Settings → Let AI agents talk to this tab**, the agent can also see which document and selection you have open, and ask Markroot to open, save or export a document (PDF, HTML, DOCX) through files in `.markroot/agent/`, with no extension or local server. The source is [`apps/web/public/agent-guide.md`](./apps/web/public/agent-guide.md).
 
+After changing the open document on disk, an agent can call `check` to wait for current preview diagnostics or learn that a disk change needs your attention. It can also select a passage with `open` and export another document from disk while you keep working on the current one. See [agent channel protocol](./apps/web/public/agent-guide.md#12-talking-to-the-open-markroot-tab).
+
 See [DOCUMENTATION.md](./DOCUMENTATION.md) for architecture, formats, limitations, and test guidance.
 
 ## License

@@ -36,7 +36,13 @@ import {
   X,
 } from 'lucide-react';
 import { isAbortError, type SourceRange, type WorkspacePath } from '@markroot/core';
-import { documentBlockAt, searchDocument, type DocumentBlock, type DocumentSnapshot } from '@markroot/document';
+import {
+  documentBlockAt,
+  searchDocument,
+  type DocumentBlock,
+  type DocumentSession,
+  type DocumentSnapshot,
+} from '@markroot/document';
 import { mapReviewCompareOffset, mapReviewCurrentOffset, type ReviewDraft } from '@markroot/review';
 import { defaultSettings, savePendingSession, saveSettings, type MarkrootSettings } from '@markroot/settings';
 import { SourceEditor } from './components/SourceEditor.js';
@@ -118,6 +124,7 @@ export function App() {
   const [lineInput, setLineInput] = useState('');
   const [goToLine, setGoToLine] = useState<number>();
   const [selection, setSelection] = useState<SourceRange>({ from: 0, to: 0 });
+  const [agentSelection, setAgentSelection] = useState<SourceRange>();
   const [sourceCursorTarget, setSourceCursorTarget] = useState<number>();
   const [notice, setNotice] = useState<string>();
   const [trackChangesOpen, setTrackChangesOpen] = useState(false);
@@ -184,6 +191,7 @@ export function App() {
       setOutlineOpen(false);
       setPreviewAnchor(undefined);
       setSourceCursorTarget(undefined);
+      setAgentSelection(undefined);
       setSelection({ from: 0, to: 0 });
       scroll.set({ target: undefined, progress: 0, origin: 'command', alignment: 'reveal' });
       reattachViewer();
@@ -191,6 +199,7 @@ export function App() {
     onDocumentOpened: useEvent(
       (path: WorkspacePath, base: string | undefined, firstBlock: string | undefined, fragment?: string) => {
         setSelection({ from: 0, to: 0 });
+        setAgentSelection(undefined);
         setGitBase(base === undefined ? undefined : { path, source: base });
         setTrackChangesOpen(false);
         resetReview();
@@ -344,7 +353,7 @@ export function App() {
       setRightMode,
       setPreviewAnchor,
     });
-  const { rendered, renderedSnapshot, renderedBaseHtml } = usePreviewRender({
+  const { rendered, renderedSnapshot, renderedCurrent, renderedBaseHtml } = usePreviewRender({
     previewSnapshot,
     workspace,
     workspacePaths,
@@ -427,7 +436,7 @@ export function App() {
   });
 
   const visible = usePageVisible();
-  const knownCitationKeys = useMemo(() => new Set(citations.map((record) => record.key)), [citations]);
+  const conflict = externalChanges.conflict?.path === snapshot?.path ? externalChanges.conflict : undefined;
   const agentState = useMemo(
     () =>
       agentTabState({
@@ -435,23 +444,75 @@ export function App() {
         snapshot,
         selection,
         visible,
-        citedKeys: statistics?.document.uniqueCitationKeys,
-        knownKeys: knownCitationKeys,
-        warnings: rendered?.warnings ?? EMPTY_WARNINGS,
+        version: externalChanges.loadedVersion,
+        externalChange: conflict ? 'conflict' : null,
+        diagnostics:
+          rendered &&
+          renderedCurrent &&
+          renderedSnapshot?.path === snapshot?.path &&
+          renderedSnapshot?.source === snapshot?.source
+            ? { unresolvedCitations: rendered.unresolvedCitations, warnings: rendered.warnings }
+            : undefined,
       }),
-    [rootName, snapshot, selection, visible, statistics, knownCitationKeys, rendered?.warnings],
+    [
+      rootName,
+      snapshot,
+      selection,
+      visible,
+      externalChanges.loadedVersion,
+      conflict,
+      rendered,
+      renderedCurrent,
+      renderedSnapshot,
+    ],
   );
+  const getAgentCheckState = useEvent((expected: DocumentSession | undefined) => {
+    if (activeSession.current !== expected) return;
+    const live = expected?.snapshot();
+    const current = agentState.document;
+    if (
+      current &&
+      (live?.revision !== snapshot?.revision ||
+        live?.dirty !== snapshot?.dirty ||
+        fileVersionRef.current !== fileVersion)
+    )
+      return {
+        state: { ...agentState, document: { ...current, rendered: false } },
+        conflictVersion: conflict?.version,
+      };
+    return { state: agentState, conflictVersion: conflict?.version };
+  });
   const agentTools = createAgentTools({
-    snapshot: () => session?.snapshot(),
+    snapshot: () => activeSession.current?.snapshot(),
     documentPaths: () => workspacePaths,
-    openFile: (path) => openFile(path),
+    openFile: async (path) => {
+      await openFile(path, undefined, false);
+      return activeSession.current?.snapshot();
+    },
     goToLine: (line) => {
       setGoToLine(undefined);
       window.setTimeout(() => setGoToLine(line), 0);
     },
+    selectRange: (range) => {
+      historyPreview.close();
+      resetReview();
+      setGoToLine(undefined);
+      setSourceCursorTarget(undefined);
+      setSelection(range);
+      setAgentSelection(range);
+      const current = activeSession.current?.snapshot();
+      const block = current && documentBlockAt(current.blocks, range.from);
+      if (block)
+        scroll.set({
+          origin: 'command',
+          alignment: 'reveal',
+          target: block.id,
+          progress: blockProgress(range.from, block),
+        });
+    },
     save: () => saveDocument(),
-    exportDocument: (format) => exports.exportDocument(format, 'workspace'),
-    exportBusy: () => exports.busy,
+    exportDocument: (format, path) => exports.exportDocument(format, 'workspace', path),
+    exportBusy: exports.isBusy,
     notify: (message) => setNotice(`AI agent: ${message}`),
     search: (query) => {
       setSearch(query);
@@ -459,8 +520,10 @@ export function App() {
       const current = snapshotRef.current;
       return current ? searchDocument(current, query).length : 0;
     },
+    checkDisk: externalChanges.checkNow,
+    checkState: () => getAgentCheckState(session),
   });
-  useWebMcpTools([...agentTools, agentStateTool(() => agentState)], Boolean(session));
+  useWebMcpTools([...agentTools, agentStateTool(() => agentState)], Boolean(workspace), workspace);
   const agent = useAgentChannel({
     enabled: settings.agentChannel && Boolean(workspace),
     workspace,
@@ -1268,6 +1331,7 @@ export function App() {
                           scrollAlignment={position.alignment}
                           cursorTarget={sourceCursorTarget}
                           goToLine={goToLine}
+                          selectionTarget={agentSelection}
                           onChange={applySource}
                           onSelection={selectSource}
                           onTrackChangeActivate={selectReviewChange}
