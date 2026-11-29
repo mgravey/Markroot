@@ -132,6 +132,8 @@ With **Settings → Let AI agents talk to this tab** on (`agentChannel`, off by 
 
 `useAgentChannel` runs the channel. One tab per folder answers, elected with the Web Lock `markroot-agent:<workspace id>`; other tabs wait and take over when it closes. Checks are driven by `workers/agent-ticker.worker.ts`, because background tabs throttle page timers to about once a minute while dedicated worker timers keep running. Turning the setting off or closing the folder removes `state.json`, so agents see that no tab is listening. Keep the guide's section 12 in sync: `agent-guide.test.ts` checks its tool table, `state.json` example keys and error codes against the code.
 
+The `review` tool uses `useReview`'s branch comparison and the same tracked changes, decisions, and Apply action as the Git panel. It reads the local branches on demand, optionally opens a clean document, and compares committed `HEAD` and `refs/heads/<branch>` for that path. The tool returns the initial `review` summary (`id`, `branch`, `path`, `pending`, `accepted`, and `rejected`). Published state updates the counts as decisions change. After Apply or cancellation, `review` is `null` and `lastReview` holds the final counts and `status` (`applied` or `cancelled`) until another review closes or the folder changes. Apply still checks the repository fingerprint and the working file against the comparison base, and puts the accepted result in the editor for saving.
+
 ## Comments
 
 Comments keep Markdown and QMD source free of application markers. A selection in either the source editor or rendered view creates a thread with an original anchor: document path, commit (when available), SHA-256 of the saved document, character offsets, selected text, and 32 characters of context on each side. The SHA-256 identifies uncommitted saved text too; the Git commit alone is not assumed to contain it.
@@ -190,6 +192,8 @@ Version 0.1 targets standard non-bare SHA-1 repositories whose root contains a `
 The File System Access adapter probes both file and directory handles when determining an entry type. Chromium's expected `TypeMismatchError` from probing `.git` as a file is treated as a signal to probe it as a directory, while genuine permission and I/O errors remain visible in the Git panel.
 
 The Git package initializes the standard browser `Buffer` implementation before evaluating isomorphic-git. This satisfies isomorphic-git's index and packed-object readers without Node.js, a backend, or a repository copy.
+
+Native Git branches in a standard SHA-1 repository with file-based refs are visible through isomorphic-git. Branch discovery reads loose refs under `.git/refs/heads` and entries in `.git/packed-refs`. When a native commit advances a packed branch, its new loose ref takes precedence. A branch created or committed in a linked worktree shares these refs and objects with the main checkout, so the main checkout can stay open in Markroot throughout the review. Opening the linked worktree itself exposes a `.git` pointer file and a separate `HEAD` and index that Markroot does not follow. Git's `reftable` backend is outside this compatibility path.
 
 ### AI-assisted explicit-save commits
 

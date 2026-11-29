@@ -157,6 +157,9 @@ describe('agent guide', () => {
       exportBusy: () => false,
       notify: () => undefined,
       search: () => 0,
+      startReview: async () => {
+        throw new AgentToolError('no-git', 'No Git repository.');
+      },
     });
     const documented = [...channelSection.matchAll(/^\| `([a-z]+)` \|/gm)].map((match) => match[1]);
     expect(documented).toEqual(['state', ...Object.keys(tools)]);
@@ -171,12 +174,17 @@ describe('agent guide', () => {
         visible: true,
         document: null,
         diagnostics: { unresolvedCitations: [], warnings: [] },
+        review: { id: 1, branch: 'agent/edit', path: 'paper.qmd', pending: 1, accepted: 0, rejected: 0 },
+        lastReview: null,
       }),
     });
     await channel.start();
-    const published = JSON.parse(await workspace.readFile(workspacePath('.markroot/agent/state.json'))) as object;
-    const example = JSON.parse(state!.replaceAll('…', '')) as object;
+    const published = JSON.parse(await workspace.readFile(workspacePath('.markroot/agent/state.json'))) as {
+      review: object;
+    };
+    const example = JSON.parse(state!.replaceAll('…', '')) as { review: object };
     expect(Object.keys(published).sort()).toEqual(Object.keys(example).sort());
+    expect(Object.keys(published.review).sort()).toEqual(Object.keys(example.review).sort());
     expect(Object.keys(JSON.parse(request!.replaceAll('…', '')) as object)).toEqual(['session', 'tool', 'args']);
 
     const codes = new Set<string>();
@@ -190,7 +198,20 @@ describe('agent guide', () => {
     await record(() => tools.export!({ format: 'pdf' }));
     await record(() => tools.open!({ path: 'x.md' }));
     await record(() => tools.notify!({}));
-    for (const code of [...codes, 'invalid-json', 'stale-session', 'unknown-tool', 'busy', 'export-failed'])
+    for (const code of [
+      ...codes,
+      'invalid-json',
+      'stale-session',
+      'unknown-tool',
+      'busy',
+      'export-failed',
+      'no-git',
+      'branch-not-found',
+      'no-changes',
+      'unsaved-changes',
+      'review-too-large',
+      'cancelled',
+    ])
       expect(channelSection).toContain(`\`${code}\``);
   });
 });

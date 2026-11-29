@@ -32,6 +32,19 @@ export interface AgentTabState {
   readonly visible: boolean;
   readonly document: AgentDocumentState | null;
   readonly diagnostics: AgentDiagnostics;
+  readonly review: AgentReviewState | null;
+  readonly lastReview: AgentReviewOutcome | null;
+}
+export interface AgentReviewState {
+  readonly id: number;
+  readonly branch: string;
+  readonly path: string;
+  readonly pending: number;
+  readonly accepted: number;
+  readonly rejected: number;
+}
+export interface AgentReviewOutcome extends AgentReviewState {
+  readonly status: 'applied' | 'cancelled';
 }
 export interface AgentDocumentState {
   readonly path: string;

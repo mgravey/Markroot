@@ -17,6 +17,8 @@ const tabState: AgentTabState = {
   visible: true,
   document: null,
   diagnostics: { unresolvedCitations: [], warnings: [] },
+  review: null,
+  lastReview: null,
 };
 
 function setup(handlers: AgentHandlers = {}, tab: () => AgentTabState = () => tabState) {
@@ -88,6 +90,19 @@ describe('agent channel', () => {
     expect(await channel.publish()).toBe(false);
     advance(AGENT_HEARTBEAT_MS);
     expect(await channel.publish()).toBe(true);
+  });
+
+  it('publishes active review counts and retains the final outcome after closing the review', async () => {
+    const review = { id: 1, branch: 'agent/edit', path: 'paper.md', pending: 2, accepted: 0, rejected: 0 };
+    let tab: AgentTabState = { ...tabState, review };
+    const { channel, advance, state } = setup({}, () => tab);
+    await channel.start();
+    expect(await state()).toMatchObject({ review, lastReview: null });
+    const result = { ...review, pending: 0, accepted: 1, rejected: 1, status: 'applied' } as const;
+    tab = { ...tab, review: null, lastReview: result };
+    advance(1000);
+    await channel.publish();
+    expect(await state()).toMatchObject({ review: null, lastReview: result });
   });
 
   it('runs a request once and answers it', async () => {

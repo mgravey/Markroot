@@ -178,7 +178,7 @@ export function App() {
       documentHistory.flush();
       historyPreview.close();
       closeCommitDialog(false);
-      resetReview();
+      resetReview('folder');
       setInspector((open) => (open === 'review' ? undefined : open));
       setTrackChangesOpen(false);
       setOutlineOpen(false);
@@ -251,6 +251,7 @@ export function App() {
     git,
     workspace,
     snapshot,
+    getSnapshot: () => activeSession.current?.snapshot(),
     scroll,
     setSelection,
     setSourceCursorTarget,
@@ -438,13 +439,27 @@ export function App() {
         citedKeys: statistics?.document.uniqueCitationKeys,
         knownKeys: knownCitationKeys,
         warnings: rendered?.warnings ?? EMPTY_WARNINGS,
+        review: reviewState.reviewProgress,
+        lastReview: reviewState.lastReview,
       }),
-    [rootName, snapshot, selection, visible, statistics, knownCitationKeys, rendered?.warnings],
+    [
+      rootName,
+      snapshot,
+      selection,
+      visible,
+      statistics,
+      knownCitationKeys,
+      rendered?.warnings,
+      reviewState.reviewProgress,
+      reviewState.lastReview,
+    ],
   );
   const agentTools = createAgentTools({
     snapshot: () => session?.snapshot(),
     documentPaths: () => workspacePaths,
-    openFile: (path) => openFile(path),
+    openFile: async (path) => {
+      await openFile(path);
+    },
     goToLine: (line) => {
       setGoToLine(undefined);
       window.setTimeout(() => setGoToLine(line), 0);
@@ -459,6 +474,11 @@ export function App() {
       const current = snapshotRef.current;
       return current ? searchDocument(current, query).length : 0;
     },
+    startReview: (branch, path) =>
+      reviewState.startAgentReview(branch, path, async () => {
+        const opened = await openFile(path);
+        return opened !== undefined && opened === activeSession.current;
+      }),
   });
   useWebMcpTools([...agentTools, agentStateTool(() => agentState)], Boolean(session));
   const agent = useAgentChannel({

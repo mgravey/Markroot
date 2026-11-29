@@ -309,9 +309,10 @@ export function useWorkspaceDocuments({
       setNotice('Wait for the comment to finish saving.');
       return;
     }
-    if (snapshot?.dirty) {
+    const current = activeSession.current?.snapshot();
+    if (current?.dirty) {
       if (!window.confirm('Discard unsaved edits and open another file?')) return;
-      await deletePendingSession(pendingWorkspace(), snapshot.path).catch(() => undefined);
+      await deletePendingSession(pendingWorkspace(), current.path).catch(() => undefined);
     }
     onDocumentLoading();
     sessionSubscription.current?.();
@@ -380,6 +381,7 @@ export function useWorkspaceDocuments({
           .filter(Boolean)
           .join(' ') || undefined,
       );
+      return next;
     } catch (error) {
       reportError(error);
     }

@@ -26,6 +26,7 @@ function setup(overrides: Partial<AgentToolDependencies> = {}) {
     exportBusy: () => false,
     notify: vi.fn(),
     search: vi.fn(() => 2),
+    startReview: vi.fn(async (branch, path) => ({ id: 1, branch, path, pending: 2, accepted: 0, rejected: 0 })),
     ...overrides,
   };
   const definitions = createAgentTools(deps);
@@ -52,12 +53,16 @@ describe('agentTabState', () => {
       citedKeys: ['known', 'missing'],
       knownKeys: new Set(['known']),
       warnings: ['Local image not found: a.png'],
+      review: null,
+      lastReview: null,
     });
     expect(state).toEqual({
       project: 'paper',
       visible: false,
       document: { path: 'paper.qmd', dirty: false, selection: { from: 9, to: 14, line: 3, column: 1, text: 'Text ' } },
       diagnostics: { unresolvedCitations: ['missing'], warnings: ['Local image not found: a.png'] },
+      review: null,
+      lastReview: null,
     });
   });
 
@@ -70,6 +75,8 @@ describe('agentTabState', () => {
       citedKeys: undefined,
       knownKeys: new Set(),
       warnings: [],
+      review: null,
+      lastReview: null,
     });
     expect(state.document).toBeNull();
     expect(state.diagnostics.unresolvedCitations).toEqual([]);
@@ -77,6 +84,25 @@ describe('agentTabState', () => {
 });
 
 describe('agent tools', () => {
+  it('starts branch review for the open document or a validated explicit path', async () => {
+    const { tools, deps } = setup();
+    await expect(tools.review!({ branch: 'agent/edit' })).resolves.toEqual({
+      id: 1,
+      branch: 'agent/edit',
+      path: paper,
+      pending: 2,
+      accepted: 0,
+      rejected: 0,
+    });
+    await tools.review!({ branch: 'agent/edit', path: './notes/todo.md' });
+    expect(deps.startReview).toHaveBeenLastCalledWith('agent/edit', notes);
+    expect(await errorCode(() => tools.review!({}))).toBe('invalid-args');
+    expect(await errorCode(() => tools.review!({ branch: 'agent/edit', path: '../secret.md' }))).toBe('invalid-args');
+    expect(await errorCode(() => tools.review!({ branch: 'agent/edit', path: 'missing.md' }))).toBe('not-found');
+    const { tools: empty } = setup({ snapshot: () => undefined });
+    expect(await errorCode(() => empty.review!({ branch: 'agent/edit' }))).toBe('no-document');
+  });
+
   it('opens a document and moves to a line', async () => {
     const { tools, deps } = setup();
     expect(await tools.open!({ path: './notes/todo.md', line: 4 })).toEqual({ path: 'notes/todo.md', line: 4 });

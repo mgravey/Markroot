@@ -4,6 +4,7 @@ import { documentBlockAt, DocumentSession, type DocumentSnapshot } from '@markro
 import type { GitCommitSummary, IsomorphicGitRepository } from '@markroot/git';
 import { decideChange, materializeReview, materializeReviewPresentation, type ReviewDraft } from '@markroot/review';
 import type { GuardedWorkspace } from '@markroot/workspace';
+import { AgentToolError, type AgentReviewOutcome, type AgentReviewState } from '../agent-channel.js';
 import { blockProgress } from '../components/scroll-sync.js';
 import type { EditorTrackChange } from '../editor-track-changes.js';
 import type { AttributionVersion } from '../review-attribution.js';
@@ -15,6 +16,7 @@ interface Options {
   readonly git: IsomorphicGitRepository | undefined;
   readonly workspace: GuardedWorkspace | undefined;
   readonly snapshot: DocumentSnapshot | undefined;
+  readonly getSnapshot: () => DocumentSnapshot | undefined;
   readonly scroll: ScrollStore;
   readonly setSelection: (range: SourceRange) => void;
   readonly setSourceCursorTarget: (offset: number | undefined) => void;
@@ -26,11 +28,14 @@ interface Options {
   readonly onApplied: () => void;
 }
 
+type ReviewTarget = Pick<AgentReviewState, 'id' | 'branch' | 'path'>;
+
 /** Branch comparison as inline tracked changes: diffing and author lookup run in a worker, decisions stay in memory. */
 export function useReview({
   git,
   workspace,
   snapshot,
+  getSnapshot,
   scroll,
   setSelection,
   setSourceCursorTarget,
@@ -41,10 +46,13 @@ export function useReview({
   onApplied,
 }: Options) {
   const [review, setReview] = useState<ReviewDraft>();
+  const [reviewTarget, setReviewTarget] = useState<ReviewTarget>();
+  const [lastReview, setLastReview] = useState<AgentReviewOutcome | null>(null);
   const [attributionBusy, setAttributionBusy] = useState(false);
   const [activeChangeId, setActiveChangeId] = useState<string>();
   const controller = useRef<AbortController | undefined>(undefined);
   const request = useRef(0);
+  const startingAgentReview = useRef(false);
 
   useEffect(
     () => () => {
@@ -120,23 +128,36 @@ export function useReview({
     [review?.base, review?.compare],
   );
   const renderedDecisions = useMemo(() => review?.changes.map(({ id, decision }) => ({ id, decision })), [review]);
+  const reviewProgress = useMemo(
+    () => (review && reviewTarget ? summarizeReview(reviewTarget, review) : null),
+    [review, reviewTarget],
+  );
 
   /** Closes the review and cancels any running diff or author lookup. */
-  const reset = useEvent(() => {
-    controller.current?.abort();
-    controller.current = undefined;
-    request.current += 1;
-    setAttributionBusy(false);
-    setReview(undefined);
-    setActiveChangeId(undefined);
-  });
+  const reset = useEvent(
+    (
+      status: AgentReviewOutcome['status'] | 'folder' = 'cancelled',
+      progress: AgentReviewState | null = reviewProgress,
+    ) => {
+      controller.current?.abort();
+      controller.current = undefined;
+      request.current += 1;
+      setAttributionBusy(false);
+      setReview(undefined);
+      setReviewTarget(undefined);
+      setActiveChangeId(undefined);
+      if (status === 'folder') setLastReview(null);
+      else if (progress) setLastReview({ ...progress, status });
+    },
+  );
 
-  const compare = useEvent(async (ref: string) => {
-    if (!git || !snapshot) return;
-    if (snapshot.dirty) {
-      setNotice('Save the open document before starting branch review.');
-      return;
-    }
+  async function compareDocument(
+    git: IsomorphicGitRepository,
+    snapshot: DocumentSnapshot,
+    branch: string,
+    ref: string,
+  ): Promise<AgentReviewState> {
+    requireSaved(snapshot);
     // A newer comparison cancels the previous diff and author lookup.
     controller.current?.abort();
     const active = new AbortController();
@@ -144,6 +165,7 @@ export function useReview({
     const { signal } = active;
     const id = ++request.current;
     const current = () => !signal.aborted && request.current === id;
+    let opened = false;
     setAttributionBusy(false);
     setNotice('Computing branch changes…');
     try {
@@ -154,22 +176,26 @@ export function useReview({
       ]);
       throwIfAborted({ signal });
       const nextReview = await createReviewDraftInWorker(base, compared, fingerprint, { signal });
-      if (!current()) return;
+      const latest = getSnapshot();
+      if (!current() || latest?.path !== snapshot.path) throw cancelledReview();
+      requireSaved(latest);
       if (nextReview.tooLarge) {
-        setNotice(
-          `The differences between ${ref} and the current branch in ${snapshot.path} are too large to review inline. Compare smaller changes, or merge with Git and resolve the result directly.`,
+        throw new AgentToolError(
+          'review-too-large',
+          `The differences between ${branch} and the current branch in ${snapshot.path} are too large to review inline. Compare smaller changes, or merge with Git and resolve the result directly.`,
         );
-        return;
       }
       if (!nextReview.changes.length) {
-        setNotice(`${ref} has no changes for ${snapshot.path}.`);
-        return;
+        throw new AgentToolError('no-changes', `${branch} has no changes for ${snapshot.path}.`);
       }
       const firstChange = nextReview.changes[0]!;
       const firstRange =
         materializeReviewPresentation(nextReview).ranges.get(firstChange.id) ?? firstChange.compareRange;
       const reviewSnapshot = new DocumentSession(snapshot.path, compared).snapshot();
       const block = documentBlockAt(reviewSnapshot.blocks, firstChange.compareRange.from);
+      const target = { id, branch, path: snapshot.path };
+      opened = true;
+      setReviewTarget(target);
       setReview(nextReview);
       setActiveChangeId(firstChange.id);
       scroll.set({
@@ -205,8 +231,53 @@ export function useReview({
         .finally(() => {
           if (request.current === id) setAttributionBusy(false);
         });
+      return summarizeReview(target, nextReview);
     } catch (error) {
-      if (!signal.aborted) reportError(error);
+      if (!current()) throw cancelledReview();
+      throw error;
+    } finally {
+      if (!opened && controller.current === active) controller.current = undefined;
+    }
+  }
+
+  const compare = useEvent(async (ref: string) => {
+    const current = getSnapshot();
+    if (!git || !current || startingAgentReview.current) return;
+    try {
+      await compareDocument(git, current, ref, ref);
+    } catch (error) {
+      if (error instanceof AgentToolError) {
+        if (error.code !== 'cancelled') setNotice(error.message);
+      } else reportError(error);
+    }
+  });
+
+  const startAgentReview = useEvent(async (branch: string, path: WorkspacePath, open: () => Promise<boolean>) => {
+    if (startingAgentReview.current || controller.current || review)
+      throw new AgentToolError('busy', 'A branch review is already running.');
+    if (!git) throw new AgentToolError('no-git', 'The open folder does not have a supported Git repository.');
+    requireSaved(getSnapshot());
+    startingAgentReview.current = true;
+    const context = request.current;
+    try {
+      // Read local refs live because a native Git client can create a branch while the tab is open.
+      const branches = await git.branches();
+      if (context !== request.current) throw cancelledReview();
+      if (!branches.includes(branch))
+        throw new AgentToolError('branch-not-found', `No local Git branch named ${branch}.`);
+      const current = getSnapshot();
+      requireSaved(current);
+      if (current?.path !== path && !(await open())) throw cancelledReview();
+      const opened = getSnapshot();
+      if (opened?.path !== path) throw cancelledReview();
+      return await compareDocument(git, opened, branch, `refs/heads/${branch}`);
+    } catch (error) {
+      if (error instanceof AgentToolError) {
+        if (error.code !== 'cancelled') setNotice(error.message);
+      } else reportError(error);
+      throw error;
+    } finally {
+      startingAgentReview.current = false;
     }
   });
 
@@ -219,9 +290,10 @@ export function useReview({
       if ((await workspace.readFile(snapshot.path)) !== review.base)
         throw new Error('The working file changed after this review started. Reopen the comparison.');
       if (context !== request.current) return;
+      requireSaved(getSnapshot());
       const result = materializeReview(review);
-      reset();
       applySource(result, 'review');
+      reset('applied', reviewProgress);
       onApplied();
       setNotice('Review decisions applied to the working document. Save to write them.');
     } catch (error) {
@@ -275,6 +347,8 @@ export function useReview({
 
   return {
     review,
+    reviewProgress,
+    lastReview,
     presentation,
     presentedSnapshot,
     previewSnapshot,
@@ -287,11 +361,27 @@ export function useReview({
     renderedDecisions,
     reset,
     compare,
+    startAgentReview,
     apply,
     select,
     decide,
     decideAll,
   };
+}
+
+function requireSaved(snapshot: DocumentSnapshot | undefined): void {
+  if (snapshot?.dirty)
+    throw new AgentToolError('unsaved-changes', 'Save the open document before starting branch review.');
+}
+
+function cancelledReview(): AgentToolError {
+  return new AgentToolError('cancelled', 'The document or review changed before the comparison was ready.');
+}
+
+function summarizeReview(target: ReviewTarget, draft: ReviewDraft): AgentReviewState {
+  const counts = { pending: 0, accept: 0, reject: 0 };
+  for (const { decision } of draft.changes) counts[decision] += 1;
+  return { ...target, pending: counts.pending, accepted: counts.accept, rejected: counts.reject };
 }
 
 /** Reads up to 50 historical versions one at a time, then attributes changes off the main thread. */

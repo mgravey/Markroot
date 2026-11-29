@@ -10,6 +10,7 @@ import {
   type AgentTabState,
   type AgentToolHandler,
 } from './agent-channel.js';
+import { createAgentReviewTools } from './agent-tools-review.js';
 import type { ExportOutcome } from './hooks/useExport.js';
 
 const EXPORT_FORMATS: readonly ExportFormat[] = ['pdf', 'html', 'docx'];
@@ -26,6 +27,8 @@ interface StateInput {
   readonly citedKeys: readonly string[] | undefined;
   readonly knownKeys: ReadonlySet<string>;
   readonly warnings: readonly string[];
+  readonly review: AgentTabState['review'];
+  readonly lastReview: AgentTabState['lastReview'];
 }
 
 /** The tab state published in `state.json`. */
@@ -37,6 +40,8 @@ export function agentTabState({
   citedKeys,
   knownKeys,
   warnings,
+  review,
+  lastReview,
 }: StateInput): AgentTabState {
   let document: AgentTabState['document'] = null;
   if (snapshot) {
@@ -61,6 +66,8 @@ export function agentTabState({
       unresolvedCitations: (citedKeys ?? []).filter((key) => !knownKeys.has(key)),
       warnings: [...warnings],
     },
+    review,
+    lastReview,
   };
 }
 
@@ -75,6 +82,7 @@ export interface AgentToolDependencies {
   readonly notify: (message: string) => void;
   /** Opens Markroot search on a literal phrase and returns the number of source matches. */
   readonly search: (query: string) => number;
+  readonly startReview: (branch: string, path: WorkspacePath) => Promise<NonNullable<AgentTabState['review']>>;
 }
 
 /**
@@ -221,6 +229,7 @@ export function createAgentTools(deps: AgentToolDependencies): readonly AgentToo
         return { matchCount: deps.search(query) };
       },
     },
+    ...createAgentReviewTools(deps, PATH_ARG, (args) => documentPath(args, deps)),
   ];
 }
 
@@ -244,7 +253,7 @@ export function agentStateTool(state: () => AgentTabState): AgentTool {
     name: 'state',
     title: 'What the person has open',
     description:
-      'Returns the open document, the selection (with its text), unsaved-edit flag, unresolved citations and preview warnings.',
+      'Returns the open document, selection, unsaved-edit flag, citation and preview diagnostics, and branch review progress and outcome.',
     inputSchema: NO_ARGS,
     readOnly: true,
     run: () => state(),
