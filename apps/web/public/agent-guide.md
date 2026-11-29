@@ -487,7 +487,7 @@ listening: carry on with plain file edits and do not wait for answers. Example:
   "app": "Markroot",
   "session": "3f0c9a52-…",
   "heartbeatEveryMs": 5000,
-  "tools": ["state", "open", "save", "export", "notify"],
+  "tools": ["state", "open", "save", "export", "notify", "search"],
   "running": [],
   "project": "my-paper",
   "visible": true,
@@ -563,6 +563,7 @@ you cannot fix the cause yourself.
 | `save` | none | Saves the open document. `result.saved` is `false` if there was nothing to save. |
 | `export` | `format`: `"pdf"`, `"html"` or `"docx"`; optional `path` | Exports the open document with Markroot's own Pandoc/Typst engine and writes the file beside it (`result.output`). `path`, if given, must be the open document; send `open` first for another one. Unsaved edits are included. |
 | `notify` | `message` (1 to 500 characters) | Shows the message in Markroot's status line, for example "Draft of section 3 is ready for review". |
+| `search` | `query` (1 to 200 characters) | Opens Markroot's search on that literal phrase, highlights it in both panes, and returns `matchCount`. Use it to point the person at a passage. |
 
 Error codes: `invalid-json`, `invalid-request`, `stale-session`, `unknown-tool`, `invalid-args`, `not-found`,
 `no-document`, `not-open`, `unsaved-changes`, `not-saved`, `busy` (another export is running), `export-failed`,
@@ -574,3 +575,5 @@ Rules:
   writing; send one request when it helps them, such as showing the result of your edit or exporting when they asked.
 - Use `export` instead of installing Pandoc or Quarto when the person wants Markroot's output.
 - Never write `state.json` or `responses/` yourself, and never commit `.markroot/agent/`.
+- An agent running inside the browser page (WebMCP, `document.modelContext`) gets the same tools, with the same names
+  and arguments, without the files.

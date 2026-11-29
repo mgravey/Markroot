@@ -156,6 +156,7 @@ describe('agent guide', () => {
       exportDocument: async () => ({ ok: false, message: '' }),
       exportBusy: () => false,
       notify: () => undefined,
+      search: () => 0,
     });
     const documented = [...channelSection.matchAll(/^\| `([a-z]+)` \|/gm)].map((match) => match[1]);
     expect(documented).toEqual(['state', ...Object.keys(tools)]);

@@ -60,7 +60,8 @@ import { useExport } from './hooks/useExport.js';
 import { useResolvedCitations } from './hooks/useResolvedCitations.js';
 import { AgentGuideLink, agentGuideUrl } from './components/AgentGuideLink.js';
 import { useAgentChannel } from './hooks/useAgentChannel.js';
-import { agentRequestNotice, agentTabState, createAgentHandlers } from './agent-tools.js';
+import { agentHandlers, agentRequestNotice, agentStateTool, agentTabState, createAgentTools } from './agent-tools.js';
+import { useWebMcpTools } from './hooks/useWebMcpTools.js';
 import { BuildInfo } from './components/BuildInfo.js';
 import { useDocumentStatistics } from './hooks/useDocumentStatistics.js';
 import { useAiCommit } from './hooks/useAiCommit.js';
@@ -440,26 +441,34 @@ export function App() {
       }),
     [rootName, snapshot, selection, visible, statistics, knownCitationKeys, rendered?.warnings],
   );
+  const agentTools = createAgentTools({
+    snapshot: () => session?.snapshot(),
+    documentPaths: () => workspacePaths,
+    openFile: (path) => openFile(path),
+    goToLine: (line) => {
+      setGoToLine(undefined);
+      window.setTimeout(() => setGoToLine(line), 0);
+    },
+    save: () => saveDocument(),
+    exportDocument: (format) => exports.exportDocument(format, 'workspace'),
+    exportBusy: () => exports.busy,
+    notify: (message) => setNotice(`AI agent: ${message}`),
+    search: (query) => {
+      setSearch(query);
+      setFindOpen(true);
+      const current = snapshotRef.current;
+      return current ? searchDocument(current, query).length : 0;
+    },
+  });
+  useWebMcpTools([...agentTools, agentStateTool(() => agentState)], Boolean(session));
   const agent = useAgentChannel({
     enabled: settings.agentChannel && Boolean(workspace),
     workspace,
     lockName: workspace ? (workspaceIdRef.current ?? rootName) : undefined,
     state: agentState,
-    handlers: createAgentHandlers({
-      snapshot: () => session?.snapshot(),
-      documentPaths: () => workspacePaths,
-      openFile: (path) => openFile(path),
-      goToLine: (line) => {
-        setGoToLine(undefined);
-        window.setTimeout(() => setGoToLine(line), 0);
-      },
-      save: () => saveDocument(),
-      exportDocument: (format) => exports.exportDocument(format, 'workspace'),
-      exportBusy: () => exports.busy,
-      notify: (message) => setNotice(`AI agent: ${message}`),
-    }),
+    handlers: agentHandlers(agentTools),
     onRequest: (tool, args) => {
-      const message = agentRequestNotice(tool, args);
+      const message = agentRequestNotice(agentTools, tool, args);
       if (message) setNotice(message);
     },
     onError: reportError,
@@ -512,48 +521,6 @@ export function App() {
     ensureTarget();
     return scroll.subscribe(ensureTarget);
   }, [snapshot, review, reviewPreviewSnapshot, selection.from, scroll]);
-
-  useEffect(() => {
-    const context = document.modelContext;
-    if (!context?.registerTool || !session) return;
-    const lifecycle = new AbortController();
-    void Promise.resolve(
-      context.registerTool(
-        {
-          name: 'start_document_search',
-          title: 'Search the open document',
-          description:
-            'Open Markroot search, highlight a literal phrase in both panes, and return only the number of source matches. Document text is not returned.',
-          inputSchema: {
-            type: 'object',
-            properties: { query: { type: 'string', minLength: 1, maxLength: 200 } },
-            required: ['query'],
-            additionalProperties: false,
-          },
-          annotations: { readOnlyHint: false, untrustedContentHint: true },
-          execute(input) {
-            if (
-              typeof input !== 'object' ||
-              input === null ||
-              !('query' in input) ||
-              typeof input.query !== 'string' ||
-              !input.query.trim() ||
-              input.query.length > 200
-            )
-              throw new TypeError('query must be a non-empty string of at most 200 characters');
-            const query = input.query;
-            const current = snapshotRef.current;
-            if (!current) throw new Error('No document is open.');
-            setSearch(query);
-            setFindOpen(true);
-            return { matchCount: searchDocument(current, query).length };
-          },
-        },
-        { signal: lifecycle.signal },
-      ),
-    ).catch(() => undefined);
-    return () => lifecycle.abort();
-  }, [session]);
 
   const updateSettings = useCallback((next: MarkrootSettings) => {
     settingsRef.current = next;

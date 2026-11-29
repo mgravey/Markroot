@@ -2,7 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { workspacePath } from '@markroot/core';
 import { DocumentSession } from '@markroot/document';
 import { AgentToolError } from './agent-channel.js';
-import { agentRequestNotice, agentTabState, createAgentHandlers, type AgentToolDependencies } from './agent-tools.js';
+import {
+  agentHandlers,
+  agentRequestNotice,
+  agentStateTool,
+  agentTabState,
+  createAgentTools,
+  type AgentToolDependencies,
+} from './agent-tools.js';
 
 const paper = workspacePath('paper.qmd');
 const notes = workspacePath('notes/todo.md');
@@ -18,9 +25,11 @@ function setup(overrides: Partial<AgentToolDependencies> = {}) {
     exportDocument: vi.fn(async () => ({ ok: true as const, filename: 'paper.pdf', path: workspacePath('paper.pdf') })),
     exportBusy: () => false,
     notify: vi.fn(),
+    search: vi.fn(() => 2),
     ...overrides,
   };
-  return { session, deps, tools: createAgentHandlers(deps) };
+  const definitions = createAgentTools(deps);
+  return { session, deps, definitions, tools: agentHandlers(definitions) };
 }
 
 async function errorCode(run: () => unknown): Promise<string | undefined> {
@@ -142,9 +151,40 @@ describe('agent tools', () => {
 
 describe('agentRequestNotice', () => {
   it('describes requests that change what the person sees', () => {
-    expect(agentRequestNotice('open', { path: 'a.md' })).toBe('An AI agent opened a.md.');
-    expect(agentRequestNotice('save', {})).toContain('save');
-    expect(agentRequestNotice('export', { format: 'pdf' })).toBe('An AI agent asked for a PDF export.');
-    expect(agentRequestNotice('notify', { message: 'x' })).toBeUndefined();
+    const { definitions } = setup();
+    expect(agentRequestNotice(definitions, 'open', { path: 'a.md' })).toBe('An AI agent opened a.md.');
+    expect(agentRequestNotice(definitions, 'save', {})).toContain('save');
+    expect(agentRequestNotice(definitions, 'export', { format: 'pdf' })).toBe('An AI agent asked for a PDF export.');
+    expect(agentRequestNotice(definitions, 'notify', { message: 'x' })).toBeUndefined();
+    expect(agentRequestNotice(definitions, 'unknown', {})).toBeUndefined();
+  });
+});
+
+describe('agent tool definitions', () => {
+  it('describe every tool with a unique name and an object schema', () => {
+    const tools = [...setup().definitions, agentStateTool(() => ({}) as never)];
+    expect(new Set(tools.map((tool) => tool.name)).size).toBe(tools.length);
+    for (const tool of tools) {
+      expect(tool.title).not.toBe('');
+      expect(tool.description).not.toBe('');
+      expect(tool.inputSchema.type).toBe('object');
+    }
+  });
+
+  it('searches the open document', async () => {
+    const { tools, deps } = setup();
+    expect(await tools.search!({ query: 'Text' })).toEqual({ matchCount: 2 });
+    expect(deps.search).toHaveBeenCalledWith('Text');
+    expect(await errorCode(() => tools.search!({ query: ' ' }))).toBe('invalid-args');
+    expect(await errorCode(() => setup({ snapshot: () => undefined }).tools.search!({ query: 'x' }))).toBe(
+      'no-document',
+    );
+  });
+
+  it('returns the tab state from the state tool', async () => {
+    const state = { project: 'p' } as never;
+    const tool = agentStateTool(() => state);
+    expect(tool.readOnly).toBe(true);
+    expect(await tool.run({})).toBe(state);
   });
 });
