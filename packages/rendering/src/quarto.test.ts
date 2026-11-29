@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { workspacePath } from '@markroot/core';
 import { DocumentSession } from '@markroot/document';
-import { BasicDocumentEngine, documentResourceReferences } from './index.js';
+import { BasicDocumentEngine, documentResourceReferences, quartoExportSource } from './index.js';
 
 const snapshot = (source: string) => new DocumentSession(workspacePath('paper/report.qmd'), source).snapshot();
 const render = (source: string) => new BasicDocumentEngine().render({ snapshot: snapshot(source) });
@@ -228,4 +228,93 @@ it('numbers a fenced div figure once and renders its final paragraph as the capt
   expect(result.html).toContain('>Figure 1</a>');
   expect(result.html).toContain('>Figure 2</a>');
   expect(result.outline?.filter((item) => item.kind === 'figure')).toHaveLength(2);
+});
+
+describe('Quarto export source', () => {
+  const exportSource = (source: string, paths: readonly string[] = []) => quartoExportSource(snapshot(source), paths);
+
+  it('leaves documents without chunks unchanged', () => {
+    const source = '# Title\n\n```python\nprint(1)\n```\n\nText.\n';
+    expect(exportSource(source)).toBe(source);
+  });
+
+  it('shows chunks the way the preview does, without evaluating them', () => {
+    const source = [
+      '---',
+      'execute: {echo: true}',
+      '---',
+      '',
+      '```{r setup, include=FALSE}',
+      'secret()',
+      '```',
+      '',
+      '```{r}',
+      '#| echo: false',
+      'hidden()',
+      '```',
+      '',
+      '```{python}',
+      '#| label: summary',
+      'print(2)',
+      '```',
+      '',
+      '```{r}',
+      '#| echo: fenced',
+      'shown()',
+      '```',
+      '',
+    ].join('\n');
+    const result = exportSource(source);
+    expect(result).not.toContain('secret()');
+    expect(result).not.toContain('hidden()');
+    expect(result).toContain('```python\nprint(2)\n```');
+    expect(result).not.toContain('#| label: summary');
+    expect(result).toContain('````\n```{r}\n#| echo: fenced\nshown()\n```\n````');
+    expect(result.startsWith('---\nexecute: {echo: true}\n---\n')).toBe(true);
+  });
+
+  it('turns figure chunks into figures from their saved image, or a labeled placeholder', () => {
+    const source = [
+      '```{r}',
+      '#| label: fig-trend',
+      '#| fig-cap: "Recharge trend [@doe2026]."',
+      '#| echo: false',
+      '#| out-width: 60%',
+      'knitr::include_graphics("figures/trend.png")',
+      '```',
+      '',
+      '```{r}',
+      '#| label: fig-missing',
+      '#| fig-cap: "Not saved."',
+      'plot(1)',
+      '```',
+      '',
+      '```{r}',
+      '#| label: fig-off',
+      '#| eval: false',
+      'plot(2)',
+      '```',
+      '',
+    ].join('\n');
+    const result = exportSource(source, ['paper/report.qmd', 'paper/figures/trend.png']);
+    expect(result).toContain('![Recharge trend [@doe2026].](figures/trend.png){#fig-trend width="60%"}');
+    expect(result).not.toContain('include_graphics');
+    expect(result).toContain(
+      '```r\nplot(1)\n```\n\n::: {#fig-missing}\n*Figure not available: Markroot does not run code.*\n\nNot saved.\n:::',
+    );
+    expect(result).toContain('```r\nplot(2)\n```');
+    expect(result).not.toContain('#fig-off');
+  });
+
+  it('rewrites chunks nested in divs and uses longer fences around backticks', () => {
+    const source = '::: {.callout-note}\n```{r}\ncat("```")\n```\n:::\n';
+    expect(exportSource(source)).toBe('::: {.callout-note}\n```r\ncat("```")\n```\n:::\n');
+    const fenced = exportSource('```{r}\nx <- 1\n```\n```\ninner\n```\n');
+    expect(fenced).toContain('```r\nx <- 1\n```');
+  });
+
+  it('wraps image paths that contain spaces', () => {
+    const source = '```{r}\n#| label: fig-a\n#| echo: false\nknitr::include_graphics("my plots/a.png")\n```\n';
+    expect(exportSource(source, ['paper/my plots/a.png'])).toBe('![](<my plots/a.png>){#fig-a}\n');
+  });
 });

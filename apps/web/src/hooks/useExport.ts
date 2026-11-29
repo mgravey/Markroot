@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { isAbortError, workspacePath } from '@markroot/core';
 import type { DocumentSnapshot } from '@markroot/document';
 import type { ExportFormat } from '@markroot/export';
+import { quartoExportSource } from '@markroot/rendering';
 import type { WorkspacePath } from '@markroot/core';
 import type { GuardedWorkspace } from '@markroot/workspace';
 import { collectDocumentResources } from '../document-resources.js';
@@ -18,6 +19,8 @@ import { useEvent } from './useEvent.js';
 interface Options {
   readonly snapshot: DocumentSnapshot | undefined;
   readonly workspace: GuardedWorkspace | undefined;
+  /** Every path in the folder, used to find the saved images of QMD figure chunks. */
+  readonly workspacePaths?: readonly string[];
   readonly justified: boolean;
   /** BibTeX for looked-up doi:/arxiv: citations, exported as an extra bibliography. */
   readonly extraBibliography?: string | undefined;
@@ -34,6 +37,7 @@ export type ExportOutcome =
 export function useExport({
   snapshot,
   workspace,
+  workspacePaths,
   justified,
   extraBibliography,
   setNotice,
@@ -92,8 +96,10 @@ export function useExport({
         controller.signal.throwIfAborted();
         const exporter = (exporterRef.current ??= new WorkerExporter());
         const exportOptions = parseExportOptions(snapshot.source);
+        // Chunks are rewritten as the preview shows them; their figure images then count as ordinary resources.
+        const exportSnapshot = { ...snapshot, source: quartoExportSource(snapshot, workspacePaths) };
         const resources = workspace
-          ? await collectDocumentResources(workspace, snapshot, format, exportOptions, {
+          ? await collectDocumentResources(workspace, exportSnapshot, format, exportOptions, {
               signal: controller.signal,
               onProgress: (update) => setProgress(appExportProgress(format, update)),
             })
@@ -101,7 +107,7 @@ export function useExport({
         const result = await exporter.export(
           {
             format,
-            source: snapshot.source,
+            source: exportSnapshot.source,
             filename: snapshot.path,
             resources,
             justified,

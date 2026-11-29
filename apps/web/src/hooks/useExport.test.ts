@@ -38,9 +38,9 @@ beforeEach(() => {
   client.ready = client.gate();
 });
 
-function setup() {
+function setup(source = 'hello') {
   const options: Parameters<typeof useExport>[0] = {
-    snapshot: new DocumentSession(workspacePath('a.md'), 'hello').snapshot(),
+    snapshot: new DocumentSession(workspacePath('a.md'), source).snapshot(),
     workspace: undefined,
     justified: false,
     setNotice: vi.fn(),
@@ -99,4 +99,20 @@ it('opens Save As synchronously, then loads the exporter and writes the selected
     delete (window as Window & { showSaveFilePicker?: unknown }).showSaveFilePicker;
   }
   expect(client.terminate).toHaveBeenCalledOnce();
+});
+
+it('exports QMD chunks the way the preview shows them', async () => {
+  client.ready.resolve();
+  const { hook } = setup('Intro\n\n```{r}\n#| include: false\nsecret()\n```\n');
+  client.export.mockResolvedValue({ blob: new Blob(['x']), filename: 'a.html', warnings: [] });
+  const download = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:export');
+  try {
+    await act(async () => {
+      await hook.current.exportDocument('html', 'download');
+    });
+    expect(client.export).toHaveBeenCalledWith(expect.objectContaining({ source: 'Intro\n\n' }), expect.anything());
+  } finally {
+    download.mockRestore();
+    hook.unmount();
+  }
 });

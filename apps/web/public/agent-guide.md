@@ -15,7 +15,7 @@ write standard Pandoc Markdown.
 - Markroot **never runs code**. Code chunks in `.qmd` files are shown but not executed, so any figure, table or number
   they would compute does not exist unless it is saved as a file. See [section 7](#7-quarto-code-chunks).
 - Exports use Pandoc (HTML, DOCX) and Pandoc plus Typst (PDF), running in the browser. There is no LaTeX and no
-  Quarto CLI. The preview and the exports differ in a few places; see [section 4](#preview-and-export-differences).
+  Quarto CLI. Exports number and cross-reference like the preview; see [section 4](#preview-and-export-differences).
 - If the person allows it, you can also see what they have open and ask Markroot to open, save or export a
   document. See [section 12](#12-talking-to-the-open-markroot-tab).
 - Never add tool-specific markers, hidden IDs or comment anchors to document text. Markroot keeps documents clean and
@@ -211,17 +211,14 @@ Supported types: `callout-note`, `callout-tip`, `callout-important`, `callout-wa
 
 ### Preview and export differences
 
-Exports run Pandoc with citeproc but without Quarto's cross-reference filter. In exported files:
+Exports number sections, figures, tables and equations with the same rules as the preview, and turn `@fig-…`,
+`@tbl-…`, `@eq-…` and `@sec-…` into "Figure 1" and so on, linked to their targets. Code chunks are exported as the
+preview shows them: hidden chunks and code are left out, and a `fig-` chunk becomes its saved image. The remaining
+differences:
 
-- `@fig-…`, `@tbl-…`, `@eq-…` and `@sec-…` are not turned into "Figure 1" and so on. Pandoc treats them as citations
-  and prints them as missing, for example `(fig-area?)`. Figures, tables and equations are not numbered, and an
-  equation label such as `{#eq-balance}` appears as literal text after the equation.
-- Code chunks are exported as code blocks, not as their figures. Use a plain Markdown image for any figure that must
-  appear in the exported file.
-- Sections are numbered only if the front matter sets `number-sections: true`. Set it explicitly when you want numbers.
 - Callouts become plain blocks.
-
-If the person needs cross-references in the exported file, write them as text ("Figure 1") or ask them first.
+- Footnotes appear in exports only (see above).
+- A cross-reference to a label that does not exist prints as `@fig-…`, in the preview and in exports. Check every label.
 
 ## 5. Citations
 
@@ -291,7 +288,9 @@ written as a quoted string in the chunk's code, for example in `knitr::include_g
 `ggsave("figures/trend.pdf")`, `plt.savefig("figures/trend.png")` or `file.path("figures", "trend.png")`. Paths are
 tried relative to the document, then `knitr.opts_knit.root.dir`, then the project root. A path without an extension, or
 a file with the same name elsewhere (preferably under `figures/`, `fig/` or `images/`), also matches. If you produce
-figures by running code yourself, save them at the path the chunk names.
+figures by running code yourself, save them at the path the chunk names. Exports use the same image, so a figure that
+shows in the preview also appears in the PDF, HTML and DOCX files. A chunk whose image is missing exports as a
+numbered "Figure not available" placeholder.
 
 ````qmd
 ```{r}
