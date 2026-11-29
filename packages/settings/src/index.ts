@@ -12,6 +12,8 @@ export interface MarkrootSettings {
   readonly allowRemoteResources: boolean;
   /** Look up `@doi:` and `@arxiv:` citations missing from the project bibliography on doi.org. */
   readonly resolveRemoteCitations: boolean;
+  /** Answer AI agents working in the open folder through files in `.markroot/agent/`. */
+  readonly agentChannel: boolean;
   readonly sourceFont: PaneFont;
   readonly sourceFontSize: number;
   readonly viewerFont: PaneFont;
@@ -78,6 +80,7 @@ export function defaultSettings(): MarkrootSettings {
     aiCommitSuggestions: false,
     allowRemoteResources: false,
     resolveRemoteCitations: true,
+    agentChannel: false,
     sourceFont: 'mono',
     sourceFontSize: 14,
     viewerFont: 'serif',
@@ -104,6 +107,7 @@ export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = 
       | 'aiCommitSuggestions'
       | 'allowRemoteResources'
       | 'resolveRemoteCitations'
+      | 'agentChannel'
       | 'viewerJustified'
       | 'outlineShowFigures',
   ) => (typeof value[key] === 'boolean' ? value[key] : defaults[key]);
@@ -119,6 +123,7 @@ export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = 
     aiCommitSuggestions: flag('aiCommitSuggestions'),
     allowRemoteResources: flag('allowRemoteResources'),
     resolveRemoteCitations: flag('resolveRemoteCitations'),
+    agentChannel: flag('agentChannel'),
     sourceFont: oneOf(value.sourceFont, FONTS, defaults.sourceFont),
     sourceFontSize: clampFontSize(value.sourceFontSize, defaults.sourceFontSize),
     viewerFont: oneOf(value.viewerFont, FONTS, defaults.viewerFont),

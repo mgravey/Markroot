@@ -58,7 +58,9 @@ import { useSystemDark } from './hooks/useSystemDark.js';
 import { usePreviewRender } from './hooks/usePreviewRender.js';
 import { useExport } from './hooks/useExport.js';
 import { useResolvedCitations } from './hooks/useResolvedCitations.js';
-import { AgentGuideLink } from './components/AgentGuideLink.js';
+import { AgentGuideLink, agentGuideUrl } from './components/AgentGuideLink.js';
+import { useAgentChannel } from './hooks/useAgentChannel.js';
+import { agentRequestNotice, agentTabState, createAgentHandlers } from './agent-tools.js';
 import { BuildInfo } from './components/BuildInfo.js';
 import { useDocumentStatistics } from './hooks/useDocumentStatistics.js';
 import { useAiCommit } from './hooks/useAiCommit.js';
@@ -421,6 +423,47 @@ export function App() {
     autoReload: settings.reloadExternalChanges,
     paused: Boolean(review) || historyPreview.active || commentState.busy,
     setNotice,
+  });
+
+  const visible = usePageVisible();
+  const knownCitationKeys = useMemo(() => new Set(citations.map((record) => record.key)), [citations]);
+  const agentState = useMemo(
+    () =>
+      agentTabState({
+        project: rootName,
+        snapshot,
+        selection,
+        visible,
+        citedKeys: statistics?.document.uniqueCitationKeys,
+        knownKeys: knownCitationKeys,
+        warnings: rendered?.warnings ?? EMPTY_WARNINGS,
+      }),
+    [rootName, snapshot, selection, visible, statistics, knownCitationKeys, rendered?.warnings],
+  );
+  const agent = useAgentChannel({
+    enabled: settings.agentChannel && Boolean(workspace),
+    workspace,
+    lockName: workspace ? (workspaceIdRef.current ?? rootName) : undefined,
+    state: agentState,
+    handlers: createAgentHandlers({
+      snapshot: () => session?.snapshot(),
+      documentPaths: () => workspacePaths,
+      openFile: (path) => openFile(path),
+      goToLine: (line) => {
+        setGoToLine(undefined);
+        window.setTimeout(() => setGoToLine(line), 0);
+      },
+      save: () => saveDocument(),
+      exportDocument: (format) => exports.exportDocument(format, 'workspace'),
+      exportBusy: () => exports.busy,
+      notify: (message) => setNotice(`AI agent: ${message}`),
+    }),
+    onRequest: (tool, args) => {
+      const message = agentRequestNotice(tool, args);
+      if (message) setNotice(message);
+    },
+    onError: reportError,
+    guideUrl: agentGuideUrl(),
   });
 
   useEffect(() => {
@@ -1427,6 +1470,15 @@ export function App() {
               : 'Local writing workspace'}
           </span>
           <span className="spacer" />
+          {agent.active && (
+            <button
+              className="agent-channel-status"
+              onClick={() => setInspector('settings')}
+              title="AI agents working in this folder can read what you are doing and ask Markroot to open, save or export documents (.markroot/agent/). Turn it off in Settings."
+            >
+              Agent channel on
+            </button>
+          )}
           {presentedSnapshot && (
             <button
               onClick={() => setInspector('statistics')}
@@ -1556,6 +1608,18 @@ function panelTitle(panel: Exclude<Inspector, undefined>): string {
     settings: 'Settings',
   }[panel];
 }
+function usePageVisible(): boolean {
+  const [visible, setVisible] = useState(
+    () => typeof document === 'undefined' || document.visibilityState !== 'hidden',
+  );
+  useEffect(() => {
+    const update = () => setVisible(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, []);
+  return visible;
+}
+
 function lineAt(source: string, offset: number): number {
   return source.slice(0, offset).split('\n').length;
 }

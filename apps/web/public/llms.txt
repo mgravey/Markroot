@@ -7,4 +7,5 @@
 ## For AI agents
 
 - [Agent guide](agent-guide.md): how to lay out a project folder and write documents, citations and review comments
-  that Markroot renders and exports correctly. Read it before editing a Markroot project.
+  that Markroot renders and exports correctly, and (section 12) how to talk to an open Markroot tab through
+  `.markroot/agent/`. Read it before editing a Markroot project.

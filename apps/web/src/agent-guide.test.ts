@@ -8,6 +8,8 @@ import { DocumentSession } from '@markroot/document';
 import { BrowserDocumentExporter } from '@markroot/export';
 import { BasicDocumentEngine, quartoExportSource } from '@markroot/rendering';
 import { MemoryWorkspace } from '@markroot/workspace';
+import { AgentChannel, AgentToolError } from './agent-channel.js';
+import { createAgentHandlers } from './agent-tools.js';
 
 // The guide served at /agent-guide.md is handed to AI agents. Its examples must keep working in Markroot.
 const guide = await readFile(new URL('../public/agent-guide.md', import.meta.url), 'utf8');
@@ -141,5 +143,53 @@ describe('agent guide', () => {
     expect(threads[0]!.messages.map((item) => item.id)).toEqual([messageId]);
     expect(threads[0]!.messages[0]!.body).toContain('\n');
     expect(locateComments(source, threads).ranges.get(threadId)).toEqual({ from, to });
+  });
+
+  it('documents the agent channel protocol that Markroot answers', async () => {
+    const channelSection = section(12);
+    const tools = createAgentHandlers({
+      snapshot: () => undefined,
+      documentPaths: () => [],
+      openFile: async () => undefined,
+      goToLine: () => undefined,
+      save: async () => undefined,
+      exportDocument: async () => ({ ok: false, message: '' }),
+      exportBusy: () => false,
+      notify: () => undefined,
+    });
+    const documented = [...channelSection.matchAll(/^\| `([a-z]+)` \|/gm)].map((match) => match[1]);
+    expect(documented).toEqual(['state', ...Object.keys(tools)]);
+
+    const [state, request] = fences(channelSection, 'json');
+    const workspace = new MemoryWorkspace({});
+    const channel = new AgentChannel({
+      workspace,
+      handlers: () => tools,
+      state: () => ({
+        project: 'p',
+        visible: true,
+        document: null,
+        diagnostics: { unresolvedCitations: [], warnings: [] },
+      }),
+    });
+    await channel.start();
+    const published = JSON.parse(await workspace.readFile(workspacePath('.markroot/agent/state.json'))) as object;
+    const example = JSON.parse(state!.replaceAll('…', '')) as object;
+    expect(Object.keys(published).sort()).toEqual(Object.keys(example).sort());
+    expect(Object.keys(JSON.parse(request!.replaceAll('…', '')) as object)).toEqual(['session', 'tool', 'args']);
+
+    const codes = new Set<string>();
+    const record = async (run: () => unknown) => {
+      try {
+        await run();
+      } catch (error) {
+        if (error instanceof AgentToolError) codes.add(error.code);
+      }
+    };
+    await record(() => tools.export!({ format: 'pdf' }));
+    await record(() => tools.open!({ path: 'x.md' }));
+    await record(() => tools.notify!({}));
+    for (const code of [...codes, 'invalid-json', 'stale-session', 'unknown-tool', 'busy', 'export-failed'])
+      expect(channelSection).toContain(`\`${code}\``);
   });
 });

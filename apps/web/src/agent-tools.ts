@@ -1,0 +1,163 @@
+import { workspacePath, type SourceRange, type WorkspacePath } from '@markroot/core';
+import type { DocumentSnapshot } from '@markroot/document';
+import type { ExportFormat } from '@markroot/export';
+import {
+  AgentToolError,
+  MAX_SELECTION_TEXT,
+  lineAndColumn,
+  type AgentArgs,
+  type AgentHandlers,
+  type AgentTabState,
+} from './agent-channel.js';
+import type { ExportOutcome } from './hooks/useExport.js';
+
+const EXPORT_FORMATS: readonly ExportFormat[] = ['pdf', 'html', 'docx'];
+const DOCUMENT = /\.(?:md|qmd)$/i;
+const MAX_NOTICE = 500;
+
+interface StateInput {
+  readonly project: string;
+  readonly snapshot: DocumentSnapshot | undefined;
+  readonly selection: SourceRange;
+  readonly visible: boolean;
+  /** Citation keys used in the document and the keys the project (or a lookup) defines. */
+  readonly citedKeys: readonly string[] | undefined;
+  readonly knownKeys: ReadonlySet<string>;
+  readonly warnings: readonly string[];
+}
+
+/** The tab state published in `state.json`. */
+export function agentTabState({
+  project,
+  snapshot,
+  selection,
+  visible,
+  citedKeys,
+  knownKeys,
+  warnings,
+}: StateInput): AgentTabState {
+  let document: AgentTabState['document'] = null;
+  if (snapshot) {
+    const from = Math.min(selection.from, selection.to, snapshot.source.length);
+    const to = Math.min(Math.max(selection.from, selection.to), snapshot.source.length);
+    document = {
+      path: snapshot.path,
+      dirty: snapshot.dirty,
+      selection: {
+        from,
+        to,
+        ...lineAndColumn(snapshot.source, from),
+        text: snapshot.source.slice(from, to).slice(0, MAX_SELECTION_TEXT),
+      },
+    };
+  }
+  return {
+    project,
+    visible,
+    document,
+    diagnostics: {
+      unresolvedCitations: (citedKeys ?? []).filter((key) => !knownKeys.has(key)),
+      warnings: [...warnings],
+    },
+  };
+}
+
+export interface AgentToolDependencies {
+  readonly snapshot: () => DocumentSnapshot | undefined;
+  readonly documentPaths: () => readonly WorkspacePath[];
+  readonly openFile: (path: WorkspacePath) => Promise<void>;
+  readonly goToLine: (line: number) => void;
+  readonly save: () => Promise<unknown>;
+  readonly exportDocument: (format: ExportFormat) => Promise<ExportOutcome>;
+  readonly exportBusy: () => boolean;
+  readonly notify: (message: string) => void;
+}
+
+/** Tools an agent can ask the open tab for, besides the built-in `state`. */
+export function createAgentHandlers(deps: AgentToolDependencies): AgentHandlers {
+  return {
+    async open(args) {
+      const path = documentPath(args, deps);
+      const line = optionalLine(args);
+      const current = deps.snapshot();
+      if (current?.path !== path) {
+        if (current?.dirty)
+          throw new AgentToolError(
+            'unsaved-changes',
+            `${current.path} has unsaved edits. Ask the person to save, or send "save" first.`,
+          );
+        await deps.openFile(path);
+      }
+      if (line !== undefined) deps.goToLine(line);
+      return { path, ...(line !== undefined ? { line } : {}) };
+    },
+    async save() {
+      const current = deps.snapshot();
+      if (!current) throw new AgentToolError('no-document', 'No document is open.');
+      if (!current.dirty) return { path: current.path, saved: false };
+      await deps.save();
+      const after = deps.snapshot();
+      if (after?.path === current.path && after.dirty && after.revision === current.revision)
+        throw new AgentToolError('not-saved', `${current.path} could not be saved. Markroot shows the reason.`);
+      return { path: current.path, saved: true };
+    },
+    async export(args) {
+      const format = args.format;
+      if (typeof format !== 'string' || !EXPORT_FORMATS.includes(format as ExportFormat))
+        throw new AgentToolError('invalid-args', '"format" must be "pdf", "html" or "docx".');
+      const current = deps.snapshot();
+      if (!current) throw new AgentToolError('no-document', 'No document is open. Send "open" first.');
+      if (args.path !== undefined && documentPath(args, deps) !== current.path)
+        throw new AgentToolError(
+          'not-open',
+          `Only the open document (${current.path}) can be exported. Send "open" first.`,
+        );
+      if (deps.exportBusy()) throw new AgentToolError('busy', 'Another export is still running.');
+      const outcome = await deps.exportDocument(format as ExportFormat);
+      if (!outcome.ok) throw new AgentToolError(outcome.cancelled ? 'cancelled' : 'export-failed', outcome.message);
+      return {
+        source: current.path,
+        format,
+        output: outcome.path ?? outcome.filename,
+        includesUnsavedEdits: current.dirty,
+      };
+    },
+    notify(args) {
+      const message = typeof args.message === 'string' ? args.message.trim() : '';
+      if (!message || message.length > MAX_NOTICE)
+        throw new AgentToolError('invalid-args', `"message" must be 1 to ${MAX_NOTICE} characters.`);
+      deps.notify(message);
+      return { shown: true };
+    },
+  };
+}
+
+/** Short description of a request for the status line, so the person sees what the agent asked for. */
+export function agentRequestNotice(tool: string, args: AgentArgs): string | undefined {
+  if (tool === 'open' && typeof args.path === 'string') return `An AI agent opened ${args.path}.`;
+  if (tool === 'save') return 'An AI agent asked Markroot to save the open document.';
+  if (tool === 'export' && typeof args.format === 'string')
+    return `An AI agent asked for a ${args.format.toUpperCase()} export.`;
+  return undefined;
+}
+
+function documentPath(args: AgentArgs, deps: AgentToolDependencies): WorkspacePath {
+  if (typeof args.path !== 'string' || !args.path.trim())
+    throw new AgentToolError('invalid-args', '"path" must be a folder-relative path such as "paper.qmd".');
+  let path: WorkspacePath;
+  try {
+    path = workspacePath(args.path);
+  } catch {
+    throw new AgentToolError('invalid-args', `"${args.path}" is not a folder-relative path.`);
+  }
+  if (!DOCUMENT.test(path)) throw new AgentToolError('invalid-args', 'Only .md and .qmd documents can be opened.');
+  if (!deps.documentPaths().includes(path)) throw new AgentToolError('not-found', `${path} is not in the folder.`);
+  return path;
+}
+
+function optionalLine(args: AgentArgs): number | undefined {
+  if (args.line === undefined) return undefined;
+  if (typeof args.line !== 'number' || !Number.isInteger(args.line) || args.line < 1)
+    throw new AgentToolError('invalid-args', '"line" must be a positive whole number.');
+  return args.line;
+}

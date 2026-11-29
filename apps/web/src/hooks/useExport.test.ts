@@ -51,7 +51,7 @@ function setup(source = 'hello') {
 
 it('cancels while export modules are loading without starting a worker', async () => {
   const { hook, options } = setup();
-  let pending!: Promise<void>;
+  let pending!: Promise<unknown>;
   try {
     expect(client.construct).not.toHaveBeenCalled();
     await act(async () => {
