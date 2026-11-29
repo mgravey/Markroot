@@ -470,9 +470,57 @@ When the person turns on **Settings → Let AI agents talk to this tab**, the Ma
 also talks to you through files in `.markroot/agent/`. Markroot ignores this folder in Git (it writes its own
 `.gitignore` there). Everything below is optional: editing files as described above always works.
 
+### Use the Node helper
+
+Markroot puts `markroot-agent.mjs` in the channel folder when it starts listening. With Node.js 18 or later, run
+these from the project root:
+
+```sh
+node .markroot/agent/markroot-agent.mjs call export '{"format":"pdf"}'
+node .markroot/agent/markroot-agent.mjs state
+node .markroot/agent/markroot-agent.mjs tools
+node .markroot/agent/markroot-agent.mjs inbox
+node .markroot/agent/markroot-agent.mjs inbox --wait --timeout 30
+node .markroot/agent/markroot-agent.mjs inbox done "$id"
+```
+
+The helper searches upward from your working directory for `.markroot/agent/`. Use `--dir <directory>` to give it
+the channel directory or the project root that contains it. A copy is also [available with the app](markroot-agent.mjs).
+`call` prints the result as JSON and waits up to 120 seconds by default. Use `--timeout <seconds>` to change that.
+If Markroot stops listening, the helper exits early with an error. A timeout can leave a tool running in the tab if
+the tab already started it.
+
+`inbox` lists requests from the person, oldest first. `inbox --wait` returns the oldest request, or `null` after
+30 seconds by default. Use the item's `id` with `inbox done` after handling it. Reading or waiting leaves it in the
+inbox until then.
+
+### Connect over MCP
+
+For Claude Code, run this from the project root:
+
+```sh
+claude mcp add markroot -- node .markroot/agent/markroot-agent.mjs mcp
+```
+
+For Codex, add this to `~/.codex/config.toml` using the absolute paths for your project:
+
+```toml
+[mcp_servers.markroot]
+command = "node"
+args = ["/absolute/project/.markroot/agent/markroot-agent.mjs", "--dir", "/absolute/project/.markroot/agent", "mcp"]
+```
+
+MCP exposes the published channel tools plus `inbox_wait` (optional `timeout` in seconds) and `inbox_done` (required
+`id`). Listing tools works even if the tab is closed. Calls report when the tab is no longer listening.
+
+### File protocol
+
 ```text
 .markroot/agent/
 ├── state.json            # written by Markroot: what the person has open, plus a heartbeat
+├── tools.json            # written by Markroot: tool names, titles, descriptions, input schemas and read-only flags
+├── markroot-agent.mjs    # copied by Markroot on channel start
+├── inbox/<id>.json       # requests from the person, removed by the agent after handling them
 ├── requests/<id>.json    # written by you
 └── responses/<id>.json   # written by Markroot
 ```
@@ -538,14 +586,32 @@ listening: carry on with plain file edits and do not wait for answers. Example:
 earlier session are refused with `stale-session`; read `state.json` again and resend.
 
 ```sh
-dir=.markroot/agent
-session=$(sed -n 's/.*"session": "\([^"]*\)".*/\1/p' "$dir/state.json")
-id=export-$(date +%s)
-mkdir -p "$dir/requests"
-printf '{"session":"%s","tool":"export","args":{"format":"pdf"}}' "$session" > "$dir/requests/$id.tmp"
-mv "$dir/requests/$id.tmp" "$dir/requests/$id.json"
-for i in $(seq 240); do [ -f "$dir/responses/$id.json" ] && break; sleep 0.5; done
-cat "$dir/responses/$id.json" && rm "$dir/responses/$id.json"
+# Requires jq. The subshell keeps the cleanup trap local to this request.
+(
+  dir=.markroot/agent
+  live_session() {
+    jq -er 'select(.protocol == 1 and ((now - (.heartbeat | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601)) <= 30)) | .session // empty' "$dir/state.json" 2>/dev/null
+  }
+  session=$(live_session) || { echo 'Markroot is not listening.' >&2; exit 1; }
+  mkdir -p "$dir/requests" || exit 1
+  tmp=$(mktemp "$dir/requests/export-XXXXXXXX") || exit 1
+  id=${tmp##*/}
+  request="$dir/requests/$id.json"
+  response="$dir/responses/$id.json"
+  trap 'rm -f "$tmp" "$request"' EXIT
+  jq -n --arg session "$session" --arg tool export --argjson args '{"format":"pdf"}' \
+    '{session: $session, tool: $tool, args: $args}' > "$tmp" && mv "$tmp" "$request" || exit 1
+  for i in $(seq 240); do
+    if [ -f "$response" ]; then
+      cat "$response" && rm "$response"
+      exit $?
+    fi
+    [ "$(live_session)" = "$session" ] || { echo 'Markroot stopped listening or reconnected.' >&2; exit 1; }
+    sleep 0.5
+  done
+  echo 'Markroot did not answer in time.' >&2
+  exit 1
+)
 ```
 
 The response:
@@ -564,6 +630,9 @@ On failure `ok` is `false` and `error` is `{ "code": "…", "message": "…" }`.
 you cannot fix the cause yourself.
 
 ### Tools
+
+Read `tools.json` for the current registry. It is an object with `protocol: 1` and a `tools` array. Each tool has
+`name`, `title`, `description`, `inputSchema` (a JSON Schema for `args`) and `readOnly` (a boolean).
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
@@ -598,6 +667,10 @@ of up to 100 code units and defaults to `AI agent`. Markroot records the actor I
 counts. A thread has `id`, `status`, `detached`, `exact` and `line` (1-based, or `null` when detached). Messages have
 `author` (display name), `createdAt` and `body`. The list cuts `exact` and `body` to 1,000 UTF-16 code units and
 excludes deleted threads.
+For the inbox, read `inbox/<id>.json` files in `createdAt` order, oldest first. Each item contains `protocol: 1`,
+`id`, an ISO timestamp `createdAt`, `kind` (`"selection"` or `"thread"`), `message`, `document` (a relative path
+or `null`), `selection` (the same shape as in `state.json`, or `null`), and `threadId` (a string or `null`). Delete the
+file after handling it.
 
 Rules:
 

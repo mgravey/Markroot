@@ -4,6 +4,7 @@ import { MemoryWorkspace } from '@markroot/workspace';
 import {
   AGENT_HEARTBEAT_MS,
   AGENT_STATE_PATH,
+  AGENT_TOOLS_PATH,
   AgentChannel,
   AgentToolError,
   lineAndColumn,
@@ -11,6 +12,7 @@ import {
   type AgentHandlers,
   type AgentTabState,
 } from './agent-channel.js';
+import type { AgentTool } from './agent-tools.js';
 
 const tabState: AgentTabState = {
   project: 'paper',
@@ -19,13 +21,18 @@ const tabState: AgentTabState = {
   diagnostics: { unresolvedCitations: [], warnings: [] },
 };
 
-function setup(handlers: AgentHandlers = {}, tab: () => AgentTabState = () => tabState) {
+function setup(
+  handlers: AgentHandlers = {},
+  tab: () => AgentTabState = () => tabState,
+  tools: () => readonly AgentTool[] = () =>
+    Object.entries(handlers).map(([name, run]) => ({ name, title: name, description: name, inputSchema: {}, run })),
+) {
   const workspace = new MemoryWorkspace({});
   let clock = 1_000_000;
   const onRequest = vi.fn();
   const channel = new AgentChannel({
     workspace,
-    handlers: () => handlers,
+    tools,
     state: tab,
     onRequest,
     session: 'session-1',
@@ -63,6 +70,18 @@ describe('agent channel', () => {
       'https://example.test/agent-guide.md',
     );
     expect(await exists('.markroot/agent/responses/old.json')).toBe(false);
+    expect(await workspace.readFile(workspacePath('.markroot/agent/markroot-agent.mjs'))).toContain(
+      'Usage: node markroot-agent.mjs',
+    );
+    const manifest = JSON.parse(await workspace.readFile(AGENT_TOOLS_PATH));
+    expect(manifest).toMatchObject({
+      protocol: 1,
+      tools: [
+        { name: 'state', readOnly: true },
+        { name: 'notify', readOnly: false },
+      ],
+    });
+    expect(Object.keys(manifest.tools[0])).toEqual(['name', 'title', 'description', 'inputSchema', 'readOnly']);
     expect(await state()).toMatchObject({
       protocol: 1,
       app: 'Markroot',
@@ -72,6 +91,21 @@ describe('agent channel', () => {
       project: 'paper',
       document: null,
     });
+  });
+
+  it('republishes tool metadata when it changes and skips identical definitions', async () => {
+    let description = 'Original description';
+    const { channel, workspace } = setup({}, undefined, () => [
+      { name: 'notify', title: 'Notify', description, inputSchema: { type: 'object' }, run: () => null },
+    ]);
+    const write = vi.spyOn(workspace, 'writeFile');
+    await channel.start();
+    write.mockClear();
+    await channel.publish();
+    expect(write).not.toHaveBeenCalled();
+    description = 'New description';
+    await channel.publish();
+    expect(write).toHaveBeenCalledExactlyOnceWith(AGENT_TOOLS_PATH, expect.stringContaining(description));
   });
 
   it('rewrites state on change at most once a second, and as a heartbeat', async () => {

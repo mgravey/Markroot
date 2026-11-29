@@ -66,7 +66,7 @@ import { useExport } from './hooks/useExport.js';
 import { useResolvedCitations } from './hooks/useResolvedCitations.js';
 import { AgentGuideLink, agentGuideUrl } from './components/AgentGuideLink.js';
 import { useAgentChannel } from './hooks/useAgentChannel.js';
-import { agentHandlers, agentRequestNotice, agentStateTool, agentTabState, createAgentTools } from './agent-tools.js';
+import { agentRequestNotice, agentStateTool, agentTabState, createAgentTools } from './agent-tools.js';
 import { useWebMcpTools } from './hooks/useWebMcpTools.js';
 import { BuildInfo } from './components/BuildInfo.js';
 import { useDocumentStatistics } from './hooks/useDocumentStatistics.js';
@@ -533,7 +533,7 @@ export function App() {
     workspace,
     lockName: workspace ? (workspaceIdRef.current ?? rootName) : undefined,
     state: agentState,
-    handlers: agentHandlers(agentTools),
+    tools: agentTools,
     onRequest: (tool, args) => {
       const message = agentRequestNotice(agentTools, tool, args);
       if (message) setNotice(message);

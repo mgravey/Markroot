@@ -73,11 +73,11 @@ afterEach(() => {
 
 describe('agent comment tools', () => {
   it('anchors a file-channel comment with UTF-16 offsets, refreshes the UI and publishes the open count', async () => {
-    const { workspace, session, hook, definitions, handlers, notify } = setup();
+    const { workspace, session, hook, definitions, notify } = setup();
     const onRequest = vi.fn((name: string, args: AgentArgs) => agentRequestNotice(definitions, name, args));
     const channel = new AgentChannel({
       workspace,
-      handlers: () => handlers,
+      tools: () => definitions,
       onRequest,
       state: () =>
         agentTabState({
