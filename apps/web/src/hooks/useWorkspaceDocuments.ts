@@ -384,6 +384,7 @@ export function useWorkspaceDocuments({
           .filter(Boolean)
           .join(' ') || undefined,
       );
+      return next;
     } catch (error) {
       reportError(error);
     }

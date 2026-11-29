@@ -11,6 +11,7 @@ import {
   type AgentToolHandler,
 } from './agent-channel.js';
 import { createAgentCommentTools, type AgentCommentDependencies } from './agent-tools-comments.js';
+import { createAgentReviewTools } from './agent-tools-review.js';
 import type { ExportOutcome } from './hooks/useExport.js';
 import { createAgentCheckTools } from './agent-tools-check.js';
 
@@ -29,6 +30,8 @@ interface StateInput {
   /** Diagnostics from a render of the open source. */
   readonly diagnostics: AgentTabState['diagnostics'] | undefined;
   readonly openComments: number;
+  readonly review: AgentTabState['review'];
+  readonly lastReview: AgentTabState['lastReview'];
 }
 
 /** The tab state published in `state.json`. */
@@ -41,6 +44,8 @@ export function agentTabState({
   externalChange,
   diagnostics,
   openComments,
+  review,
+  lastReview,
 }: StateInput): AgentTabState {
   let document: AgentTabState['document'] = null;
   if (snapshot) {
@@ -66,6 +71,8 @@ export function agentTabState({
     visible,
     document,
     diagnostics: diagnostics ?? { unresolvedCitations: [], warnings: [] },
+    review,
+    lastReview,
   };
 }
 
@@ -85,6 +92,7 @@ export interface AgentToolDependencies {
   readonly checkState: () =>
     { readonly state: AgentTabState; readonly conflictVersion: string | undefined } | undefined;
   readonly comments: AgentCommentDependencies;
+  readonly startReview: (branch: string, path: WorkspacePath) => Promise<NonNullable<AgentTabState['review']>>;
 }
 
 /**
@@ -239,6 +247,7 @@ export function createAgentTools(deps: AgentToolDependencies): readonly AgentToo
     },
     ...createAgentCheckTools(deps),
     ...createAgentCommentTools(deps, (args) => documentPath(args, deps)),
+    ...createAgentReviewTools(deps, PATH_ARG, (args) => documentPath(args, deps)),
   ];
   return tools.map((tool) =>
     tool.noticeOnSuccess

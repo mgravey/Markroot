@@ -12,6 +12,8 @@ const tab: AgentTabState = {
   visible: true,
   document: null,
   diagnostics: { unresolvedCitations: [], warnings: [] },
+  review: null,
+  lastReview: null,
 };
 
 async function settle() {

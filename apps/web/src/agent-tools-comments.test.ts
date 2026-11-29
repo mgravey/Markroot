@@ -50,6 +50,7 @@ function setup() {
     selectRange: vi.fn(),
     checkDisk: async () => undefined,
     checkState: () => undefined,
+    startReview: vi.fn(),
     comments: hook.current,
   });
   const handlers = agentHandlers(definitions);
@@ -88,6 +89,8 @@ describe('agent comment tools', () => {
           version: 'v1',
           externalChange: null,
           diagnostics: { unresolvedCitations: [], warnings: [] },
+          review: null,
+          lastReview: null,
           openComments: hook.current.located?.threads.filter((thread) => thread.status === 'open').length ?? 0,
         }),
     });

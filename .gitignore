@@ -73,6 +73,9 @@ Adobe After Effects Auto-Save/
 # Local agent channel state, requests, and generated helper
 .markroot/agent/
 
+# Agent-channel state, requests and responses are local to the open tab.
+/.markroot/agent/
+
 # Local hook/refactor diagnostics
 .markroot-hook-debug/
 # Local deterministic hook-test traces

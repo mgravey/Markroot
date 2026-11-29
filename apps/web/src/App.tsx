@@ -185,7 +185,7 @@ export function App() {
       documentHistory.flush();
       historyPreview.close();
       closeCommitDialog(false);
-      resetReview();
+      resetReview('folder');
       setInspector((open) => (open === 'review' ? undefined : open));
       setTrackChangesOpen(false);
       setOutlineOpen(false);
@@ -260,6 +260,7 @@ export function App() {
     git,
     workspace,
     snapshot,
+    getSnapshot: () => activeSession.current?.snapshot(),
     scroll,
     setSelection,
     setSourceCursorTarget,
@@ -455,6 +456,8 @@ export function App() {
             ? { unresolvedCitations: rendered.unresolvedCitations, warnings: rendered.warnings }
             : undefined,
         openComments,
+        review: reviewState.reviewProgress,
+        lastReview: reviewState.lastReview,
       }),
     [
       rootName,
@@ -467,6 +470,8 @@ export function App() {
       renderedCurrent,
       renderedSnapshot,
       openComments,
+      reviewState.reviewProgress,
+      reviewState.lastReview,
     ],
   );
   const getAgentCheckState = useEvent((expected: DocumentSession | undefined) => {
@@ -526,6 +531,11 @@ export function App() {
     checkDisk: externalChanges.checkNow,
     checkState: () => getAgentCheckState(session),
     comments: commentState,
+    startReview: (branch, path) =>
+      reviewState.startAgentReview(branch, path, async () => {
+        const opened = await openFile(path);
+        return opened !== undefined && opened === activeSession.current;
+      }),
   });
   useWebMcpTools([...agentTools, agentStateTool(() => agentState)], Boolean(workspace), workspace);
   const agent = useAgentChannel({

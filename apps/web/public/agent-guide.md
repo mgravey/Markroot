@@ -536,7 +536,7 @@ listening: carry on with plain file edits and do not wait for answers. Example:
   "app": "Markroot",
   "session": "3f0c9a52-…",
   "heartbeatEveryMs": 5000,
-  "tools": ["state", "open", "save", "export", "notify", "search", "check", "comment", "reply", "threads"],
+  "tools": ["state", "open", "save", "export", "notify", "search", "check", "comment", "reply", "threads", "review"],
   "running": [],
   "project": "my-paper",
   "visible": true,
@@ -553,6 +553,8 @@ listening: carry on with plain file edits and do not wait for answers. Example:
     "unresolvedCitations": ["smith2025"],
     "warnings": ["Local image not found: figures/map.png"]
   },
+  "review": { "id": 1, "branch": "agent/edit", "path": "paper.qmd", "pending": 2, "accepted": 1, "rejected": 0 },
+  "lastReview": null,
   "heartbeat": "2026-11-29T10:15:02.000Z"
 }
 ```
@@ -568,6 +570,9 @@ listening: carry on with plain file edits and do not wait for answers. Example:
   diagnostics.
 - `document.comments.open` counts open review threads on the document, including detached ones.
 - `visible: false` means the person is in another tab or window. Requests still work.
+- `review` counts pending, accepted and rejected changes in the active branch review, or is `null` when no review is
+  open. `lastReview` holds the most recently closed review with the same fields and a `status` of `"applied"` or
+  `"cancelled"`. It starts at `null` and clears when the tab switches folders.
 
 ### Sending a request
 
@@ -646,13 +651,17 @@ Read `tools.json` for the current registry. It is an object with `protocol: 1` a
 | `comment` | `exact`, `body`; optional `path`, `prefix`, `suffix`, `author` | Starts a review thread on a literal match in saved source. Defaults to the open document. Returns `threadId`, `document`, `from` and `to` (UTF-16 offsets). |
 | `reply` | `threadId`, `body`; optional `author` | Adds a reply to an open or resolved thread and returns `threadId` and `document`. |
 | `threads` | Optional `path` and `status` (`"open"`, `"resolved"` or `"all"`) | Lists review threads for the open document and defaults to `"open"`. Returns `document`, `total` and `threads` with IDs, statuses, anchors and recent messages. |
+| `review` | `branch` (local Git branch name), optional `path` | Starts inline branch review against the current `HEAD`. If needed, opens `path` first. Defaults to the open document. Returns the initial review counts and `id`. |
 
 Error codes: `invalid-json`, `invalid-request`, `stale-session`, `unknown-tool`, `invalid-args`, `not-found`,
 `no-document`, `not-open` (`check` requires the open document), `unsaved-changes`, `not-saved`,
 `text-not-found` (no literal match), `timeout` (the document or preview did not settle),
-`rate-limited` (see message for when to retry), `busy` (another export or comment write is running, or comments are
-read-only during a comparison), `export-failed`,
-`cancelled` (the person cancelled), `failed` (anything else).
+`rate-limited` (see message for when to retry), `busy` (another export, comment write or review is running, or
+comments are read-only during a comparison), `export-failed`, `cancelled` (the person cancelled or the action was
+interrupted), `failed` (anything else).
+
+Branch review also reports `no-git` for a folder without a supported repository, `branch-not-found` for an unknown
+local branch, `no-changes` for an identical document, and `review-too-large` if the inline diff exceeds its limits.
 
 Comment tools also return `text-not-found` (no match for the passage and supplied context), `ambiguous-text` (more than
 one match) and `thread-not-found` (missing or deleted thread). For `comment`, copy `exact` from the saved Markdown or QMD
@@ -680,3 +689,20 @@ Rules:
 - Never write `state.json` or `responses/` yourself, and never commit `.markroot/agent/`.
 - An agent running inside the browser page (WebMCP, `document.modelContext`) gets the same tools, with the same names
   and arguments, without the files.
+
+### Proposing edits for review
+
+1. Keep the original checkout open in Markroot. Start from its `HEAD` and use a separate linked worktree so the
+   person's open files stay in place. From the original checkout, run `git worktree add -b agent/edit ../paper-review HEAD`,
+   then edit and commit in `../paper-review`. Markroot reads the shared local branch even when its commits were made
+   with native Git or its refs were packed. Send requests from the original checkout. Opening the linked worktree itself
+   in the tab disables Git features because its `.git` is a pointer file.
+2. A clean checkout also supports `git switch -c agent/edit`, editing and committing, and `git switch -` back before
+   requesting review. Use this workflow only when the person is ready for temporary changes to their working files.
+   The document must exist in both commits, and applying the result requires the working file to match `HEAD`.
+3. Send `{ "session": "…", "tool": "review", "args": { "branch": "agent/edit", "path": "paper.qmd" } }`.
+   Markroot refuses with `unsaved-changes` if the open document has unsaved edits. Ask the person to save before retrying.
+4. Match `result.id` to `review.id` and `lastReview.id`. `pending: 0` means the person has made every decision.
+   `lastReview.status: "applied"` means they clicked **Apply reviewed result** and Markroot put the accepted changes
+   in the editor. Check `document.dirty` or wait for the person to save before relying on the disk version. A
+   `"cancelled"` outcome means the review was closed before it was applied.

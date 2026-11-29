@@ -171,6 +171,9 @@ describe('agent guide', () => {
         },
         listAgentThreads: async () => locateComments('', []),
       },
+      startReview: async () => {
+        throw new AgentToolError('no-git', 'No Git repository.');
+      },
     });
     const tools = agentHandlers(definitions);
     const documented = [...channelSection.matchAll(/^\| `([a-z]+)` \|/gm)].map((match) => match[1]);
@@ -194,16 +197,20 @@ describe('agent guide', () => {
           comments: { open: 2 },
         },
         diagnostics: { unresolvedCitations: [], warnings: [] },
+        review: { id: 1, branch: 'agent/edit', path: 'paper.qmd', pending: 1, accepted: 0, rejected: 0 },
+        lastReview: null,
       }),
     });
     await channel.start();
     const published = JSON.parse(await workspace.readFile(workspacePath('.markroot/agent/state.json'))) as {
       document: object;
       tools: string[];
+      review: object;
     };
     const example = JSON.parse(state!.replaceAll('…', '')) as typeof published;
     expect(Object.keys(published).sort()).toEqual(Object.keys(example).sort());
     expect(Object.keys(published.document).sort()).toEqual(Object.keys(example.document).sort());
+    expect(Object.keys(published.review).sort()).toEqual(Object.keys(example.review).sort());
     expect(published.tools).toEqual(example.tools);
     expect(Object.keys(JSON.parse(request!.replaceAll('…', '')) as object)).toEqual(['session', 'tool', 'args']);
 
@@ -231,6 +238,12 @@ describe('agent guide', () => {
       'rate-limited',
       'ambiguous-text',
       'thread-not-found',
+      'no-git',
+      'branch-not-found',
+      'no-changes',
+      'unsaved-changes',
+      'review-too-large',
+      'cancelled',
     ])
       expect(channelSection).toContain(`\`${code}\``);
   });

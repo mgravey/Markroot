@@ -224,7 +224,7 @@ describe('document loads with real comment lifecycle effects', () => {
       return gate.promise;
     });
     try {
-      let opening!: Promise<void>;
+      let opening!: ReturnType<typeof hook.current.openFile>;
       await act(async () => {
         opening = hook.current.openFile(workspacePath('notes/b q.qmd'));
         await started.promise;
@@ -252,8 +252,8 @@ describe('document loads with real comment lifecycle effects', () => {
         return gateC.promise;
       });
     try {
-      let openingB!: Promise<void>;
-      let openingC!: Promise<void>;
+      let openingB!: ReturnType<typeof hook.current.openFile>;
+      let openingC!: ReturnType<typeof hook.current.openFile>;
       await act(async () => {
         openingB = hook.current.openFile(workspacePath('notes/b q.qmd'));
         openingC = hook.current.openFile(workspacePath('docs/c.md'));
@@ -288,7 +288,7 @@ describe('document loads with real comment lifecycle effects', () => {
       return gate.promise;
     });
     try {
-      let reloading!: Promise<void>;
+      let reloading!: ReturnType<typeof hook.current.openFile>;
       await act(async () => {
         reloading = hook.current.openFile(path);
         await started.promise;

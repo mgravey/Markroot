@@ -140,6 +140,7 @@ With **Settings → Let AI agents talk to this tab** on (`agentChannel`, off by 
 The hook takes the current registry as `tools`, and `AgentChannel` takes a `tools()` getter so requests use the latest definitions. The channel publishes `.markroot/agent/tools.json` on start and when the registry metadata changes. The manifest includes the protocol number and the name, title, description, input schema and read-only flag for each tool. On start, the channel also copies `apps/web/public/markroot-agent.mjs` into the folder using a Vite raw import. Vite serves the same source alongside the guide, and the service worker precaches it with the app shell.
 
 The helper runs on Node.js 18 or later and uses only Node built-ins. It finds the nearest channel folder above the working directory or uses `--dir`, checks the 30-second heartbeat, publishes requests with atomic renames and reads results. Its newline-delimited MCP stdio server uses the same file transport and rereads `tools.json` on every `tools/list` request. The helper also reads requests from the person in `inbox/` and deletes individual files when the agent marks them done.
+The `review` tool uses `useReview`'s branch comparison and the same tracked changes, decisions, and Apply action as the Git panel. It reads the local branches on demand, optionally opens a clean document, and compares committed `HEAD` and `refs/heads/<branch>` for that path. The tool returns the initial `review` summary (`id`, `branch`, `path`, `pending`, `accepted`, and `rejected`). Published state updates the counts as decisions change. After Apply or cancellation, `review` is `null` and `lastReview` holds the final counts and `status` (`applied` or `cancelled`) until another review closes or the folder changes. Apply still checks the repository fingerprint and the working file against the comparison base, and puts the accepted result in the editor for saving.
 
 ## Comments
 
@@ -201,6 +202,8 @@ Version 0.1 targets standard non-bare SHA-1 repositories whose root contains a `
 The File System Access adapter probes both file and directory handles when determining an entry type. Chromium's expected `TypeMismatchError` from probing `.git` as a file is treated as a signal to probe it as a directory, while genuine permission and I/O errors remain visible in the Git panel.
 
 The Git package initializes the standard browser `Buffer` implementation before evaluating isomorphic-git. This satisfies isomorphic-git's index and packed-object readers without Node.js, a backend, or a repository copy.
+
+Native Git branches in a standard SHA-1 repository with file-based refs are visible through isomorphic-git. Branch discovery reads loose refs under `.git/refs/heads` and entries in `.git/packed-refs`. When a native commit advances a packed branch, its new loose ref takes precedence. A branch created or committed in a linked worktree shares these refs and objects with the main checkout, so the main checkout can stay open in Markroot throughout the review. Opening the linked worktree itself exposes a `.git` pointer file and a separate `HEAD` and index that Markroot does not follow. Git's `reftable` backend is outside this compatibility path.
 
 ### AI-assisted explicit-save commits
 

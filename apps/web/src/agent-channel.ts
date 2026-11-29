@@ -36,6 +36,19 @@ export interface AgentTabState {
   readonly visible: boolean;
   readonly document: AgentDocumentState | null;
   readonly diagnostics: AgentDiagnostics;
+  readonly review: AgentReviewState | null;
+  readonly lastReview: AgentReviewOutcome | null;
+}
+export interface AgentReviewState {
+  readonly id: number;
+  readonly branch: string;
+  readonly path: string;
+  readonly pending: number;
+  readonly accepted: number;
+  readonly rejected: number;
+}
+export interface AgentReviewOutcome extends AgentReviewState {
+  readonly status: 'applied' | 'cancelled';
 }
 export interface AgentDocumentState {
   readonly path: string;
@@ -93,7 +106,7 @@ export function agentStateTool(state: () => AgentTabState): AgentTool {
     name: 'state',
     title: 'What the person has open',
     description:
-      'Returns the open document, selection, unsaved-edit flag, open comment count, unresolved citations and preview warnings.',
+      'Returns the open document, selection, unsaved-edit flag, open comment count, citation and preview diagnostics, and branch review progress and outcome.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     readOnly: true,
     run: () => state(),
