@@ -41,14 +41,16 @@ export function useAgentChannel({
   createTicker = workerTicker,
 }: Options): AgentChannelStatus {
   const [status, setStatus] = useState<AgentChannelStatus>({ active: false, waiting: false });
-  const latest = useRef({ state, tools, onRequest, onError });
-  latest.current = { state, tools, onRequest, onError };
+  const latest = useRef({ workspace, enabled, state, tools, onRequest, onError });
+  latest.current = { workspace, enabled, state, tools, onRequest, onError };
   const tickerRef = useRef(createTicker);
   tickerRef.current = createTicker;
 
   useEffect(() => {
     if (!enabled || !workspace || !lockName) return;
     const lifecycle = new AbortController();
+    const isCurrent = () =>
+      !lifecycle.signal.aborted && latest.current.enabled && latest.current.workspace === workspace;
     let release: () => void = () => undefined;
     const released = new Promise<void>((resolve) => (release = resolve));
     const report = (error: unknown) => {
@@ -56,27 +58,31 @@ export function useAgentChannel({
     };
 
     const serve = async () => {
-      if (lifecycle.signal.aborted) return;
-      setStatus({ active: true, waiting: false });
+      if (!isCurrent()) return;
+      let folderState = latest.current.state;
       const channel = new AgentChannel({
         workspace,
-        tools: () => latest.current.tools,
-        state: () => latest.current.state,
-        onRequest: (tool, args) => latest.current.onRequest?.(tool, args),
+        tools: () => (isCurrent() ? latest.current.tools : []),
+        state: () => {
+          if (isCurrent()) folderState = latest.current.state;
+          return folderState;
+        },
+        onRequest: (tool, args) => {
+          if (isCurrent()) latest.current.onRequest?.(tool, args);
+        },
         ...(guideUrl ? { guideUrl } : {}),
       });
-      let busy = false;
+      let pendingTick: Promise<void> | undefined;
       const tick = () => {
-        if (busy || lifecycle.signal.aborted) return;
-        busy = true;
-        void (async () => {
+        if (pendingTick || !isCurrent()) return;
+        pendingTick = (async () => {
           try {
             await channel.publish();
-            await channel.poll();
+            if (isCurrent()) await channel.poll();
           } catch (error) {
             report(error);
           } finally {
-            busy = false;
+            pendingTick = undefined;
           }
         })();
       };
@@ -84,17 +90,20 @@ export function useAgentChannel({
       let stopTicker: (() => void) | undefined;
       try {
         await channel.start();
-        if (!lifecycle.signal.aborted) {
+        if (isCurrent()) {
+          setStatus({ active: true, waiting: false });
           stopTicker = tickerRef.current(intervalMs, tick);
           document.addEventListener('visibilitychange', onVisibility);
           tick();
         }
       } catch (error) {
         report(error);
+        if (isCurrent()) setStatus({ active: false, waiting: false });
       }
       await released;
       stopTicker?.();
       document.removeEventListener('visibilitychange', onVisibility);
+      await pendingTick;
       await channel.close();
     };
 

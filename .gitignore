@@ -67,13 +67,7 @@ Adobe After Effects Auto-Save/
 !.markroot/
 !.markroot/comments/
 !.markroot/comments/**
-# Agent requests, responses, and tab state are local to the session.
-.markroot/agent/
-
-# Local agent channel state, requests, and generated helper
-.markroot/agent/
-
-# Agent-channel state, requests and responses are local to the open tab.
+# Agent channel state, requests, responses and the generated helper are local to the open tab.
 /.markroot/agent/
 
 # Local hook/refactor diagnostics

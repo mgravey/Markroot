@@ -66,6 +66,7 @@ import { useExport } from './hooks/useExport.js';
 import { useResolvedCitations } from './hooks/useResolvedCitations.js';
 import { AgentGuideLink, agentGuideUrl } from './components/AgentGuideLink.js';
 import { useAgentChannel } from './hooks/useAgentChannel.js';
+import { useAgentConsent } from './hooks/useAgentConsent.js';
 import { agentRequestNotice, agentStateTool, agentTabState, createAgentTools } from './agent-tools.js';
 import { useWebMcpTools } from './hooks/useWebMcpTools.js';
 import { BuildInfo } from './components/BuildInfo.js';
@@ -167,6 +168,7 @@ export function App() {
     pendingWorkspace,
     loadCitations,
     refreshWorkspace,
+    addAgentInstructions,
   } = useWorkspaceDocuments({
     comments: () => commentState,
     repository: () => repo,
@@ -538,10 +540,13 @@ export function App() {
       }),
   });
   useWebMcpTools([...agentTools, agentStateTool(() => agentState)], Boolean(workspace), workspace);
+  const agentConsent = useAgentConsent(reportError);
+  const agentFolderId = workspace ? workspaceIdRef.current : undefined;
+  const allowedAgentFolder = agentConsent.folders.find(({ id }) => id === agentFolderId);
   const agent = useAgentChannel({
-    enabled: settings.agentChannel && Boolean(workspace),
+    enabled: Boolean(allowedAgentFolder),
     workspace,
-    lockName: workspace ? (workspaceIdRef.current ?? rootName) : undefined,
+    lockName: agentFolderId,
     state: agentState,
     tools: agentTools,
     onRequest: (tool, args) => {
@@ -1498,8 +1503,12 @@ export function App() {
                   <SettingsPanel
                     settings={settings}
                     aiModelSetup={aiModelSetup}
+                    agentFolder={workspace ? { name: rootName, id: agentFolderId } : undefined}
+                    allowedAgentFolders={agentConsent.folders}
                     onChange={updateSettings}
                     onAiCommitSuggestionsChange={updateAiCommitSuggestions}
+                    onAgentConsentChange={agentConsent.setAllowed}
+                    onAddAgentInstructions={() => void addAgentInstructions(agentGuideUrl()).catch(reportError)}
                   />
                 )}
               </Suspense>
@@ -1515,11 +1524,12 @@ export function App() {
               : 'Local writing workspace'}
           </span>
           <span className="spacer" />
-          {agent.active && (
+          {agent.active && allowedAgentFolder && (
             <button
               className="agent-channel-status"
-              onClick={() => setInspector('settings')}
-              title="AI agents working in this folder can read what you are doing and ask Markroot to open, save or export documents (.markroot/agent/). Turn it off in Settings."
+              onClick={() => agentConsent.setAllowed(allowedAgentFolder, false)}
+              title={`Turn off the agent channel for ${rootName}`}
+              aria-label={`Agent channel on. Turn off for ${rootName}`}
             >
               Agent channel on
             </button>

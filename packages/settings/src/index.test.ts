@@ -2,10 +2,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   defaultSettings,
   deletePendingSession,
+  loadAgentChannelFolders,
   loadPendingSession,
   loadSettings,
   normalizeSettings,
   savePendingSession,
+  setAgentChannelFolder,
   setSettingsBackend,
   workspaceIdFor,
   type SettingsBackend,
@@ -73,6 +75,30 @@ describe('settings', () => {
     });
     expect(repaired.profile).toEqual({ actorId: defaults.profile.actorId, displayName: 'Ada' });
     expect(normalizeSettings(null, defaults)).toEqual(defaults);
+  });
+
+  it('drops browser-wide agent consent during upgrade without allowing any folder', async () => {
+    const storage = memoryBackend({ global: { agentChannel: true, autosave: true } });
+    setSettingsBackend(storage);
+    expect(await loadAgentChannelFolders()).toEqual([]);
+    expect(await loadSettings()).toMatchObject({ autosave: true });
+    expect(storage.values.get('global')).not.toHaveProperty('agentChannel');
+    expect(await loadAgentChannelFolders()).toEqual([]);
+  });
+
+  it('parses consent records and revokes only the matching folder identity', async () => {
+    const a = { id: 'one', name: 'Paper' };
+    const b = { id: 'two', name: 'Paper' };
+    const storage = memoryBackend({
+      'agent-channel-folders': [null, 'on', { id: '', name: 'Missing ID' }, { id: 'no-name', name: 1 }, a, a],
+    });
+    setSettingsBackend(storage);
+    expect(await loadAgentChannelFolders()).toEqual([a]);
+    await Promise.all([setAgentChannelFolder(b, true), setAgentChannelFolder(a, false)]);
+    expect(await loadAgentChannelFolders()).toEqual([b]);
+    expect(storage.values.get('agent-channel-folders')).toEqual([b]);
+    storage.values.set('agent-channel-folders', { id: 'unexpected', name: 'Paper' });
+    expect(await loadAgentChannelFolders()).toEqual([]);
   });
 
   it('keys pending sessions by stable workspace id so same-named folders do not collide', async () => {

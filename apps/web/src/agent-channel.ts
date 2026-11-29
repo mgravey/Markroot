@@ -376,7 +376,7 @@ export function lineAndColumn(source: string, offset: number): { line: number; c
 
 const readme = (guideUrl = 'agent-guide.md') => `# Markroot agent channel
 
-Markroot writes this folder while "Let AI agents talk to this tab" is on in its settings. Agents read
+Markroot writes this folder while "Let AI agents talk to this tab" is on for this folder in its settings. Agents read
 state.json and tools.json, and can run node markroot-agent.mjs --help from this folder. The folder is ignored by Git.
 
 Protocol: section 12 of ${guideUrl}

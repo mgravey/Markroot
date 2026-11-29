@@ -2294,6 +2294,20 @@ mark {
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
+.agent-folder-list ul {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.agent-folder-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
 .statistics-panel > .check {
   margin-bottom: 16px;
 }
