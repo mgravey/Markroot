@@ -2252,9 +2252,44 @@ mark {
   white-space: nowrap;
 }
 .welcome-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
   margin-top: 28px;
 }
+.agent-guide-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.agent-guide-link a {
+  color: var(--accent);
+}
+.agent-guide-link button {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+}
+.agent-guide-link button:hover {
+  background: var(--line);
+  color: inherit;
+}
+.agent-guide-status {
+  min-width: 64px;
+  color: var(--muted);
+  font-size: 11px;
+}
 .settings-build {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   margin-top: 20px;
   padding-top: 12px;
   border-top: 1px solid var(--line);

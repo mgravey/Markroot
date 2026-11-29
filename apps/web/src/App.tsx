@@ -58,6 +58,7 @@ import { useSystemDark } from './hooks/useSystemDark.js';
 import { usePreviewRender } from './hooks/usePreviewRender.js';
 import { useExport } from './hooks/useExport.js';
 import { useResolvedCitations } from './hooks/useResolvedCitations.js';
+import { AgentGuideLink } from './components/AgentGuideLink.js';
 import { BuildInfo } from './components/BuildInfo.js';
 import { useDocumentStatistics } from './hooks/useDocumentStatistics.js';
 import { useAiCommit } from './hooks/useAiCommit.js';
@@ -1192,6 +1193,7 @@ export function App() {
                 </>
               )}
               <footer className="welcome-footer">
+                <AgentGuideLink />
                 <BuildInfo full />
               </footer>
             </div>

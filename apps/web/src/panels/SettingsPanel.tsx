@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import { AgentGuideLink } from '../components/AgentGuideLink.js';
 import { BuildInfo } from '../components/BuildInfo.js';
 import { OfflineSettings } from '../components/OfflineSettings.js';
 import { Check, Moon, RefreshCw, Sun, X } from 'lucide-react';
@@ -223,6 +224,7 @@ export const SettingsPanel = memo(function SettingsPanel({
       <OfflineSettings />
       <p className="microcopy">Preferences and your local identity are stored only in this browser.</p>
       <footer className="settings-build">
+        <AgentGuideLink />
         <BuildInfo full />
       </footer>
     </div>

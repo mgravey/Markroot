@@ -16,6 +16,12 @@ domain packages in `packages/*`. Read `README.md` for features and `DOCUMENTATIO
   Match errors by `name` (`errorName`/`isAbortError` from `@markroot/core`), not `instanceof DOMException`, because
   workers and jsdom use other realms.
 
+## Agent guide
+
+`apps/web/public/agent-guide.md` is served to users' AI agents and describes Markroot's real behavior. When you change
+document syntax, front matter, citations, comment sidecars, image resolution or export, update the guide in the same
+change. `apps/web/src/agent-guide.test.ts` renders its examples and must keep passing.
+
 ## Watch item: browser support (re-check periodically)
 
 Markroot needs the File System Access API's directory picker (`window.showDirectoryPicker`, plus writable file handles

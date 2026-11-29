@@ -118,6 +118,12 @@ Citations written with the [pandoc-smart-cite](https://github.com/mgravey/pandoc
 - Export passes the looked-up entries to Pandoc as one extra in-memory bibliography appended to the document's `bibliography` list, so citeproc formats them in HTML, DOCX and PDF.
 - Project `.bib` entries always win over looked-up ones. Settings → **Look up @doi: and @arxiv: citations** (on by default) turns lookups off.
 
+### Agent guide
+
+`apps/web/public/agent-guide.md` is a self-contained guide for AI agents that edit a Markroot project. Vite copies it unchanged to the site root (`https://www.mgravey.com/markroot/agent-guide.md`), and `apps/web/public/llms.txt` points to it. The service worker precaches both, like every other non-WASM build file. The welcome screen and Settings link to it through `AgentGuideLink`, which also copies the absolute address resolved against `document.baseURI`.
+
+The guide documents behavior, not intentions: what the mapped preview renders, how chunk figures and images resolve, the comment sidecar schema, and where Pandoc exports differ (no cross-reference filter, so `@fig-…` prints as a missing citation; chunks export as code). `apps/web/src/agent-guide.test.ts` renders the guide's complete example, its table-caption example and its comment templates through the real packages (`BasicDocumentEngine`, `parseBibTeX`, `CommentStore` over `MemoryWorkspace`), so a change that breaks a documented construct fails `pnpm check`. Update the guide whenever document syntax, metadata, citation, comment or export behavior changes. The guide is excluded from Prettier (`.prettierignore`), because Prettier rewrites its embedded examples: it turns a table caption line into a table row and requotes YAML.
+
 ## Comments
 
 Comments keep Markdown and QMD source free of application markers. A selection in either the source editor or rendered view creates a thread with an original anchor: document path, commit (when available), SHA-256 of the saved document, character offsets, selected text, and 32 characters of context on each side. The SHA-256 identifies uncommitted saved text too; the Git commit alone is not assumed to contain it.
@@ -128,7 +134,10 @@ Sidecars are ordinary **tracked Git files**, using this layout:
 paper.md
 .markroot/comments/<thread-id>/thread.yaml
 .markroot/comments/<thread-id>/messages/<message-id>.yaml
+.markroot/comments/<thread-id>/events/<event-id>.yaml
 ```
+
+`thread.yaml` is immutable after creation. Resolve, reopen, reattach and delete are each written as a separate event file (`version`, `id`, `at`, a causal `seq`, `type` and its payload); the current state replays events in `seq`, timestamp, then ID order.
 
 `thread.yaml` contains `version: 1`, `id`, `document`, `createdAt`, `sourceRevision`, `selector`, `status`, `resolution`, and `deleted`. Each message file contains `id`, `author` (the local identity), `createdAt`, and a literal-block `body`. UUIDs identify threads and messages. Replies never rewrite thread metadata, a shared message list, a reply count, or an `updatedAt` field. The UI derives activity timestamps and sorts messages by creation time with ID as a deterministic tie-breaker. Fixed field order and unwrapped YAML keep diffs stable.
 

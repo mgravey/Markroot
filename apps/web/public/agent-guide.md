@@ -1,0 +1,463 @@
+# Markroot guide for AI agents
+
+You are working in a project folder that a person edits with **Markroot**, a browser-only editor for Markdown (`.md`)
+and Quarto (`.qmd`) documents. This guide explains how to lay out the folder and write documents so that Markroot's
+preview, citations, comments and exports (PDF, HTML, DOCX) work. Follow it exactly. When it does not cover something,
+write standard Pandoc Markdown.
+
+## 1. How Markroot works
+
+- Markroot opens a real folder on the person's computer. The files in that folder are the only source of truth: there
+  is no server, database or hidden copy. Edit the files directly.
+- While a document is open, Markroot checks it about once a second. If you change it and the person has no unsaved
+  edits, the new text appears immediately and they can undo your change. If they do have unsaved edits, they see a
+  banner and choose which version to keep. Write each file in one complete save, not in partial pieces.
+- Markroot **never runs code**. Code chunks in `.qmd` files are shown but not executed, so any figure, table or number
+  they would compute does not exist unless it is saved as a file. See [section 7](#7-quarto-code-chunks).
+- Exports use Pandoc (HTML, DOCX) and Pandoc plus Typst (PDF), running in the browser. There is no LaTeX and no
+  Quarto CLI. The preview and the exports differ in a few places; see [section 4](#preview-and-export-differences).
+- Never add tool-specific markers, hidden IDs or comment anchors to document text. Markroot keeps documents clean and
+  stores comments in separate files.
+
+## 2. Folder layout
+
+```text
+my-paper/
+├── paper.qmd              # or paper.md: one file per document
+├── references.bib         # BibTeX; every .bib/.bibtex file in the folder is indexed
+├── figures/
+│   ├── study-area.png     # PNG, SVG, JPG, GIF, WebP, or PDF (first page is used)
+│   └── results.pdf
+├── style.csl              # optional citation style for export
+├── templates/
+│   └── reference.docx     # optional Word styles for DOCX export
+└── .markroot/comments/    # review comments (section 8); commit to Git, never delete
+```
+
+- Use ordinary file and folder names. Spaces work, but simple lowercase names with hyphens are easiest.
+- Markroot hides `.git`, `node_modules`, `.quarto` and `_freeze` from its file tree. Do not put documents there.
+- Every `.bib` file anywhere in the folder is read for citation keys, so keys must be unique across all of them.
+- The folder is often a Git repository. Use normal Git commands; never edit files inside `.git` by hand.
+
+## 3. Front matter
+
+Start each document with a YAML block. **Without `title`, no title block is shown** in the preview or exports.
+
+```yaml
+---
+title: "Groundwater recharge under changing snow cover"
+subtitle: "A regional study" # optional
+thanks: "Funded by grant 1234." # optional, shown as a footnote on the title
+author:
+  - name: Ada Example
+    email: ada@example.org
+    orcid: 0000-0002-1825-0097
+    corresponding: true
+    affiliations:
+      - ref: uni
+  - name:
+      given: Bo
+      family: Sample
+    affiliations:
+      - ref: uni
+      - ref: lab
+affiliations:
+  - id: uni
+    name: Example University
+    department: Department of Earth Sciences
+    city: Vienna
+    country: Austria
+  - id: lab
+    name: Alpine Research Lab
+date: today # today, now, last-modified, or text such as 2026-11-29
+abstract: |
+  One or more paragraphs. Markdown, $math$ and citations [@doe2026] work here.
+keywords: [hydrology, snow, recharge] # or "hydrology, snow, recharge"
+bibliography: references.bib # one path or a list; relative to this document
+csl: style.csl # optional
+number-sections: true # default true; false turns off section numbers
+---
+```
+
+Rules:
+
+- `author` (or `authors`) may be a string, a list of strings, or a list of objects. An object's `name` is a string or
+  `given`/`family`/`literal`.
+- Affiliations may be plain strings, inline objects (`name`, `department`, `city`, `region` or `state`, `country`), or
+  references: a top-level `affiliations` list with `id`s, referenced as `ref: id` or by the bare id.
+- `abstract`, `title`, `subtitle` and `thanks` are Markdown. Use `abstract-title` to rename the "Abstract" label.
+- Other keys (`format`, `execute`, `knitr`, `crossref`) are kept and passed to Pandoc but not shown.
+
+### Export settings
+
+Markroot reads these keys when the referenced local file exists:
+
+```yaml
+format:
+  docx:
+    reference-doc: templates/reference.docx # Word styles
+  html:
+    template: templates/page.html
+    css: templates/page.css
+  typst:
+    template: templates/paper.typ # used for PDF
+```
+
+`format.pdf.template` (a LaTeX template) is ignored, because PDF export uses Typst. `format.typst.template-partials` is
+not applied yet.
+
+## 4. Writing the body
+
+Use Pandoc Markdown. Markroot's preview understands the following constructs; exports use Pandoc and support the
+full Pandoc syntax.
+
+### Headings and sections
+
+```markdown
+# Introduction {#sec-intro}
+
+## Study area
+
+# Acknowledgements {.unnumbered}
+```
+
+Sections are numbered automatically (1, 1.1, …). Give a heading an `{#sec-…}` label to cross-reference it, and use
+`{.unnumbered}` to exclude it from numbering.
+
+### Figures
+
+```markdown
+![Snow cover in March 2025 [@doe2026].](figures/study-area.png){#fig-area width="70%" fig-alt="Map of the basin"}
+```
+
+- An image alone in its paragraph with a caption becomes a numbered figure. Label it `#fig-…` to cross-reference it.
+- Image paths are relative to the document. Markroot tries the document's folder, then `knitr.opts_knit.root.dir`, then
+  the project root. Without an extension it tries `.png`, `.svg`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.pdf`, in order.
+  Prefer explicit relative paths with extensions.
+- Supported attributes: `width` and `height` (percentages work best), `fig-align` (`left`, `center`, `right`),
+  `fig-alt`, `fig-cap-location` (`top` or `bottom`).
+- Captions can contain Markdown, math, citations and cross-references.
+- Panels: put images in a div with `layout-ncol`.
+
+  ```markdown
+  ::: {#fig-panels layout-ncol=2}
+  ![Before](figures/before.png){#fig-before}
+
+  ![After](figures/after.png){#fig-after}
+
+  Snow cover before and after the melt.
+  :::
+  ```
+
+  The div's last paragraph is the caption of the whole panel.
+
+- Remote images (`https://…`) are not loaded unless the person allows them. Save images into the folder.
+
+### Tables
+
+```markdown
+| Station | Elevation (m) | Recharge (mm) |
+|:--------|--------------:|--------------:|
+| A       |           812 |           143 |
+| B       |          1430 |            97 |
+: Annual recharge by station. {#tbl-recharge}
+```
+
+Write pipe tables. Put the caption line **directly under the last row, with no blank line**, starting with `:` (or
+`Table:`). Markroot's preview ignores a caption separated by a blank line or placed above the table. Label it `#tbl-…`
+to cross-reference it.
+
+### Equations
+
+```markdown
+Inline math $E = mc^2$, and a numbered display equation:
+
+$$
+R = P - ET - Q
+$$ {#eq-balance}
+$$
+```
+
+Use LaTeX math between `$…$` or `$$…$$`. Put a label `{#eq-…}` after the closing `$$` to number it.
+
+### Cross-references
+
+Write `@fig-area`, `@tbl-recharge`, `@eq-balance` or `@sec-intro` in the text. Markroot replaces them with
+"Figure 1", "Table 1" and so on. Every label must be unique in the document, and it must use the right prefix.
+
+### Callouts
+
+```markdown
+::: {.callout-note}
+
+## Optional title
+
+Text of the callout.
+:::
+```
+
+Supported types: `callout-note`, `callout-tip`, `callout-important`, `callout-warning`, `callout-caution`.
+
+### Other
+
+- Emphasis, links, lists, block quotes, inline code and code blocks work as in Pandoc.
+- HTML comments (`<!-- … -->`) stay in the source but are hidden in the preview. Use them for notes to yourself, not
+  for review comments; reviews belong in sidecar files (section 8).
+- Raw blocks (` ```{=html} `, ` ```{=latex} `, ` ```{=typst} `) are kept as is and only used by the matching export.
+- Footnotes (`text[^1]` with `[^1]: note`) work in exports but are shown as plain text in the preview. Use them
+  sparingly.
+
+### Preview and export differences
+
+Exports run Pandoc with citeproc but without Quarto's cross-reference filter. In exported files:
+
+- `@fig-…`, `@tbl-…`, `@eq-…` and `@sec-…` are not turned into "Figure 1" and so on. Pandoc treats them as citations
+  and prints them as missing, for example `(fig-area?)`. Figures, tables and equations are not numbered, and an
+  equation label such as `{#eq-balance}` appears as literal text after the equation.
+- Code chunks are exported as code blocks, not as their figures. Use a plain Markdown image for any figure that must
+  appear in the exported file.
+- Sections are numbered only if the front matter sets `number-sections: true`. Set it explicitly when you want numbers.
+- Callouts become plain blocks.
+
+If the person needs cross-references in the exported file, write them as text ("Figure 1") or ask them first.
+
+## 5. Citations
+
+### From a BibTeX file
+
+```markdown
+Recharge declined [@doe2026; @roe2024, pp. 4-5]. @doe2026 argues the opposite.
+```
+
+```bibtex
+@article{doe2026,
+  author  = {Doe, Jane and Roe, Richard},
+  title   = {A Local-First Scholarly Workflow},
+  journal = {Journal of Examples},
+  year    = {2026},
+  doi     = {10.1234/markroot.2026}
+}
+```
+
+- Keys must match a `.bib` entry exactly. Include `author`, `title`, `year` and, when there is one, `doi` (without the
+  `https://doi.org/` prefix).
+- Name the file in the front matter (`bibliography: references.bib`) so exports use it as well.
+
+### By DOI or arXiv identifier
+
+When you know an identifier but have no BibTeX entry, cite it directly:
+
+```markdown
+[@doi:10.1126/science.abn6697] and [@arxiv:2301.00001]
+```
+
+Markroot fetches the metadata from doi.org, caches it in the browser and uses it in the preview and exports. Only the
+identifier is sent. The person can turn lookups off, so for a citation that must work offline, add a regular `.bib`
+entry and cite its key instead.
+
+### Placing the bibliography
+
+The references list is added at the end of the document. To place it elsewhere, add an empty div:
+
+```markdown
+# References {.unnumbered}
+
+::: {#refs}
+:::
+```
+
+## 6. Multiple documents
+
+Each `.md` or `.qmd` file is a separate document with its own front matter, numbering and references list. Markroot
+does not join files into a book. If the person wants one output, keep the text in one file.
+
+## 7. Quarto code chunks
+
+Chunks are shown in the preview but never run. Their options, written as `#| key: value` lines at the top of the chunk
+or as YAML `execute` defaults, decide what the preview shows:
+
+| Option | Effect in Markroot |
+| --- | --- |
+| `include: false` | Chunk hidden entirely |
+| `echo: false` | Code hidden; a `fig-` chunk shows its figure if found (see below), otherwise a placeholder |
+| `echo: fenced` | The full fence is shown as code |
+| `eval: false`, `output: false`, `results: hide` | No output placeholder |
+| `label: fig-…` with `fig-cap` | A numbered figure that `@fig-…` can reference |
+
+For a chunk figure (`label: fig-…`) to appear, the image must already exist in the folder **and** its path must be
+written as a quoted string in the chunk's code, for example in `knitr::include_graphics("figures/trend.png")`,
+`ggsave("figures/trend.pdf")`, `plt.savefig("figures/trend.png")` or `file.path("figures", "trend.png")`. Paths are
+tried relative to the document, then `knitr.opts_knit.root.dir`, then the project root. A path without an extension, or
+a file with the same name elsewhere (preferably under `figures/`, `fig/` or `images/`), also matches. If you produce
+figures by running code yourself, save them at the path the chunk names.
+
+````qmd
+```{r}
+#| label: fig-trend
+#| fig-cap: "Recharge trend, 1990–2025."
+#| echo: false
+knitr::include_graphics("figures/trend.png")
+```
+````
+
+Inline R expressions such as `` `r mean(x)` `` are shown as code, not evaluated. Write important numbers as text.
+
+## 8. Review comments
+
+The person's review comments live in `.markroot/comments/`, one folder per thread. They are ordinary files committed
+with Git. Read them to see what reviewers asked for. You may reply to a thread or start a new one, following these
+templates exactly. Malformed files show up as errors in Markroot.
+
+```text
+.markroot/comments/<thread-id>/thread.yaml
+.markroot/comments/<thread-id>/messages/<message-id>.yaml
+.markroot/comments/<thread-id>/events/<event-id>.yaml   # resolve/reopen/reattach/delete; written by Markroot
+```
+
+### Reading a thread
+
+`thread.yaml` names the document (`document`, a path from the project root) and the commented passage
+(`selector.exact`, with up to 32 characters of `prefix` and `suffix` context). Each file in `messages/` is one message.
+Sort messages by `createdAt`. Each file in `events/` changes the thread's state; the latest by `seq` wins:
+`type: resolve` means resolved, `reopen` or `reattach` means open, and `delete` means the thread was deleted.
+
+### Replying
+
+Add a new file in that thread's `messages/` folder. The filename must be `<id>.yaml`, and `id` must contain only
+letters, digits, `-` and `_`. Use a new UUID. Never edit or delete existing files.
+
+```yaml
+id: "9b1f6c1e-4d1a-4c47-8f0e-2f5f3b7c9a10"
+author:
+  actorId: "ai-agent"
+  displayName: "AI agent"
+createdAt: "2026-11-29T10:15:00.000Z"
+body: |-
+  I rewrote this paragraph to state the assumption explicitly.
+  See the new second sentence.
+```
+
+`body` must not be empty. Use a literal block (`|-`) for multi-line text. `createdAt` is an ISO 8601 UTC timestamp.
+
+### Starting a thread
+
+Create `thread.yaml` and one message in a new folder named after a new UUID:
+
+```yaml
+version: 1
+id: "3c0d7e52-8a4b-4f0e-9d6a-1b2c3d4e5f60"
+document: "paper.qmd"
+createdAt: "2026-11-29T10:15:00.000Z"
+sourceRevision: null
+selector:
+  from: 512
+  to: 544
+  exact: "recharge declined by 12 per cent"
+  prefix: "Across all stations, annual "
+  suffix: " between 1990 and 2025."
+  blockLevel: false
+status: "open"
+resolution: null
+deleted: false
+```
+
+- Markroot finds the passage by its text. `exact` must be copied character for character from the document and must
+  occur only once, or once with the given `prefix` and `suffix`.
+- `from` and `to` are the passage's start and end offsets in the file, counted in UTF-16 code units, with
+  `to - from` equal to the length of `exact`. They are only hints, but keep them accurate.
+- `prefix` and `suffix` are the text immediately before and after `exact` (up to 32 characters each), or `""`.
+- Write the message file first, then `thread.yaml`.
+- Do not create `events/` files. Resolving and deleting threads is the person's decision.
+
+### Editing commented text
+
+A comment stays attached while its `exact` text still occurs in the document. If you rewrite a commented passage, the
+thread becomes "detached" and the person must reattach it. Reply to the thread to say what you changed.
+
+## 9. Not supported
+
+- Running code (R, Python, Julia, Observable) or Quarto filters and extensions.
+- Quarto projects, books, websites, `_quarto.yml` and `{{< include >}}` shortcodes.
+- LaTeX-specific output: `format.pdf` options, LaTeX packages and LaTeX templates.
+- Remote images, unless the person enables them.
+
+## 10. Checklist before you finish
+
+- [ ] The front matter is valid YAML and has a `title`.
+- [ ] Every image path exists relative to the document.
+- [ ] Every `[@key]` has a `.bib` entry or is a `doi:`/`arxiv:` key.
+- [ ] Every table caption sits directly under its table, with no blank line.
+- [ ] Every cross-reference has a matching `{#fig-…}`, `{#tbl-…}`, `{#eq-…}` or `{#sec-…}` label, and labels are
+      unique.
+- [ ] Figures from code chunks are saved as image files.
+- [ ] No markers or IDs were added to the document text.
+- [ ] Comment files follow section 8 exactly, and no existing comment file was changed.
+
+## 11. Complete example
+
+`references.bib`:
+
+```bibtex
+@article{doe2026,
+  author  = {Doe, Jane and Roe, Richard},
+  title   = {A Local-First Scholarly Workflow},
+  journal = {Journal of Examples},
+  year    = {2026},
+  doi     = {10.1234/markroot.2026}
+}
+```
+
+`paper.qmd` (with `figures/study-area.png` saved next to it):
+
+```qmd
+---
+title: "Groundwater recharge under changing snow cover"
+author:
+  - name: Ada Example
+    email: ada@example.org
+    affiliations:
+      - ref: uni
+affiliations:
+  - id: uni
+    name: Example University
+    city: Vienna
+    country: Austria
+date: today
+abstract: |
+  We estimate recharge from snowmelt across two stations [@doe2026].
+keywords: [hydrology, snow]
+bibliography: references.bib
+number-sections: true
+---
+
+# Introduction {#sec-intro}
+
+Snowmelt drives recharge in alpine basins [@doe2026]. @fig-area shows the basin,
+@tbl-recharge lists the stations, and @eq-balance in @sec-methods defines
+the water balance.
+
+![The study basin.](figures/study-area.png){#fig-area width="70%"}
+
+# Methods {#sec-methods}
+
+$$
+R = P - ET - Q
+$$ {#eq-balance}
+
+| Station | Elevation (m) | Recharge (mm) |
+|:--------|--------------:|--------------:|
+| A       |           812 |           143 |
+| B       |          1430 |            97 |
+: Annual recharge by station. {#tbl-recharge}
+
+::: {.callout-note}
+## Data availability
+
+All data are in the `data/` folder.
+:::
+
+# References {.unnumbered}
+
+::: {#refs}
+:::
+```

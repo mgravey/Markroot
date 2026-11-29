@@ -38,6 +38,7 @@ The visual identity uses a rooted pilcrow, with a Lottie-ready After Effects sou
 - UTC build-date identity (with timestamp and optional Git revision) in the status bar, Settings, and welcome footer; development servers display `dev`
 - Debounced document and selection statistics with text-only/citation-label counts, caption inclusion, scholarly object totals, and clickable H1 word breakdowns
 - Automatic lookup of `[@doi:…]` and `[@arxiv:…]` citations (pandoc-smart-cite syntax) on doi.org, cached in the browser only
+- A guide for AI agents, served with the app at [`agent-guide.md`](https://www.mgravey.com/markroot/agent-guide.md) (and linked from `llms.txt`), explaining how to structure a project folder, documents, citations and review comments for Markroot
 
 Markroot deliberately does not execute QMD code cells, upload files or document contents, provide accounts, or connect to Git remotes. The only outside requests are the optional DOI/arXiv citation lookups, which send just the identifier.
 
@@ -74,6 +75,10 @@ For `https://www.mgravey.com/markroot/`, create or use a repository named `markr
 Push `master`, then follow the **Actions → Deploy Markroot to GitHub Pages** run. The workflow can also be started manually with **Run workflow**. See [DOCUMENTATION.md](./DOCUMENTATION.md#github-pages) for the full checklist and troubleshooting notes.
 
 Commit `.markroot/comments/` alongside your documents to share comments across branches. Replies use separate files so concurrent discussions merge cleanly. AI-assisted document commits include the open document’s sidecars; the Git panel also supports staging them manually. See [comment storage](./DOCUMENTATION.md#comments) for the YAML layout and merge behavior.
+
+## Working with AI agents
+
+Give a writing agent (Claude, Codex, …) the address of the agent guide: `https://www.mgravey.com/markroot/agent-guide.md`, or **Guide for AI agents** on the welcome screen and in Settings, which has a copy button. It tells the agent how to lay out the folder, write front matter, figures, tables, cross-references and citations, read and answer review comments, and what Markroot's preview and exports do not support. Markroot reloads files the agent changes while they are open. The source is [`apps/web/public/agent-guide.md`](./apps/web/public/agent-guide.md).
 
 See [DOCUMENTATION.md](./DOCUMENTATION.md) for architecture, formats, limitations, and test guidance.
 

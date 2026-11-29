@@ -1,0 +1,10 @@
+# Markroot
+
+> Markroot is a browser-only editor for Markdown and Quarto (.qmd) documents stored in a local folder. It renders a
+> scholarly preview (title block, numbered figures, tables and equations, citations, cross-references), keeps review
+> comments in Git-tracked YAML sidecars, and exports PDF, HTML and DOCX with Pandoc. It never runs code.
+
+## For AI agents
+
+- [Agent guide](agent-guide.md): how to lay out a project folder and write documents, citations and review comments
+  that Markroot renders and exports correctly. Read it before editing a Markroot project.
