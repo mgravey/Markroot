@@ -80,12 +80,14 @@ Commit `.markroot/comments/` alongside your documents to share comments across b
 
 Use **Settings → Add agent instructions to this folder** to help a writing agent discover Markroot. After you review the proposed text, Markroot adds or updates a `## Markroot` section in the folder's `AGENTS.md` and creates a `CLAUDE.md` import if the file is absent. You can also use **Guide for AI agents** on the welcome screen or in Settings to copy the guide link. The guide covers project layout, document syntax, review comments, and preview and export behavior. Markroot reloads files the agent changes while they are open. [Agent guide](https://www.mgravey.com/markroot/agent-guide.md)
 
-Turn on **Settings → Let AI agents talk to this tab for _folder name_** to let an agent in that folder see which document and selection you have open and ask Markroot to open, save or export a document (PDF, HTML, DOCX) through `.markroot/agent/`. Every folder starts with the channel off, including after an upgrade from the former browser-wide setting. Revoke access from the allowed-folders list in Settings or click **Agent channel on** to revoke access for the current folder.
+Turn on **Settings → Let AI agents talk to this tab for _folder name_** to let an agent in that folder see which document and selection you have open and ask Markroot to open, save or export a document (PDF, HTML, DOCX) through `.markroot/agent/`. Every folder starts with the channel off, including after an upgrade from the former browser-wide setting. Revoke access from the allowed-folders list in Settings; **Agent channel on** in the status bar opens it.
 
 After changing the open document on disk, an agent can call `check` to wait for current preview diagnostics or learn that a disk change needs your attention. It can also select a passage with `open` and export another document from disk while you keep working on the current one. See [agent channel protocol](./apps/web/public/agent-guide.md#12-talking-to-the-open-markroot-tab).
 While Markroot is listening, agents can list review threads, add a comment by quoting saved source text, and reply by thread ID. Markroot writes the Git-tracked sidecars and updates the open document's Comments panel.
 Markroot copies `markroot-agent.mjs` into the channel folder, so agents with Node.js 18 or later can use it on the command line or as a local MCP server.
 An agent can commit proposed edits on a local Git branch and ask Markroot to show them as tracked changes. You can accept or reject each change, then apply and save the reviewed result. A linked worktree lets the agent commit while you keep the main checkout open. See [Proposing edits for review](./apps/web/public/agent-guide.md#proposing-edits-for-review).
+
+With the channel on, use **Ask AI agent** on a selection or **Send to AI agent** on a comment thread, and open Settings from the status bar to review or withdraw pending requests.
 
 See [DOCUMENTATION.md](./DOCUMENTATION.md) for architecture, formats, limitations, and test guidance.
 

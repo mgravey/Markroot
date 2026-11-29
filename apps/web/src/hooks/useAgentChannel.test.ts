@@ -81,7 +81,7 @@ describe('useAgentChannel', () => {
   it('does nothing without a folder or when disabled', async () => {
     const { hook, ticks } = setup({ workspace: undefined });
     await act(settle);
-    expect(hook.current).toEqual({ active: false, waiting: false });
+    expect(hook.current).toMatchObject({ active: false, waiting: false, inbox: [] });
     expect(ticks).toHaveLength(0);
     hook.unmount();
   });
@@ -97,7 +97,7 @@ describe('useAgentChannel', () => {
     vi.stubGlobal('navigator', { ...navigator, locks: { request } });
     const { hook, exists } = setup();
     await act(settle);
-    expect(hook.current).toEqual({ active: false, waiting: true });
+    expect(hook.current).toMatchObject({ active: false, waiting: true, inbox: [] });
     expect(request).toHaveBeenCalledWith('markroot-agent:folder-1', expect.anything(), expect.any(Function));
     expect(await exists('.markroot/agent/state.json')).toBe(false);
     await act(async () => {

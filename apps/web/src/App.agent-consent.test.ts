@@ -80,7 +80,7 @@ it('requires consent per identity and previews instructions independently of cha
 
   await click(toggle());
   expect(toggle().checked).toBe(true);
-  await expect(first.stat(AGENT_STATE_PATH)).resolves.toMatchObject({ kind: 'file' });
+  await vi.waitFor(() => expect(first.stat(AGENT_STATE_PATH)).resolves.toMatchObject({ kind: 'file' }));
   await click(button(host, 'Switch project: Paper'));
   await click(button(host, 'Open folder…'));
   const second = workspaces.get(two)!;
@@ -92,7 +92,7 @@ it('requires consent per identity and previews instructions independently of cha
   await click(button(host, 'Switch project: Paper'));
   await click(element(host, '[role="menuitemradio"][aria-checked="false"]'));
   expect(toggle().checked).toBe(true);
-  await click(button(host, 'Agent channel on. Turn off for Paper'));
+  await click(toggle());
   expect(toggle().checked).toBe(false);
   await expect(first.stat(AGENT_STATE_PATH)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   expect(settings.get('agent-channel-folders')).toEqual([]);

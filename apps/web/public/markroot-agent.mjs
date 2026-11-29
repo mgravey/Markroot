@@ -270,7 +270,9 @@ async function serveMcp(dir) {
               annotations: { readOnlyHint: readOnly === true },
             }));
           }
-          result = { tools: [...lastTools, ...INBOX_TOOLS] };
+          // The tab also offers inbox tools; the helper's own versions work without a round trip, so they win.
+          const local = new Set(INBOX_TOOLS.map((tool) => tool.name));
+          result = { tools: [...lastTools.filter((tool) => !local.has(tool.name)), ...INBOX_TOOLS] };
           break;
         }
         case 'tools/call':

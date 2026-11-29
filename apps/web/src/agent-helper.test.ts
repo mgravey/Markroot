@@ -218,9 +218,13 @@ describe('Markroot agent helper', () => {
       expect(await rpc('tools/list')).toMatchObject({
         tools: [{ name: 'markroot_status' }, { name: 'inbox_wait' }, { name: 'inbox_done' }],
       });
-      await json('tools.json', { protocol: 1, tools: [tool] });
-      expect(await rpc('tools/list')).toMatchObject({
-        tools: [{ name: 'state', annotations: { readOnlyHint: true } }, { name: 'inbox_wait' }, { name: 'inbox_done' }],
+      await json('tools.json', { protocol: 1, tools: [tool, { ...tool, name: 'inbox_done', readOnly: false }] });
+      expect(await rpc('tools/list')).toEqual({
+        tools: [
+          expect.objectContaining({ name: 'state', annotations: { readOnlyHint: true } }),
+          expect.objectContaining({ name: 'inbox_wait' }),
+          expect.objectContaining({ name: 'inbox_done' }),
+        ],
       });
 
       const pending = rpc('tools/call', { name: 'state' });

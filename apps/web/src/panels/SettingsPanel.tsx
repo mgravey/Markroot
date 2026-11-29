@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 import { AgentGuideLink } from '../components/AgentGuideLink.js';
 import { BuildInfo } from '../components/BuildInfo.js';
 import { OfflineSettings } from '../components/OfflineSettings.js';
@@ -21,6 +21,7 @@ export const SettingsPanel = memo(function SettingsPanel({
   onAiCommitSuggestionsChange,
   onAgentConsentChange,
   onAddAgentInstructions,
+  agentInbox,
 }: {
   settings: MarkrootSettings;
   aiModelSetup: AiModelSetupState | undefined;
@@ -30,6 +31,7 @@ export const SettingsPanel = memo(function SettingsPanel({
   onAiCommitSuggestionsChange(enabled: boolean): void;
   onAgentConsentChange(folder: AgentChannelFolder, allowed: boolean): void;
   onAddAgentInstructions(): void;
+  agentInbox?: ReactNode;
 }) {
   const fontOptions = (
     <>
@@ -243,6 +245,7 @@ export const SettingsPanel = memo(function SettingsPanel({
           </ul>
         </div>
       )}
+      {agentInbox}
       <label className="check">
         <input
           type="checkbox"

@@ -14,6 +14,8 @@ import { createAgentCommentTools, type AgentCommentDependencies } from './agent-
 import { createAgentReviewTools } from './agent-tools-review.js';
 import type { ExportOutcome } from './hooks/useExport.js';
 import { createAgentCheckTools } from './agent-tools-check.js';
+import type { AgentInbox } from './agent-inbox.js';
+import { createAgentInboxTools } from './agent-tools-inbox.js';
 
 const EXPORT_FORMATS: readonly ExportFormat[] = ['pdf', 'html', 'docx'];
 const DOCUMENT = /\.(?:md|qmd)$/i;
@@ -49,8 +51,6 @@ export function agentTabState({
 }: StateInput): AgentTabState {
   let document: AgentTabState['document'] = null;
   if (snapshot) {
-    const from = Math.min(selection.from, selection.to, snapshot.source.length);
-    const to = Math.min(Math.max(selection.from, selection.to), snapshot.source.length);
     document = {
       path: snapshot.path,
       dirty: snapshot.dirty,
@@ -58,12 +58,7 @@ export function agentTabState({
       externalChange,
       rendered: diagnostics !== undefined,
       comments: { open: openComments },
-      selection: {
-        from,
-        to,
-        ...lineAndColumn(snapshot.source, from),
-        text: snapshot.source.slice(from, to).slice(0, MAX_SELECTION_TEXT),
-      },
+      selection: agentSelection(snapshot.source, selection),
     };
   }
   return {
@@ -73,6 +68,20 @@ export function agentTabState({
     diagnostics: diagnostics ?? { unresolvedCitations: [], warnings: [] },
     review,
     lastReview,
+  };
+}
+
+export function agentSelection(
+  source: string,
+  range: SourceRange,
+): NonNullable<AgentTabState['document']>['selection'] {
+  const from = Math.max(0, Math.min(range.from, range.to, source.length));
+  const to = Math.min(Math.max(range.from, range.to, from), source.length);
+  return {
+    from,
+    to,
+    ...lineAndColumn(source, from),
+    text: source.slice(from, Math.min(to, from + MAX_SELECTION_TEXT)),
   };
 }
 
@@ -93,6 +102,7 @@ export interface AgentToolDependencies {
     { readonly state: AgentTabState; readonly conflictVersion: string | undefined } | undefined;
   readonly comments: AgentCommentDependencies;
   readonly startReview: (branch: string, path: WorkspacePath) => Promise<NonNullable<AgentTabState['review']>>;
+  readonly inbox?: () => AgentInbox | undefined;
 }
 
 /**
@@ -108,6 +118,8 @@ export interface AgentTool {
   readonly inputSchema: Readonly<Record<string, unknown>>;
   /** Changes neither files nor what the person sees. */
   readonly readOnly?: boolean;
+  /** Only available in WebMCP while this tab serves the folder's agent channel. */
+  readonly requiresAgentChannel?: boolean;
   /** Status-line text shown when an agent calls the tool, so the person sees what it asked for. */
   readonly notice?: (args: AgentArgs) => string | undefined;
   /** Show the notice only once the tool succeeds, in both transports. */
@@ -248,6 +260,7 @@ export function createAgentTools(deps: AgentToolDependencies): readonly AgentToo
     ...createAgentCheckTools(deps),
     ...createAgentCommentTools(deps, (args) => documentPath(args, deps)),
     ...createAgentReviewTools(deps, PATH_ARG, (args) => documentPath(args, deps)),
+    ...createAgentInboxTools(deps.inbox ?? (() => undefined)),
   ];
   return tools.map((tool) =>
     tool.noticeOnSuccess

@@ -538,8 +538,9 @@ listening: carry on with plain file edits and do not wait for answers. Example:
   "app": "Markroot",
   "session": "3f0c9a52-…",
   "heartbeatEveryMs": 5000,
-  "tools": ["state", "open", "save", "export", "notify", "search", "check", "comment", "reply", "threads", "review"],
+  "tools": ["state", "open", "save", "export", "notify", "search", "check", "comment", "reply", "threads", "review", "inbox", "inbox_done"],
   "running": [],
+  "inbox": 1,
   "project": "my-paper",
   "visible": true,
   "document": {
@@ -575,6 +576,7 @@ listening: carry on with plain file edits and do not wait for answers. Example:
 - `review` counts pending, accepted and rejected changes in the active branch review, or is `null` when no review is
   open. `lastReview` holds the most recently closed review with the same fields and a `status` of `"applied"` or
   `"cancelled"`. It starts at `null` and clears when the tab switches folders.
+- `inbox` is the number of pending requests from the person at the last poll.
 
 ### Sending a request
 
@@ -654,6 +656,8 @@ Read `tools.json` for the current registry. It is an object with `protocol: 1` a
 | `reply` | `threadId`, `body`; optional `author` | Adds a reply to an open or resolved thread and returns `threadId` and `document`. |
 | `threads` | Optional `path` and `status` (`"open"`, `"resolved"` or `"all"`) | Lists review threads for the open document and defaults to `"open"`. Returns `document`, `total` and `threads` with IDs, statuses, anchors and recent messages. |
 | `review` | `branch` (local Git branch name), optional `path` | Starts inline branch review against the current `HEAD`. If needed, opens `path` first. Defaults to the open document. Returns the initial review counts and `id`. |
+| `inbox` | none | Returns an array of pending requests from the person, oldest first. |
+| `inbox_done` | `id` (inbox item UUID) | Removes the item after you handle it and returns `{ "removed": true }`. Returns `not-found` if the item is gone or the ID does not identify an item. |
 
 Error codes: `invalid-json`, `invalid-request`, `stale-session`, `unknown-tool`, `invalid-args`, `not-found`,
 `no-document`, `not-open` (`check` requires the open document), `unsaved-changes`, `not-saved`,
@@ -690,7 +694,34 @@ Rules:
 - Use `export` instead of installing Pandoc or Quarto when the person wants Markroot's output.
 - Never write `state.json` or `responses/` yourself, and never commit `.markroot/agent/`.
 - An agent running inside the browser page (WebMCP, `document.modelContext`) gets the same tools, with the same names
-  and arguments, without the files.
+  and arguments, without the files. The inbox tools are available while the tab's agent channel is active.
+
+### Requests from the person
+
+When the person uses **Ask AI agent** on a selection or **Send to AI agent** on a comment thread, Markroot writes a
+request to `.markroot/agent/inbox/<id>.json`. Check the inbox while working with the person, and handle outstanding
+requests oldest first. Read the files directly or call `inbox`. Ignore temporary files and retry a JSON file if
+you catch it partway through a write. Pending items remain across reconnects and can be withdrawn in Markroot.
+
+```json
+{
+  "protocol": 1,
+  "id": "17e796a2-b2f6-4925-8d9a-75369d0f2b95",
+  "createdAt": "2026-11-29T10:15:02.000Z",
+  "kind": "selection",
+  "message": "Check this percentage against the results table.",
+  "document": "paper.qmd",
+  "selection": { "from": 812, "to": 837, "line": 31, "column": 1, "text": "Recharge declined by 12 %" },
+  "threadId": null
+}
+```
+
+`document` is a folder-relative path or `null`. `selection` uses the same offsets and 2000-character text limit as
+`state.json`, and can be `null`. An item with `kind: "thread"` has a `threadId` so you can read its comment sidecar
+and find the discussion and original anchor. A selection item has `threadId: null`.
+
+Act on the request and reply via `notify` or a comment reply. Then delete that item's file or call `inbox_done` with
+its `id`. Markroot shows a brief pickup notice when it sees the item disappear.
 
 ### Proposing edits for review
 

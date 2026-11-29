@@ -176,7 +176,7 @@ describe('agent guide', () => {
       },
     });
     const tools = agentHandlers(definitions);
-    const documented = [...channelSection.matchAll(/^\| `([a-z]+)` \|/gm)].map((match) => match[1]);
+    const documented = [...channelSection.matchAll(/^\| `([a-z_]+)` \|/gm)].map((match) => match[1]);
     expect(documented).toEqual(['state', ...Object.keys(tools)]);
 
     const [state, request] = fences(channelSection, 'json');
@@ -226,6 +226,7 @@ describe('agent guide', () => {
     await record(() => tools.open!({ path: 'x.md' }));
     await record(() => tools.notify!({}));
     await record(() => tools.check!({ path: 'paper.qmd' }));
+    await record(() => tools.inbox_done!({ id: '17e796a2-b2f6-4925-8d9a-75369d0f2b95' }));
     for (const code of [
       ...codes,
       'invalid-json',
