@@ -5,7 +5,8 @@ import { locateComments } from '@markroot/comments';
 import { CommentStore } from '@markroot/comments';
 import { workspacePath } from '@markroot/core';
 import { DocumentSession } from '@markroot/document';
-import { BasicDocumentEngine } from '@markroot/rendering';
+import { BrowserDocumentExporter } from '@markroot/export';
+import { BasicDocumentEngine, quartoExportSource } from '@markroot/rendering';
 import { MemoryWorkspace } from '@markroot/workspace';
 
 // The guide served at /agent-guide.md is handed to AI agents. Its examples must keep working in Markroot.
@@ -26,6 +27,12 @@ function fences(text: string, info: string): string[] {
     if (match[2] === info) blocks.push(match[3]!);
   return blocks;
 }
+
+// A valid 1×1 PNG, so Pandoc can embed the example figure.
+const PNG_PIXEL = Uint8Array.from(
+  atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='),
+  (char) => char.charCodeAt(0),
+);
 
 function visibleText(html: string): string {
   return html
@@ -75,6 +82,32 @@ describe('agent guide', () => {
     expect(result.html.match(/aria-label="References"/g)).toHaveLength(1);
     result.objectUrls?.forEach((url) => URL.revokeObjectURL(url));
   });
+
+  it('exports the complete example with the same numbers and resolved cross-references', async () => {
+    const example = section(11);
+    const [bibtex] = fences(example, 'bibtex');
+    const [paper] = fences(example, 'qmd');
+    const snapshot = new DocumentSession(workspacePath('paper.qmd'), paper!).snapshot();
+    // Real Pandoc WASM (Node build); HTML export needs no fetched assets.
+    const result = await new BrowserDocumentExporter().export({
+      format: 'html',
+      source: quartoExportSource(snapshot, ['paper.qmd', 'references.bib', 'figures/study-area.png']),
+      filename: 'paper.qmd',
+      resources: [
+        { path: 'references.bib', content: bibtex! },
+        { path: 'figures/study-area.png', content: new Blob([PNG_PIXEL], { type: 'image/png' }) },
+      ],
+    });
+    const html = await result.blob.text();
+    const text = visibleText(html);
+    expect(result.warnings.filter((warning) => /citation|not found/i.test(warning))).toEqual([]);
+    for (const label of ['Figure 1 shows', 'Table 1 lists', 'Equation 1 in Section 2']) expect(text).toContain(label);
+    expect(text).toContain('Figure 1. The study basin.');
+    expect(text).toContain('Table 1. Annual recharge by station.');
+    expect(text).toContain('1 Introduction');
+    expect(text).not.toMatch(/\?\)|@(?:fig|tbl|eq|sec)-|\{#/);
+    expect(html).toContain('href="#fig-area"');
+  }, 30_000);
 
   it('shows table captions in the placement the guide prescribes', async () => {
     const [table] = fences(section(4), 'markdown').filter((block) => block.includes('{#tbl-recharge}'));

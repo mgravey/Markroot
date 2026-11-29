@@ -356,6 +356,7 @@ export function App() {
   const exports = useExport({
     snapshot,
     workspace,
+    workspacePaths,
     justified: settings.viewerJustified,
     extraBibliography: resolvedCitations.bibtex,
     setNotice,

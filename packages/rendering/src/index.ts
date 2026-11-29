@@ -20,7 +20,12 @@ export {
   type SectionStatistics,
 } from './statistics.js';
 
-export { IMAGE_REFERENCE, documentResourceReferences, type DocumentResourceReference } from './quarto.js';
+export {
+  IMAGE_REFERENCE,
+  documentResourceReferences,
+  quartoExportSource,
+  type DocumentResourceReference,
+} from './quarto.js';
 
 export interface RenderDependency {
   readonly path: string;

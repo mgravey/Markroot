@@ -362,3 +362,72 @@ export function documentResourceReferences(
   visit(snapshot.blocks);
   return [...references.values()];
 }
+
+/**
+ * Rewrites QMD chunks for Pandoc export the way the preview shows them, without evaluating anything: hidden chunks and
+ * code disappear, shown code becomes an ordinary fenced block, and `fig-` chunks become figures from their saved image
+ * (or a labeled placeholder) so figure numbers and cross-references match the preview. Other text is unchanged.
+ */
+export function quartoExportSource(snapshot: DocumentSnapshot, workspacePaths: readonly string[] = []): string {
+  const document = prepareQuartoDocument(snapshot, workspacePaths);
+  const rewrite = (text: string, blocks: readonly DocumentBlock[]): string => {
+    let output = '';
+    let cursor = 0;
+    for (const block of blocks) {
+      let replacement: string | undefined;
+      if (block.kind === 'code') {
+        const chunk = staticChunk(block.text, document);
+        if (chunk) replacement = exportChunk(block.text, chunk);
+      } else if (block.kind === 'div') {
+        const lines = splitLines(block.text);
+        const closed = lines.length > 1 && /^[ \t]*:{3,}[ \t]*\r?\n?$/.test(lines.at(-1)!);
+        const body = lines.slice(1, closed ? -1 : undefined).join('');
+        const rewritten = rewrite(body, mapDocumentBlocks(body, { frontmatter: false }));
+        if (rewritten !== body) replacement = `${lines[0]!}${rewritten}${closed ? lines.at(-1)! : ''}`;
+      }
+      if (replacement === undefined) continue;
+      output += text.slice(cursor, block.from) + replacement;
+      cursor = block.to;
+    }
+    return output + text.slice(cursor);
+  };
+  return rewrite(snapshot.source, snapshot.blocks);
+}
+
+function exportChunk(source: string, chunk: StaticChunk): string {
+  const { options } = chunk;
+  if (options.include === false) return '';
+  const newline = /\r?\n$/.exec(source)?.[0] ?? '';
+  const parts: string[] = [];
+  if (options.echo === 'fenced') parts.push(markdownFence(source.replace(/\r?\n$/, ''), ''));
+  else if (options.echo !== false) parts.push(markdownFence(chunk.code.replace(/\r?\n$/, ''), chunk.language));
+  const output = options.eval !== false && options.output !== false && options.results !== 'hide';
+  if (output && chunk.label?.startsWith('fig-')) parts.push(chunkFigure(chunk));
+  return parts.length ? `${parts.join('\n\n')}${newline}` : '';
+}
+
+function markdownFence(code: string, language: string): string {
+  const longest = Math.max(2, ...[...code.matchAll(/^[ \t]*(`{3,})/gm)].map((match) => match[1]!.length));
+  const ticks = '`'.repeat(longest + 1);
+  return `${ticks}${language}\n${code}\n${ticks}`;
+}
+
+function chunkFigure(chunk: StaticChunk): string {
+  const caption = (chunk.caption ?? '').replace(/\s*\r?\n\s*/g, ' ').trim();
+  const attributes = [`#${chunk.label!}`];
+  const width = chunk.options['out-width'];
+  if (typeof width === 'string' && /^\d+(?:\.\d+)?%$/.test(width.trim())) attributes.push(`width="${width.trim()}"`);
+  const align = chunk.options['fig-align'];
+  if (typeof align === 'string' && /^(?:left|center|right)$/.test(align)) attributes.push(`fig-align="${align}"`);
+  if (chunk.image) {
+    const reference = chunk.image.reference;
+    const destination = /[\s()<>]/.test(reference) ? `<${reference}>` : reference;
+    return `![${caption}](${destination}){${attributes.join(' ')}}`;
+  }
+  return [
+    `::: {${attributes[0]!}}`,
+    '*Figure not available: Markroot does not run code.*',
+    ...(caption ? ['', caption] : []),
+    ':::',
+  ].join('\n');
+}

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BrowserDocumentExporter, exportFilename, parseExportOptions, preparePandocInput } from './index.js';
+import { CROSSREF_FILTER, CROSSREF_FILTER_FILE } from './crossref-filter.js';
 
 const { convert, typst } = vi.hoisted(() => ({
   convert: vi.fn(),
@@ -78,7 +79,12 @@ describe('browser document export', () => {
 
     expect(result.filename).toBe('report.docx');
     expect(result.blob.size).toBe(4);
-    expect(convert).toHaveBeenCalledWith(expect.objectContaining({ 'output-file': 'report.docx' }), '# Report', {});
+    expect(convert).toHaveBeenCalledWith(
+      expect.objectContaining({ 'output-file': 'report.docx', filters: [CROSSREF_FILTER_FILE, 'citeproc'] }),
+      '# Report',
+      { [CROSSREF_FILTER_FILE]: CROSSREF_FILTER },
+    );
+    expect(convert.mock.calls[0]![0]).not.toHaveProperty('citeproc');
     expect(progress.mock.calls.map(([event]) => [event.phase, event.completed, event.total])).toEqual([
       ['prepare', 0, 2],
       ['pandoc', 1, 2],
@@ -150,7 +156,7 @@ format:
     expect(convert).toHaveBeenLastCalledWith(
       expect.objectContaining({ css: ['markroot-resource-1.css'] }),
       '# Report',
-      { 'markroot-resource-1.css': 'p { text-align: right; }' },
+      { 'markroot-resource-1.css': 'p { text-align: right; }', [CROSSREF_FILTER_FILE]: CROSSREF_FILTER },
     );
   });
 
@@ -178,7 +184,7 @@ format:
     expect(convert).toHaveBeenCalledWith(
       expect.objectContaining({ 'reference-doc': 'markroot-resource-1.docx' }),
       '# Report',
-      { 'markroot-resource-1.docx': template },
+      { 'markroot-resource-1.docx': template, [CROSSREF_FILTER_FILE]: CROSSREF_FILTER },
     );
   });
 

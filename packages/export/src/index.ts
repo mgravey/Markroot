@@ -5,6 +5,7 @@ import { MarkrootError, throwIfAborted, type OperationContext } from '@markroot/
 import typstCompilerWasmUrl from '@myriaddreamin/typst-ts-web-compiler/wasm?url';
 import sourceSerifUrl from './assets/SourceSerif4-Regular.ttf?url';
 import justifiedReferenceDocxUrl from './assets/JustifiedReference.docx?url';
+import { CROSSREF_FILTER, CROSSREF_FILTER_FILE } from './crossref-filter.js';
 
 type TypstSnippetInstance = InstanceType<typeof import('@myriaddreamin/typst.ts/contrib/snippet').TypstSnippet>;
 /** Lazily configured local Typst compiler; cleared when initialization fails so a later export can retry. */
@@ -90,12 +91,12 @@ export class BrowserDocumentExporter implements Exporter {
             to: 'html5',
             standalone: true,
             'embed-resources': true,
-            citeproc: true,
+            filters: PANDOC_FILTERS,
             ...(template ? { template } : {}),
             ...(css?.length ? { css } : {}),
           },
           template ? prepared.source : normalizeFrontmatterForPandoc(prepared.source, 'html'),
-          prepared.files,
+          pandocFiles(prepared.files),
         )) as PandocResult;
         const converted = requirePandocText(result, 'HTML');
         const html =
@@ -122,12 +123,12 @@ export class BrowserDocumentExporter implements Exporter {
             from: 'markdown+fenced_divs+tex_math_dollars',
             to: 'docx',
             'output-file': output,
-            citeproc: true,
+            filters: PANDOC_FILTERS,
             ...(referenceDocx ? { 'reference-doc': referenceDocx } : {}),
           },
           // A reference document only restyles the output, so the title metadata is always normalized.
           normalizeFrontmatterForPandoc(prepared.source, 'docx'),
-          files,
+          pandocFiles(files),
         )) as PandocResult;
         const blob = await requirePandocBlob(
           result,
@@ -147,11 +148,11 @@ export class BrowserDocumentExporter implements Exporter {
           from: 'markdown+fenced_divs+tex_math_dollars',
           to: 'typst',
           standalone: true,
-          citeproc: true,
+          filters: PANDOC_FILTERS,
           ...(typstTemplate ? { template: typstTemplate } : {}),
         },
         typstTemplate ? prepared.source : normalizeFrontmatterForPandoc(prepared.source, 'typst'),
-        typstFiles,
+        pandocFiles(typstFiles),
       )) as PandocResult;
       const convertedTypstSource = requirePandocText(typstResult, 'Typst');
       const typstSource =
@@ -250,6 +251,13 @@ function finish(request: ExportRequest, blob: Blob, warnings: readonly unknown[]
 }
 
 const EXTRA_BIBLIOGRAPHY = 'markroot-resolved-citations.bib';
+/** Cross-references must be resolved before citeproc, or Pandoc prints them as missing citations. */
+const PANDOC_FILTERS = [CROSSREF_FILTER_FILE, 'citeproc'];
+
+/** Pandoc's input files plus the cross-reference filter; the filter is not a document resource. */
+function pandocFiles(files: Readonly<Record<string, string | Blob>>): Record<string, string | Blob> {
+  return { ...files, [CROSSREF_FILTER_FILE]: CROSSREF_FILTER };
+}
 
 function withExtraBibliography(prepared: PreparedPandocInput, bibtex: string | undefined): PreparedPandocInput {
   if (!bibtex?.trim()) return prepared;
