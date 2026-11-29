@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+import { readFile } from 'node:fs/promises';
+import { parseBibTeX } from '@markroot/citations';
+import { locateComments } from '@markroot/comments';
+import { CommentStore } from '@markroot/comments';
+import { workspacePath } from '@markroot/core';
+import { DocumentSession } from '@markroot/document';
+import { BasicDocumentEngine } from '@markroot/rendering';
+import { MemoryWorkspace } from '@markroot/workspace';
+
+// The guide served at /agent-guide.md is handed to AI agents. Its examples must keep working in Markroot.
+const guide = await readFile(new URL('../public/agent-guide.md', import.meta.url), 'utf8');
+const llms = await readFile(new URL('../public/llms.txt', import.meta.url), 'utf8');
+
+function section(number: number): string {
+  const start = guide.indexOf(`\n## ${number}. `);
+  if (start < 0) throw new Error(`Guide section ${number} not found`);
+  // Examples contain their own `##` headings, so only numbered headings end a section.
+  const end = guide.indexOf(`\n## ${number + 1}. `, start);
+  return guide.slice(start, end < 0 ? undefined : end);
+}
+
+function fences(text: string, info: string): string[] {
+  const blocks: string[] = [];
+  for (const match of text.matchAll(/^(`{3,})(\S*)[^\n]*\n([\s\S]*?)^\1[ \t]*$/gm))
+    if (match[2] === info) blocks.push(match[3]!);
+  return blocks;
+}
+
+function visibleText(html: string): string {
+  return html
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ');
+}
+
+describe('agent guide', () => {
+  it('is linked from llms.txt', () => {
+    expect(llms).toContain('agent-guide.md');
+    expect(guide.startsWith('# Markroot guide for AI agents')).toBe(true);
+  });
+
+  it('renders the complete example as described', async () => {
+    const example = section(11);
+    const [bibtex] = fences(example, 'bibtex');
+    const [paper] = fences(example, 'qmd');
+    expect(bibtex && paper).toBeTruthy();
+    const citations = parseBibTeX(bibtex!, workspacePath('references.bib'));
+    expect(citations.map((citation) => citation.key)).toEqual(['doe2026']);
+
+    const snapshot = new DocumentSession(workspacePath('paper.qmd'), paper!).snapshot();
+    const result = await new BasicDocumentEngine().render({
+      snapshot,
+      workspacePaths: ['paper.qmd', 'references.bib', 'figures/study-area.png'],
+      dependencies: [{ path: 'figures/study-area.png', content: new Blob(['png'], { type: 'image/png' }) }],
+      citations,
+    });
+    const text = visibleText(result.html);
+
+    expect(result.html).toContain('class="mr-title"');
+    expect(text).toContain('Groundwater recharge under changing snow cover');
+    expect(text).toContain('Ada Example');
+    expect(text).toContain('Example University');
+    expect(text).toContain('Keywords:');
+    expect(result.html).toContain('<figure id="fig-area"');
+    expect(result.html).toContain('<figure class="table-figure" id="tbl-recharge"');
+    expect(text).toContain('Table 1. Annual recharge by station.');
+    expect(result.html).toContain('callout-note');
+    for (const label of ['Figure 1 shows', 'Table 1 lists', 'Equation 1 in Section 2']) expect(text).toContain(label);
+    expect(result.html).toContain('href="#eq-balance"');
+    // Every cross-reference and citation resolved; none is left as literal source.
+    expect(text).not.toMatch(/@(?:fig|tbl|eq|sec)-|@doe2026|\{#/);
+    expect(text).toContain('Doe & Roe, 2026');
+    // The #refs placeholder holds the only references list.
+    expect(result.html.match(/aria-label="References"/g)).toHaveLength(1);
+    result.objectUrls?.forEach((url) => URL.revokeObjectURL(url));
+  });
+
+  it('shows table captions in the placement the guide prescribes', async () => {
+    const [table] = fences(section(4), 'markdown').filter((block) => block.includes('{#tbl-recharge}'));
+    const snapshot = new DocumentSession(workspacePath('paper.md'), table!).snapshot();
+    const result = await new BasicDocumentEngine().render({ snapshot });
+    expect(result.html).toContain('id="tbl-recharge"');
+    expect(visibleText(result.html)).not.toContain('{#tbl-recharge}');
+  });
+
+  it('documents comment sidecars that Markroot loads and locates', async () => {
+    const [message, thread] = fences(section(8), 'yaml');
+    const threadId = /^id: "([^"]+)"/m.exec(thread!)![1]!;
+    const messageId = /^id: "([^"]+)"/m.exec(message!)![1]!;
+    const exact = /^ {2}exact: "([^"]*)"/m.exec(thread!)![1]!;
+    const prefix = /^ {2}prefix: "([^"]*)"/m.exec(thread!)![1]!;
+    const suffix = /^ {2}suffix: "([^"]*)"/m.exec(thread!)![1]!;
+    const from = Number(/^ {2}from: (\d+)/m.exec(thread!)![1]);
+    const to = Number(/^ {2}to: (\d+)/m.exec(thread!)![1]);
+    expect(to - from).toBe(exact.length);
+    const source = `${'x'.repeat(from - prefix.length)}${prefix}${exact}${suffix}\n`;
+
+    const root = `.markroot/comments/${threadId}`;
+    const workspace = new MemoryWorkspace({
+      'paper.qmd': source,
+      [`${root}/thread.yaml`]: thread!,
+      [`${root}/messages/${messageId}.yaml`]: message!,
+    });
+    const { threads, broken } = await new CommentStore(workspace).loadWithIssues(workspacePath('paper.qmd'));
+    expect(broken).toEqual([]);
+    expect(threads).toHaveLength(1);
+    expect(threads[0]!.messages.map((item) => item.id)).toEqual([messageId]);
+    expect(threads[0]!.messages[0]!.body).toContain('\n');
+    expect(locateComments(source, threads).ranges.get(threadId)).toEqual({ from, to });
+  });
+});
