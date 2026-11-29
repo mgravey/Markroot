@@ -12,6 +12,8 @@ const tab: AgentTabState = {
   visible: true,
   document: null,
   diagnostics: { unresolvedCitations: [], warnings: [] },
+  review: null,
+  lastReview: null,
 };
 
 async function settle() {
@@ -27,7 +29,9 @@ function setup(overrides: Partial<Parameters<typeof useAgentChannel>[0]> = {}) {
     workspace,
     lockName: 'folder-1',
     state: tab,
-    handlers: { notify: vi.fn(() => 'shown') },
+    tools: [
+      { name: 'notify', title: 'Notify', description: 'Show a notice.', inputSchema: {}, run: vi.fn(() => 'shown') },
+    ],
     onError: vi.fn(),
     createTicker: (_ms, tick) => {
       ticks.push(tick);
@@ -63,7 +67,7 @@ describe('useAgentChannel', () => {
       ticks[0]!();
       await settle();
     });
-    expect(options.handlers.notify).toHaveBeenCalledTimes(1);
+    expect(options.tools[0]?.run).toHaveBeenCalledTimes(1);
     expect(await exists('.markroot/agent/responses/r1.json')).toBe(true);
 
     hook.render({ ...options, enabled: false });
@@ -77,7 +81,7 @@ describe('useAgentChannel', () => {
   it('does nothing without a folder or when disabled', async () => {
     const { hook, ticks } = setup({ workspace: undefined });
     await act(settle);
-    expect(hook.current).toEqual({ active: false, waiting: false });
+    expect(hook.current).toMatchObject({ active: false, waiting: false, inbox: [] });
     expect(ticks).toHaveLength(0);
     hook.unmount();
   });
@@ -93,7 +97,7 @@ describe('useAgentChannel', () => {
     vi.stubGlobal('navigator', { ...navigator, locks: { request } });
     const { hook, exists } = setup();
     await act(settle);
-    expect(hook.current).toEqual({ active: false, waiting: true });
+    expect(hook.current).toMatchObject({ active: false, waiting: true, inbox: [] });
     expect(request).toHaveBeenCalledWith('markroot-agent:folder-1', expect.anything(), expect.any(Function));
     expect(await exists('.markroot/agent/state.json')).toBe(false);
     await act(async () => {

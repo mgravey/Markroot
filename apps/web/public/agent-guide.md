@@ -306,8 +306,9 @@ Inline R expressions such as `` `r mean(x)` `` are shown as code, not evaluated.
 ## 8. Review comments
 
 The person's review comments live in `.markroot/comments/`, one folder per thread. They are ordinary files committed
-with Git. Read them to see what reviewers asked for. You may reply to a thread or start a new one, following these
-templates exactly. Malformed files show up as errors in Markroot.
+with Git. When the tab is listening, prefer the `comment`, `reply` and `threads` tools in section 12 so Markroot can
+calculate anchors and update the Comments panel. When the tab is offline, use the sidecar templates below. Malformed
+files show up as errors in Markroot.
 
 ```text
 .markroot/comments/<thread-id>/thread.yaml
@@ -465,13 +466,63 @@ All data are in the `data/` folder.
 
 ## 12. Talking to the open Markroot tab
 
-When the person turns on **Settings → Let AI agents talk to this tab**, the Markroot tab that has the folder open
-also talks to you through files in `.markroot/agent/`. Markroot ignores this folder in Git (it writes its own
-`.gitignore` there). Everything below is optional: editing files as described above always works.
+When the person turns on **Settings → Let AI agents talk to this tab for _folder name_**, the Markroot tab that has the
+allowed folder open also talks to you through files in `.markroot/agent/`. Permission is off until granted for that
+folder. Settings can also add a **Markroot** section to the folder's `AGENTS.md` so agents can find this guide.
+Markroot ignores the channel directory in Git by writing its own `.gitignore` there. Everything below is optional:
+editing files as described above always works.
+
+### Use the Node helper
+
+Markroot puts `markroot-agent.mjs` in the channel folder when it starts listening. With Node.js 18 or later, run
+these from the project root:
+
+```sh
+node .markroot/agent/markroot-agent.mjs call export '{"format":"pdf"}'
+node .markroot/agent/markroot-agent.mjs state
+node .markroot/agent/markroot-agent.mjs tools
+node .markroot/agent/markroot-agent.mjs inbox
+node .markroot/agent/markroot-agent.mjs inbox --wait --timeout 30
+node .markroot/agent/markroot-agent.mjs inbox done "$id"
+```
+
+The helper searches upward from your working directory for `.markroot/agent/`. Use `--dir <directory>` to give it
+the channel directory or the project root that contains it. A copy is also [available with the app](markroot-agent.mjs).
+`call` prints the result as JSON and waits up to 120 seconds by default. Use `--timeout <seconds>` to change that.
+If Markroot stops listening, the helper exits early with an error. A timeout can leave a tool running in the tab if
+the tab already started it.
+
+`inbox` lists requests from the person, oldest first. `inbox --wait` returns the oldest request, or `null` after
+30 seconds by default. Use the item's `id` with `inbox done` after handling it. Reading or waiting leaves it in the
+inbox until then.
+
+### Connect over MCP
+
+For Claude Code, run this from the project root:
+
+```sh
+claude mcp add markroot -- node .markroot/agent/markroot-agent.mjs mcp
+```
+
+For Codex, add this to `~/.codex/config.toml` using the absolute paths for your project:
+
+```toml
+[mcp_servers.markroot]
+command = "node"
+args = ["/absolute/project/.markroot/agent/markroot-agent.mjs", "--dir", "/absolute/project/.markroot/agent", "mcp"]
+```
+
+MCP exposes the published channel tools plus `inbox_wait` (optional `timeout` in seconds) and `inbox_done` (required
+`id`). Listing tools works even if the tab is closed. Calls report when the tab is no longer listening.
+
+### File protocol
 
 ```text
 .markroot/agent/
 ├── state.json            # written by Markroot: what the person has open, plus a heartbeat
+├── tools.json            # written by Markroot: tool names, titles, descriptions, input schemas and read-only flags
+├── markroot-agent.mjs    # copied by Markroot on channel start
+├── inbox/<id>.json       # requests from the person, removed by the agent after handling them
 ├── requests/<id>.json    # written by you
 └── responses/<id>.json   # written by Markroot
 ```
@@ -487,19 +538,26 @@ listening: carry on with plain file edits and do not wait for answers. Example:
   "app": "Markroot",
   "session": "3f0c9a52-…",
   "heartbeatEveryMs": 5000,
-  "tools": ["state", "open", "save", "export", "notify"],
+  "tools": ["state", "open", "save", "export", "notify", "search", "check", "comment", "reply", "threads", "review", "inbox", "inbox_done"],
   "running": [],
+  "inbox": 1,
   "project": "my-paper",
   "visible": true,
   "document": {
     "path": "paper.qmd",
     "dirty": false,
-    "selection": { "from": 812, "to": 845, "line": 31, "column": 1, "text": "Recharge declined by 12 %" }
+    "version": "1764411300000:2486",
+    "externalChange": null,
+    "rendered": true,
+    "selection": { "from": 812, "to": 845, "line": 31, "column": 1, "text": "Recharge declined by 12 %" },
+    "comments": { "open": 2 }
   },
   "diagnostics": {
     "unresolvedCitations": ["smith2025"],
     "warnings": ["Local image not found: figures/map.png"]
   },
+  "review": { "id": 1, "branch": "agent/edit", "path": "paper.qmd", "pending": 2, "accepted": 1, "rejected": 0 },
+  "lastReview": null,
   "heartbeat": "2026-11-29T10:15:02.000Z"
 }
 ```
@@ -508,9 +566,17 @@ listening: carry on with plain file edits and do not wait for answers. Example:
   and `column` start at 1; `text` is cut to 2000 characters. "This paragraph" or "here" usually means the selection.
 - `dirty: true` means the person has unsaved edits in that file. Do not overwrite the file then: send `save` first, or
   ask them to save.
-- `diagnostics` lists citation keys with no bibliography entry and preview warnings (such as missing images) for the
-  open document. Use it to check your work.
+- `version` is an opaque identifier for the loaded disk version, or `null` when unavailable.
+  `externalChange` is `"conflict"` when a disk edit needs the person's decision, and `null` otherwise.
+- `rendered: true` means `diagnostics` describes the current editor source. It lists unresolved citation keys and
+  preview warnings such as missing images. After editing on disk, call `check` to wait for the new version and its
+  diagnostics.
+- `document.comments.open` counts open review threads on the document, including detached ones.
 - `visible: false` means the person is in another tab or window. Requests still work.
+- `review` counts pending, accepted and rejected changes in the active branch review, or is `null` when no review is
+  open. `lastReview` holds the most recently closed review with the same fields and a `status` of `"applied"` or
+  `"cancelled"`. It starts at `null` and clears when the tab switches folders.
+- `inbox` is the number of pending requests from the person at the last poll.
 
 ### Sending a request
 
@@ -519,7 +585,7 @@ listening: carry on with plain file edits and do not wait for answers. Example:
    half-written file. Names that do not end in `.json` are ignored.
 3. Wait for `responses/<id>.json`. Check about twice a second. Markroot usually answers within a second; exports
    take longer (PDF can take a minute the first time). Give up after 2 minutes, or sooner if the heartbeat stops.
-4. Read the response, then delete it.
+4. Read the response, then delete it. Markroot also prunes responses older than ten minutes.
 
 ```json
 { "session": "3f0c9a52-…", "tool": "export", "args": { "format": "pdf" } }
@@ -529,14 +595,32 @@ listening: carry on with plain file edits and do not wait for answers. Example:
 earlier session are refused with `stale-session`; read `state.json` again and resend.
 
 ```sh
-dir=.markroot/agent
-session=$(sed -n 's/.*"session": "\([^"]*\)".*/\1/p' "$dir/state.json")
-id=export-$(date +%s)
-mkdir -p "$dir/requests"
-printf '{"session":"%s","tool":"export","args":{"format":"pdf"}}' "$session" > "$dir/requests/$id.tmp"
-mv "$dir/requests/$id.tmp" "$dir/requests/$id.json"
-for i in $(seq 240); do [ -f "$dir/responses/$id.json" ] && break; sleep 0.5; done
-cat "$dir/responses/$id.json" && rm "$dir/responses/$id.json"
+# Requires jq. The subshell keeps the cleanup trap local to this request.
+(
+  dir=.markroot/agent
+  live_session() {
+    jq -er 'select(.protocol == 1 and ((now - (.heartbeat | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601)) <= 30)) | .session // empty' "$dir/state.json" 2>/dev/null
+  }
+  session=$(live_session) || { echo 'Markroot is not listening.' >&2; exit 1; }
+  mkdir -p "$dir/requests" || exit 1
+  tmp=$(mktemp "$dir/requests/export-XXXXXXXX") || exit 1
+  id=${tmp##*/}
+  request="$dir/requests/$id.json"
+  response="$dir/responses/$id.json"
+  trap 'rm -f "$tmp" "$request"' EXIT
+  jq -n --arg session "$session" --arg tool export --argjson args '{"format":"pdf"}' \
+    '{session: $session, tool: $tool, args: $args}' > "$tmp" && mv "$tmp" "$request" || exit 1
+  for i in $(seq 240); do
+    if [ -f "$response" ]; then
+      cat "$response" && rm "$response"
+      exit $?
+    fi
+    [ "$(live_session)" = "$session" ] || { echo 'Markroot stopped listening or reconnected.' >&2; exit 1; }
+    sleep 0.5
+  done
+  echo 'Markroot did not answer in time.' >&2
+  exit 1
+)
 ```
 
 The response:
@@ -556,21 +640,102 @@ you cannot fix the cause yourself.
 
 ### Tools
 
+Read `tools.json` for the current registry. It is an object with `protocol: 1` and a `tools` array. Each tool has
+`name`, `title`, `description`, `inputSchema` (a JSON Schema for `args`) and `readOnly` (a boolean).
+
 | Tool | Arguments | What it does |
 | --- | --- | --- |
 | `state` | none | Returns the same content as `state.json`, freshly built. |
-| `open` | `path` (`.md`/`.qmd`, relative to the folder), optional `line` | Shows that document to the person and moves the cursor to `line`. Refused with `unsaved-changes` while another document has unsaved edits. |
+| `open` | `path` (`.md`/`.qmd`, relative to the folder), optional `line` and `exact` | Shows the document and moves the cursor to `line` or selects the first occurrence of `exact` (literal and case-sensitive). With both, it prefers the first match at or after `line` and falls back to the first match in the file. Refused with `unsaved-changes` while another document has unsaved edits. |
 | `save` | none | Saves the open document. `result.saved` is `false` if there was nothing to save. |
-| `export` | `format`: `"pdf"`, `"html"` or `"docx"`; optional `path` | Exports the open document with Markroot's own Pandoc/Typst engine and writes the file beside it (`result.output`). `path`, if given, must be the open document; send `open` first for another one. Unsaved edits are included. |
+| `export` | `format`: `"pdf"`, `"html"` or `"docx"`; optional `path` | Uses Markroot's Pandoc/Typst engine and writes the result beside the source (`result.output`). Defaults to the open document and includes its unsaved edits. Other documents export from disk without switching the editor; they use their on-disk bibliographies. |
 | `notify` | `message` (1 to 500 characters) | Shows the message in Markroot's status line, for example "Draft of section 3 is ready for review". |
+| `search` | `query` (1 to 200 characters) | Opens Markroot's search on that literal phrase, highlights it in both panes, and returns `matchCount`. Use it to point the person at a passage. |
+| `check` | Optional `path` (defaults to the open document) and `timeoutMs` (1–30000, default 10000) | Checks disk immediately and waits for Markroot to load the disk version or detect a conflict, and for the current editor source to render. Returns `{ path, version, dirty, conflict, diagnostics }`. If `conflict` is true, the diagnostics describe the editor text pending the person's decision. |
+| `comment` | `exact`, `body`; optional `path`, `prefix`, `suffix`, `author` | Starts a review thread on a literal match in saved source. Defaults to the open document. Returns `threadId`, `document`, `from` and `to` (UTF-16 offsets). |
+| `reply` | `threadId`, `body`; optional `author` | Adds a reply to an open or resolved thread and returns `threadId` and `document`. |
+| `threads` | Optional `path` and `status` (`"open"`, `"resolved"` or `"all"`) | Lists review threads for the open document and defaults to `"open"`. Returns `document`, `total` and `threads` with IDs, statuses, anchors and recent messages. |
+| `review` | `branch` (local Git branch name), optional `path` | Starts inline branch review against the current `HEAD`. If needed, opens `path` first. Defaults to the open document. Returns the initial review counts and `id`. |
+| `inbox` | none | Returns an array of pending requests from the person, oldest first. |
+| `inbox_done` | `id` (inbox item UUID) | Removes the item after you handle it and returns `{ "removed": true }`. Returns `not-found` if the item is gone or the ID does not identify an item. |
 
 Error codes: `invalid-json`, `invalid-request`, `stale-session`, `unknown-tool`, `invalid-args`, `not-found`,
-`no-document`, `not-open`, `unsaved-changes`, `not-saved`, `busy` (another export is running), `export-failed`,
-`cancelled` (the person cancelled), `failed` (anything else).
+`no-document`, `not-open` (`check` requires the open document), `unsaved-changes`, `not-saved`,
+`text-not-found` (no literal match), `timeout` (the document or preview did not settle),
+`rate-limited` (see message for when to retry), `busy` (another export, comment write or review is running, or
+comments are read-only during a comparison), `export-failed`, `cancelled` (the person cancelled or the action was
+interrupted), `failed` (anything else).
+
+Branch review also reports `no-git` for a folder without a supported repository, `branch-not-found` for an unknown
+local branch, `no-changes` for an identical document, and `review-too-large` if the inline diff exceeds its limits.
+
+Comment tools also return `text-not-found` (no match for the passage and supplied context), `ambiguous-text` (more than
+one match) and `thread-not-found` (missing or deleted thread). For `comment`, copy `exact` from the saved Markdown or QMD
+source. If it repeats, supply up to 32 characters of immediate `prefix` and/or `suffix` context. A dirty target returns
+`unsaved-changes`; save documents with legacy embedded comments in Markroot to migrate them before commenting or
+replying to an embedded thread. Replies to sidecar threads work while the editor has unsaved changes.
+
+For writes, `exact` and `body` can each contain up to 10,000 UTF-16 code units. The optional `author` is a display name
+of up to 100 code units and defaults to `AI agent`. Markroot records the actor ID as `ai-agent`.
+
+`threads` returns at most 25 threads and 10 recent messages per thread, with `total` and `messageCount` giving the full
+counts. A thread has `id`, `status`, `detached`, `exact` and `line` (1-based, or `null` when detached). Messages have
+`author` (display name), `createdAt` and `body`. The list cuts `exact` and `body` to 1,000 UTF-16 code units and
+excludes deleted threads.
+For the inbox, read `inbox/<id>.json` files in `createdAt` order, oldest first. Each item contains `protocol: 1`,
+`id`, an ISO timestamp `createdAt`, `kind` (`"selection"` or `"thread"`), `message`, `document` (a relative path
+or `null`), `selection` (the same shape as in `state.json`, or `null`), and `threadId` (a string or `null`). Delete the
+file after handling it.
 
 Rules:
 
-- Requests are a courtesy, not a remote control. Do not `open` documents or `notify` repeatedly while the person is
-  writing; send one request when it helps them, such as showing the result of your edit or exporting when they asked.
+- `open` and `notify` each have a separate three-second cooldown per channel session. Send them when they help the
+  person, such as showing the result of your edit.
 - Use `export` instead of installing Pandoc or Quarto when the person wants Markroot's output.
 - Never write `state.json` or `responses/` yourself, and never commit `.markroot/agent/`.
+- An agent running inside the browser page (WebMCP, `document.modelContext`) gets the same tools, with the same names
+  and arguments, without the files. The inbox tools are available while the tab's agent channel is active.
+
+### Requests from the person
+
+When the person uses **Ask AI agent** on a selection or **Send to AI agent** on a comment thread, Markroot writes a
+request to `.markroot/agent/inbox/<id>.json`. Check the inbox while working with the person, and handle outstanding
+requests oldest first. Read the files directly or call `inbox`. Ignore temporary files and retry a JSON file if
+you catch it partway through a write. Pending items remain across reconnects and can be withdrawn in Markroot.
+
+```json
+{
+  "protocol": 1,
+  "id": "17e796a2-b2f6-4925-8d9a-75369d0f2b95",
+  "createdAt": "2026-11-29T10:15:02.000Z",
+  "kind": "selection",
+  "message": "Check this percentage against the results table.",
+  "document": "paper.qmd",
+  "selection": { "from": 812, "to": 837, "line": 31, "column": 1, "text": "Recharge declined by 12 %" },
+  "threadId": null
+}
+```
+
+`document` is a folder-relative path or `null`. `selection` uses the same offsets and 2000-character text limit as
+`state.json`, and can be `null`. An item with `kind: "thread"` has a `threadId` so you can read its comment sidecar
+and find the discussion and original anchor. A selection item has `threadId: null`.
+
+Act on the request and reply via `notify` or a comment reply. Then delete that item's file or call `inbox_done` with
+its `id`. Markroot shows a brief pickup notice when it sees the item disappear.
+
+### Proposing edits for review
+
+1. Keep the original checkout open in Markroot. Start from its `HEAD` and use a separate linked worktree so the
+   person's open files stay in place. From the original checkout, run `git worktree add -b agent/edit ../paper-review HEAD`,
+   then edit and commit in `../paper-review`. Markroot reads the shared local branch even when its commits were made
+   with native Git or its refs were packed. Send requests from the original checkout. Opening the linked worktree itself
+   in the tab disables Git features because its `.git` is a pointer file.
+2. A clean checkout also supports `git switch -c agent/edit`, editing and committing, and `git switch -` back before
+   requesting review. Use this workflow only when the person is ready for temporary changes to their working files.
+   The document must exist in both commits, and applying the result requires the working file to match `HEAD`.
+3. Send `{ "session": "…", "tool": "review", "args": { "branch": "agent/edit", "path": "paper.qmd" } }`.
+   Markroot refuses with `unsaved-changes` if the open document has unsaved edits. Ask the person to save before retrying.
+4. Match `result.id` to `review.id` and `lastReview.id`. `pending: 0` means the person has made every decision.
+   `lastReview.status: "applied"` means they clicked **Apply reviewed result** and Markroot put the accepted changes
+   in the editor. Check `document.dirty` or wait for the person to save before relying on the disk version. A
+   `"cancelled"` outcome means the review was closed before it was applied.

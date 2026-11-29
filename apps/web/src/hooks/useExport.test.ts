@@ -3,6 +3,7 @@ import { act } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { workspacePath } from '@markroot/core';
 import { DocumentSession } from '@markroot/document';
+import { MemoryWorkspace } from '@markroot/workspace';
 import { useExport } from './useExport.js';
 import { deferred, mountHook } from './hook-test-utils.js';
 
@@ -29,7 +30,7 @@ vi.mock('../workers/export-client.js', async () => {
     },
   };
 });
-vi.mock('@markroot/export', () => ({ parseExportOptions: () => ({}) }));
+vi.mock('@markroot/export', () => ({ parseExportOptions: () => ({ htmlCss: [], typstTemplatePartials: [] }) }));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -113,6 +114,40 @@ it('exports QMD chunks the way the preview shows them', async () => {
     expect(client.export).toHaveBeenCalledWith(expect.objectContaining({ source: 'Intro\n\n' }), expect.anything());
   } finally {
     download.mockRestore();
+    hook.unmount();
+  }
+});
+
+it('reads an unopened document and writes beside it, keeping the open source and bibliography separate', async () => {
+  client.ready.resolve();
+  const { hook, options } = setup('Open document');
+  const target = workspacePath('notes/b.qmd');
+  const output = workspacePath('notes/b.html');
+  const workspace = new MemoryWorkspace({ [target]: 'Disk draft\n\n![Image](image.png)', 'notes/image.png': 'image' });
+  const read = vi.spyOn(workspace, 'readFile');
+  const bytes = new TextEncoder().encode('output');
+  const blob = Object.assign(new Blob(['output']), { arrayBuffer: async () => bytes.buffer });
+  client.export.mockResolvedValue({ blob, filename: 'b.html', warnings: [] });
+  try {
+    hook.render({ ...options, workspace, extraBibliography: '@article{open, title="From the open file"}' });
+    await act(async () => {
+      await expect(hook.current.exportDocument('html', 'workspace', target)).resolves.toEqual({
+        ok: true,
+        filename: 'b.html',
+        path: output,
+      });
+    });
+    expect(read).toHaveBeenCalledWith(target, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    const input = client.export.mock.calls[0]![0] as object;
+    expect(input).toMatchObject({
+      filename: target,
+      source: expect.stringContaining('Disk draft'),
+      resources: [expect.objectContaining({ path: 'image.png' })],
+    });
+    expect(input).not.toHaveProperty('extraBibliography');
+    expect(await workspace.readFile(output)).toBe('output');
+    expect(options.onWorkspaceChanged).toHaveBeenCalledOnce();
+  } finally {
     hook.unmount();
   }
 });

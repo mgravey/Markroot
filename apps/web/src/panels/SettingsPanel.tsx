@@ -1,9 +1,10 @@
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 import { AgentGuideLink } from '../components/AgentGuideLink.js';
 import { BuildInfo } from '../components/BuildInfo.js';
 import { OfflineSettings } from '../components/OfflineSettings.js';
+import { projectLabels } from '../components/project-labels.js';
 import { Check, Moon, RefreshCw, Sun, X } from 'lucide-react';
-import { MAX_VIEWER_WIDTH, MIN_VIEWER_WIDTH, type MarkrootSettings } from '@markroot/settings';
+import { MAX_VIEWER_WIDTH, MIN_VIEWER_WIDTH, type AgentChannelFolder, type MarkrootSettings } from '@markroot/settings';
 
 export interface AiModelSetupState {
   readonly phase: 'checking' | 'downloading' | 'ready' | 'unavailable';
@@ -14,13 +15,23 @@ export interface AiModelSetupState {
 export const SettingsPanel = memo(function SettingsPanel({
   settings,
   aiModelSetup,
+  agentFolder,
+  allowedAgentFolders,
   onChange,
   onAiCommitSuggestionsChange,
+  onAgentConsentChange,
+  onAddAgentInstructions,
+  agentInbox,
 }: {
   settings: MarkrootSettings;
   aiModelSetup: AiModelSetupState | undefined;
+  agentFolder: { readonly name: string; readonly id: string | undefined } | undefined;
+  allowedAgentFolders: readonly AgentChannelFolder[];
   onChange(settings: MarkrootSettings): void;
   onAiCommitSuggestionsChange(enabled: boolean): void;
+  onAgentConsentChange(folder: AgentChannelFolder, allowed: boolean): void;
+  onAddAgentInstructions(): void;
+  agentInbox?: ReactNode;
 }) {
   const fontOptions = (
     <>
@@ -187,16 +198,54 @@ export const SettingsPanel = memo(function SettingsPanel({
         />
         <span>Reload the open file when another app changes it</span>
       </label>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={settings.agentChannel}
-          onChange={(event) => onChange({ ...settings, agentChannel: event.target.checked })}
-        />
-        <span>
-          Let AI agents talk to this tab through <code>.markroot/agent/</code> (see the agent guide)
-        </span>
-      </label>
+      {agentFolder && (
+        <>
+          <label className="check">
+            <input
+              type="checkbox"
+              disabled={!agentFolder.id}
+              checked={allowedAgentFolders.some(({ id }) => id === agentFolder.id)}
+              onChange={(event) => {
+                if (agentFolder.id)
+                  onAgentConsentChange({ id: agentFolder.id, name: agentFolder.name }, event.target.checked);
+              }}
+            />
+            <span>Let AI agents talk to this tab for {agentFolder.name}</span>
+          </label>
+          <p className="microcopy">
+            {agentFolder.id
+              ? 'Agents in this folder can read the current document name and selection, and ask Markroot to open, save or export documents.'
+              : 'Folder identity unavailable. Reopen the folder to try again.'}
+          </p>
+          <button type="button" onClick={onAddAgentInstructions}>
+            Add agent instructions to this folder
+          </button>
+        </>
+      )}
+      {allowedAgentFolders.length > 0 && (
+        <div className="agent-folder-list">
+          <span>Folders allowed to use the agent channel</span>
+          <ul>
+            {projectLabels(allowedAgentFolders).map(({ project: folder, hint }) => {
+              const label = folder.id === agentFolder?.id ? `${agentFolder.name} (open)` : folder.name;
+              const name = hint ? `${label} (${hint})` : label;
+              return (
+                <li key={folder.id}>
+                  <span>{name}</span>
+                  <button
+                    type="button"
+                    aria-label={`Revoke agent access for ${name}`}
+                    onClick={() => onAgentConsentChange(folder, false)}
+                  >
+                    Revoke
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {agentInbox}
       <label className="check">
         <input
           type="checkbox"

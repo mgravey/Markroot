@@ -30,13 +30,13 @@ export function UnsupportedBrowser({ reason }: { reason: UnsupportedReason }) {
         <>
           <h1>Please open Markroot in Chrome or Edge</h1>
           <p>
-            Markroot edits the files in a real folder on your computer. That needs the browser’s folder access API,
-            which today only desktop Chromium browsers provide: Google Chrome, Microsoft Edge, Opera, Vivaldi or Arc.
+            Markroot edits the files in a real folder on your computer using the browser’s folder access API. Try
+            desktop Google Chrome, Microsoft Edge, Opera, Vivaldi or Arc.
           </p>
           <p className="unsupported-detail">
-            Firefox and Safari do not offer it yet, and neither do mobile browsers. In Brave it is turned off by
-            default; enable <code>brave://flags/#file-system-access-api</code>. Markroot does not upload your files, so
-            there is no upload-based fallback.
+            Firefox and Safari do not offer it yet. In Brave it is turned off by default; enable{' '}
+            <code>brave://flags/#file-system-access-api</code>. Markroot does not upload your files, so there is no
+            upload-based fallback.
           </p>
         </>
       )}

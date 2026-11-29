@@ -12,8 +12,6 @@ export interface MarkrootSettings {
   readonly allowRemoteResources: boolean;
   /** Look up `@doi:` and `@arxiv:` citations missing from the project bibliography on doi.org. */
   readonly resolveRemoteCitations: boolean;
-  /** Answer AI agents working in the open folder through files in `.markroot/agent/`. */
-  readonly agentChannel: boolean;
   readonly sourceFont: PaneFont;
   readonly sourceFontSize: number;
   readonly viewerFont: PaneFont;
@@ -42,6 +40,7 @@ export interface PendingSession {
 const DATABASE = 'markroot';
 const STORE = 'settings';
 const SETTINGS_KEY = 'global';
+const AGENT_CHANNEL_FOLDERS_KEY = 'agent-channel-folders';
 const WORKSPACE_KEY = 'recent-workspace';
 const WORKSPACE_IDS_KEY = 'workspace-ids';
 const PROJECTS_KEY = 'recent-projects';
@@ -67,6 +66,11 @@ export interface RecentProject {
   readonly lastOpenedAt: number;
   readonly pinned?: boolean;
 }
+/** Browser-local consent for a folder identified by the recent-project registry. */
+export interface AgentChannelFolder {
+  readonly id: string;
+  readonly name: string;
+}
 interface KnownWorkspace {
   readonly id: string;
   readonly handle: FileSystemDirectoryHandle;
@@ -80,7 +84,6 @@ export function defaultSettings(): MarkrootSettings {
     aiCommitSuggestions: false,
     allowRemoteResources: false,
     resolveRemoteCitations: true,
-    agentChannel: false,
     sourceFont: 'mono',
     sourceFontSize: 14,
     viewerFont: 'serif',
@@ -107,7 +110,6 @@ export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = 
       | 'aiCommitSuggestions'
       | 'allowRemoteResources'
       | 'resolveRemoteCitations'
-      | 'agentChannel'
       | 'viewerJustified'
       | 'outlineShowFigures',
   ) => (typeof value[key] === 'boolean' ? value[key] : defaults[key]);
@@ -123,7 +125,6 @@ export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = 
     aiCommitSuggestions: flag('aiCommitSuggestions'),
     allowRemoteResources: flag('allowRemoteResources'),
     resolveRemoteCitations: flag('resolveRemoteCitations'),
-    agentChannel: flag('agentChannel'),
     sourceFont: oneOf(value.sourceFont, FONTS, defaults.sourceFont),
     sourceFontSize: clampFontSize(value.sourceFontSize, defaults.sourceFontSize),
     viewerFont: oneOf(value.viewerFont, FONTS, defaults.viewerFont),
@@ -156,6 +157,35 @@ export async function loadSettings(): Promise<MarkrootSettings> {
 export async function saveSettings(settings: MarkrootSettings): Promise<void> {
   if (typeof localStorage !== 'undefined') localStorage.setItem('markroot-theme', settings.theme);
   await backend.set(SETTINGS_KEY, settings);
+}
+
+export async function loadAgentChannelFolders(): Promise<readonly AgentChannelFolder[]> {
+  return readAgentChannelFolders(backend);
+}
+
+export async function setAgentChannelFolder(folder: AgentChannelFolder, allowed: boolean): Promise<void> {
+  const key = AGENT_CHANNEL_FOLDERS_KEY;
+  await withSettingsLock(key, () =>
+    atomicBackend(key, async (storage) => {
+      const folders = (await readAgentChannelFolders(storage)).filter(({ id }) => id !== folder.id);
+      if (allowed) folders.push(folder);
+      await storage.set(key, folders);
+    }),
+  );
+}
+
+async function readAgentChannelFolders(storage: SettingsBackend): Promise<AgentChannelFolder[]> {
+  // The old browser-wide flag never provides consent for any folder.
+  const stored = await storage.get<unknown>(AGENT_CHANNEL_FOLDERS_KEY);
+  const folders = new Map<string, AgentChannelFolder>();
+  if (Array.isArray(stored)) {
+    for (const entry of stored as unknown[]) {
+      if (!entry || typeof entry !== 'object') continue;
+      const { id, name } = entry as Partial<Record<keyof AgentChannelFolder, unknown>>;
+      if (typeof id === 'string' && id.trim() && typeof name === 'string' && name) folders.set(id, { id, name });
+    }
+  }
+  return [...folders.values()];
 }
 
 export async function loadRecentWorkspace(): Promise<FileSystemDirectoryHandle | undefined> {

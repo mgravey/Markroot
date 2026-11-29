@@ -1,0 +1,121 @@
+import { useId, useLayoutEffect, useRef, useState } from 'react';
+import type { AgentInboxContext, AgentInboxItem } from '../agent-inbox.js';
+
+export function AgentRequestDialog({
+  context,
+  onSend,
+  onClose,
+}: {
+  context: AgentInboxContext;
+  onSend(message: string): Promise<unknown>;
+  onClose(): void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const messageField = useRef<HTMLTextAreaElement>(null);
+  const title = useId();
+  const [message, setMessage] = useState('');
+  const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    element.showModal();
+    messageField.current?.focus();
+    return () => {
+      if (element.open) element.close();
+    };
+  }, []);
+
+  async function submit() {
+    if (sending || !message.trim()) return;
+    setSending(true);
+    setFailed(false);
+    try {
+      await onSend(message.trim());
+      onClose();
+    } catch {
+      setFailed(true);
+      setSending(false);
+    }
+  }
+
+  return (
+    <dialog
+      ref={dialog}
+      className="agent-request-dialog"
+      aria-labelledby={title}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!sending) onClose();
+      }}
+    >
+      <h2 id={title}>{context.kind === 'thread' ? 'Send to AI agent' : 'Ask AI agent'}</h2>
+      <p className="agent-request-context">{contextDescription(context)}</p>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        <label className="field">
+          <span>Message</span>
+          <textarea
+            ref={messageField}
+            value={message}
+            onChange={(event) => setMessage(event.target.value)}
+            readOnly={sending}
+            rows={4}
+            required
+          />
+        </label>
+        {failed && <p role="alert">Could not send the request. Try again.</p>}
+        <div className="agent-request-actions">
+          <button type="button" onClick={onClose} disabled={sending}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={sending || !message.trim()}>
+            {sending ? 'Sending…' : 'Send request'}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+export function AgentInboxList({
+  items,
+  onWithdraw,
+}: {
+  items: readonly AgentInboxItem[];
+  onWithdraw(id: string): void;
+}) {
+  const title = useId();
+  return (
+    <section className="agent-inbox" aria-labelledby={title}>
+      <h3 id={title}>Requests to AI agents</h3>
+      {items.length ? (
+        <ul>
+          {items.map((item) => (
+            <li key={item.id}>
+              <p id={`${title}-${item.id}`}>{item.message}</p>
+              <small>{contextDescription(item)}</small>
+              <button type="button" aria-describedby={`${title}-${item.id}`} onClick={() => onWithdraw(item.id)}>
+                Withdraw
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No requests waiting.</p>
+      )}
+    </section>
+  );
+}
+
+function contextDescription(context: AgentInboxContext): string {
+  const kind = context.kind === 'thread' ? 'Comment thread' : 'Selection';
+  if (!context.document) return kind;
+  const line = context.selection ? ` · line ${context.selection.line}` : '';
+  return `${kind} in ${context.document}${line}`;
+}

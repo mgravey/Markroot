@@ -183,6 +183,24 @@ describe('IsomorphicGitRepository', () => {
   });
 
   const ada = { actorId: 'ada', displayName: 'Ada', email: 'ada@example.test' };
+
+  it('discovers packed review branches and reads a newer loose ref for the same branch', async () => {
+    const { workspace, repository } = await repo();
+    const paper = workspacePath('paper.md');
+    const ref = 'refs/heads/agent/edit';
+    const base = (await repository.history(1))[0]!.oid;
+    await workspace.writeFile(workspacePath('.git/packed-refs'), `${base} ${ref}\n`);
+    expect(await repository.branches()).toContain('agent/edit');
+    expect(await repository.readFileAtRef(paper, ref)).toBe('# First\n');
+
+    await workspace.writeFile(paper, '# Proposed\n');
+    await repository.stage(paper);
+    const proposal = await repository.commit('Proposed edit', ada);
+    await workspace.writeFile(workspacePath(`.git/${ref}`), `${proposal}\n`);
+    expect((await repository.branches()).filter((name) => name === 'agent/edit')).toHaveLength(1);
+    expect(await repository.readFileAtRef(paper, ref)).toBe('# Proposed\n');
+  });
+
   async function repo(files: Record<string, string> = { 'paper.md': '# First\n' }) {
     const workspace = new MemoryWorkspace();
     await init({ fs: createGitFs(workspace), dir: '/repo', defaultBranch: 'main' });

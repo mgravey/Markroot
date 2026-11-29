@@ -111,6 +111,31 @@ describe('useExternalChanges', () => {
     expect(t.session.snapshot()).toMatchObject({ source: 'Mine\n', dirty: true });
     expect(t.fileVersionRef.current).toBe('v2');
     expect(t.hook.current.conflict).toBeUndefined();
+    t.hook.render({ ...t.options, fileVersion: 'v2' });
+    expect(t.hook.current.loadedVersion).toBe('v1');
+    t.hook.render({ ...t.options, fileVersion: 'v3' });
+    expect(t.hook.current.loadedVersion).toBe('v3');
+  });
+
+  it('checks immediately and retries if a write overlaps the read', async () => {
+    const t = setup('Old');
+    cleanup = t.hook.unmount;
+    const originalRead = t.workspace.readBytes.bind(t.workspace);
+    const read = vi.spyOn(t.workspace, 'readBytes').mockImplementationOnce(async (target) => {
+      const observed = await originalRead(target);
+      t.write('Final', 'v3');
+      return observed;
+    });
+    t.write('Intermediate', 'v2');
+    await act(async () => {
+      expect(await t.hook.current.checkNow()).toBeUndefined();
+    });
+    expect(t.session.snapshot().source).toBe('Old');
+    await act(async () => {
+      expect(await t.hook.current.checkNow()).toBe('v3');
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(t.session.snapshot().source).toBe('Final');
   });
 
   it('reports a pending conflict only once per disk version', async () => {

@@ -111,3 +111,19 @@ it('shows thread status and routes navigation, repair, reply, resolve, reopen, a
   click(button(detachedThread, 'Delete comment thread'));
   expect(props.onDelete).toHaveBeenCalledExactlyOnceWith(detached.id);
 });
+
+it('offers agent actions for the selected text and each comment thread while enabled', () => {
+  const onAskAgent = vi.fn();
+  const onSendThreadToAgent = vi.fn();
+  const { host, render } = setup({ body: '', onAskAgent, onSendThreadToAgent });
+  expect(button(host, 'Add comment').disabled).toBe(true);
+  click(button(host, 'Ask AI agent'));
+  expect(onAskAgent).toHaveBeenCalledOnce();
+  click(button(element(host, 'article.resolved'), 'Send to AI agent'));
+  expect(onSendThreadToAgent).toHaveBeenCalledExactlyOnceWith(resolved.id);
+
+  render({ selection: { from: 0, to: 0 } });
+  expect(button(host, 'Ask AI agent').disabled).toBe(true);
+  render({ onAskAgent: undefined, onSendThreadToAgent: undefined });
+  expect(host.textContent).not.toContain('AI agent');
+});

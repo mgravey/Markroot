@@ -24,6 +24,12 @@ import {
 import type { useComments } from './useComments.js';
 import type { useGitRepository } from './useGitRepository.js';
 import { useEvent } from './useEvent.js';
+import {
+  AGENTS_PATH,
+  confirmAgentInstructions,
+  planAgentInstructions,
+  writeAgentInstructions,
+} from '../agent-instructions.js';
 
 interface Options {
   comments(): ReturnType<typeof useComments>;
@@ -72,6 +78,7 @@ export function useWorkspaceDocuments({
   const activeSession = useRef<DocumentSession | undefined>(undefined);
   const fileVersionRef = useRef<string | undefined>(undefined);
   const workspaceIdRef = useRef<string | undefined>(undefined);
+  const writingAgentInstructions = useRef(false);
   const [citations, setCitations] = useState<readonly CitationRecord[]>([]);
   const sessionSubscription = useRef<(() => void) | undefined>(undefined);
   const connectFolderEvent = useEvent((handle: FileSystemDirectoryHandle, generation: number) =>
@@ -303,15 +310,17 @@ export function useWorkspaceDocuments({
     else setNotice(`${path} cannot be opened in Markroot.`);
   });
 
-  async function openFile(path: WorkspacePath, fragment?: string) {
+  async function openFile(path: WorkspacePath, fragment?: string, interactive = true) {
     if (!workspace || !comments().store) return;
     if (comments().writeBusy.current) {
       setNotice('Wait for the comment to finish saving.');
       return;
     }
-    if (snapshot?.dirty) {
+    const current = activeSession.current?.snapshot();
+    if (current?.dirty) {
+      if (!interactive) return;
       if (!window.confirm('Discard unsaved edits and open another file?')) return;
-      await deletePendingSession(pendingWorkspace(), snapshot.path).catch(() => undefined);
+      await deletePendingSession(pendingWorkspace(), current.path).catch(() => undefined);
     }
     onDocumentLoading();
     sessionSubscription.current?.();
@@ -323,12 +332,14 @@ export function useWorkspaceDocuments({
     documentRequest.current += 1;
     const context = documentRequest.current;
     try {
-      const source = await workspace.readFile(path);
       const stat = await workspace.stat(path);
+      const source = await workspace.readFile(path);
       const git = repository().git;
       const base = git ? await git.readFileAtRef(path, 'HEAD').catch(() => '') : undefined;
       if (context !== documentRequest.current) return;
-      const pending = await loadPendingSession(pendingWorkspace(), path).catch(() => undefined);
+      const pending = interactive
+        ? await loadPendingSession(pendingWorkspace(), path).catch(() => undefined)
+        : undefined;
       if (context !== documentRequest.current) return;
       const diskChanged = pending?.baseVersion !== undefined && pending.baseVersion !== stat.version;
       const restore =
@@ -380,6 +391,7 @@ export function useWorkspaceDocuments({
           .filter(Boolean)
           .join(' ') || undefined,
       );
+      return next;
     } catch (error) {
       reportError(error);
     }
@@ -401,6 +413,32 @@ export function useWorkspaceDocuments({
     if (git) {
       repo.setGitStatus(await git.status());
       await repo.readBase();
+    }
+  }
+
+  async function addAgentInstructions(guideUrl: string) {
+    if (!workspace || writingAgentInstructions.current) return;
+    writingAgentInstructions.current = true;
+    try {
+      const plan = await planAgentInstructions(workspace, guideUrl);
+      if (openWorkspace.current !== workspace) return;
+      if (!plan.agents && !plan.createClaude) {
+        setNotice('Agent instructions are already up to date.');
+        return;
+      }
+      const current = activeSession.current?.snapshot();
+      if (plan.agents && current?.path === AGENTS_PATH && current.dirty) {
+        setNotice('Save your edits to AGENTS.md before adding agent instructions.');
+        return;
+      }
+      if (!confirmAgentInstructions(plan, rootName)) return;
+      const message = await writeAgentInstructions(workspace, plan);
+      if (openWorkspace.current === workspace) {
+        await refreshWorkspace();
+        if (openWorkspace.current === workspace) setNotice(message);
+      }
+    } finally {
+      writingAgentInstructions.current = false;
     }
   }
 
@@ -442,6 +480,7 @@ export function useWorkspaceDocuments({
     pendingWorkspace,
     loadCitations,
     refreshWorkspace,
+    addAgentInstructions,
   };
 }
 

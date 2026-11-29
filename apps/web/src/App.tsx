@@ -36,7 +36,13 @@ import {
   X,
 } from 'lucide-react';
 import { isAbortError, type SourceRange, type WorkspacePath } from '@markroot/core';
-import { documentBlockAt, searchDocument, type DocumentBlock, type DocumentSnapshot } from '@markroot/document';
+import {
+  documentBlockAt,
+  searchDocument,
+  type DocumentBlock,
+  type DocumentSession,
+  type DocumentSnapshot,
+} from '@markroot/document';
 import { mapReviewCompareOffset, mapReviewCurrentOffset, type ReviewDraft } from '@markroot/review';
 import { defaultSettings, savePendingSession, saveSettings, type MarkrootSettings } from '@markroot/settings';
 import { SourceEditor } from './components/SourceEditor.js';
@@ -60,7 +66,18 @@ import { useExport } from './hooks/useExport.js';
 import { useResolvedCitations } from './hooks/useResolvedCitations.js';
 import { AgentGuideLink, agentGuideUrl } from './components/AgentGuideLink.js';
 import { useAgentChannel } from './hooks/useAgentChannel.js';
-import { agentRequestNotice, agentTabState, createAgentHandlers } from './agent-tools.js';
+import { useAgentConsent } from './hooks/useAgentConsent.js';
+import {
+  agentRequestNotice,
+  agentSelection as agentSelectionOf,
+  agentStateTool,
+  agentTabState,
+  createAgentTools,
+} from './agent-tools.js';
+import type { AgentChannel } from './agent-channel.js';
+import { AgentInbox, type AgentInboxContext } from './agent-inbox.js';
+import { AgentInboxList, AgentRequestDialog } from './components/AgentInboxControls.js';
+import { useWebMcpTools } from './hooks/useWebMcpTools.js';
 import { BuildInfo } from './components/BuildInfo.js';
 import { useDocumentStatistics } from './hooks/useDocumentStatistics.js';
 import { useAiCommit } from './hooks/useAiCommit.js';
@@ -117,8 +134,14 @@ export function App() {
   const [lineInput, setLineInput] = useState('');
   const [goToLine, setGoToLine] = useState<number>();
   const [selection, setSelection] = useState<SourceRange>({ from: 0, to: 0 });
+  const [agentSelection, setAgentSelection] = useState<SourceRange>();
   const [sourceCursorTarget, setSourceCursorTarget] = useState<number>();
   const [notice, setNotice] = useState<string>();
+  const [agentDraft, setAgentDraft] = useState<{
+    context: AgentInboxContext;
+    channel: AgentChannel;
+    portal?: HTMLElement;
+  }>();
   const [trackChangesOpen, setTrackChangesOpen] = useState(false);
   // Identifies the open document; bumped only when a different file or folder replaces it.
   // Identifies the open folder; a slower folder connection never overwrites a newer one.
@@ -159,6 +182,7 @@ export function App() {
     pendingWorkspace,
     loadCitations,
     refreshWorkspace,
+    addAgentInstructions,
   } = useWorkspaceDocuments({
     comments: () => commentState,
     repository: () => repo,
@@ -174,15 +198,17 @@ export function App() {
       resetReview();
     }),
     onFolderReset: useEvent(() => {
+      setAgentDraft(undefined);
       documentHistory.flush();
       historyPreview.close();
       closeCommitDialog(false);
-      resetReview();
+      resetReview('folder');
       setInspector((open) => (open === 'review' ? undefined : open));
       setTrackChangesOpen(false);
       setOutlineOpen(false);
       setPreviewAnchor(undefined);
       setSourceCursorTarget(undefined);
+      setAgentSelection(undefined);
       setSelection({ from: 0, to: 0 });
       scroll.set({ target: undefined, progress: 0, origin: 'command', alignment: 'reveal' });
       reattachViewer();
@@ -190,6 +216,7 @@ export function App() {
     onDocumentOpened: useEvent(
       (path: WorkspacePath, base: string | undefined, firstBlock: string | undefined, fragment?: string) => {
         setSelection({ from: 0, to: 0 });
+        setAgentSelection(undefined);
         setGitBase(base === undefined ? undefined : { path, source: base });
         setTrackChangesOpen(false);
         resetReview();
@@ -250,6 +277,7 @@ export function App() {
     git,
     workspace,
     snapshot,
+    getSnapshot: () => activeSession.current?.snapshot(),
     scroll,
     setSelection,
     setSourceCursorTarget,
@@ -343,7 +371,7 @@ export function App() {
       setRightMode,
       setPreviewAnchor,
     });
-  const { rendered, renderedSnapshot, renderedBaseHtml } = usePreviewRender({
+  const { rendered, renderedSnapshot, renderedCurrent, renderedBaseHtml } = usePreviewRender({
     previewSnapshot,
     workspace,
     workspacePaths,
@@ -426,7 +454,8 @@ export function App() {
   });
 
   const visible = usePageVisible();
-  const knownCitationKeys = useMemo(() => new Set(citations.map((record) => record.key)), [citations]);
+  const conflict = externalChanges.conflict?.path === snapshot?.path ? externalChanges.conflict : undefined;
+  const openComments = comments?.threads.filter((thread) => thread.status === 'open').length ?? 0;
   const agentState = useMemo(
     () =>
       agentTabState({
@@ -434,37 +463,162 @@ export function App() {
         snapshot,
         selection,
         visible,
-        citedKeys: statistics?.document.uniqueCitationKeys,
-        knownKeys: knownCitationKeys,
-        warnings: rendered?.warnings ?? EMPTY_WARNINGS,
+        version: externalChanges.loadedVersion,
+        externalChange: conflict ? 'conflict' : null,
+        diagnostics:
+          rendered &&
+          renderedCurrent &&
+          renderedSnapshot?.path === snapshot?.path &&
+          renderedSnapshot?.source === snapshot?.source
+            ? { unresolvedCitations: rendered.unresolvedCitations, warnings: rendered.warnings }
+            : undefined,
+        openComments,
+        review: reviewState.reviewProgress,
+        lastReview: reviewState.lastReview,
       }),
-    [rootName, snapshot, selection, visible, statistics, knownCitationKeys, rendered?.warnings],
+    [
+      rootName,
+      snapshot,
+      selection,
+      visible,
+      externalChanges.loadedVersion,
+      conflict,
+      rendered,
+      renderedCurrent,
+      renderedSnapshot,
+      openComments,
+      reviewState.reviewProgress,
+      reviewState.lastReview,
+    ],
   );
+  const getAgentCheckState = useEvent((expected: DocumentSession | undefined) => {
+    if (activeSession.current !== expected) return;
+    const live = expected?.snapshot();
+    const current = agentState.document;
+    if (
+      current &&
+      (live?.revision !== snapshot?.revision ||
+        live?.dirty !== snapshot?.dirty ||
+        fileVersionRef.current !== fileVersion)
+    )
+      return {
+        state: { ...agentState, document: { ...current, rendered: false } },
+        conflictVersion: conflict?.version,
+      };
+    return { state: agentState, conflictVersion: conflict?.version };
+  });
+  const inbox = useMemo(() => (workspace ? new AgentInbox(workspace) : undefined), [workspace]);
+  const agentTools = createAgentTools({
+    snapshot: () => activeSession.current?.snapshot(),
+    documentPaths: () => workspacePaths,
+    openFile: async (path) => {
+      await openFile(path, undefined, false);
+      return activeSession.current?.snapshot();
+    },
+    goToLine: (line) => {
+      setGoToLine(undefined);
+      window.setTimeout(() => setGoToLine(line), 0);
+    },
+    selectRange: (range) => {
+      historyPreview.close();
+      resetReview();
+      setGoToLine(undefined);
+      setSourceCursorTarget(undefined);
+      setSelection(range);
+      setAgentSelection(range);
+      const current = activeSession.current?.snapshot();
+      const block = current && documentBlockAt(current.blocks, range.from);
+      if (block)
+        scroll.set({
+          origin: 'command',
+          alignment: 'reveal',
+          target: block.id,
+          progress: blockProgress(range.from, block),
+        });
+    },
+    save: () => saveDocument(),
+    exportDocument: (format, path) => exports.exportDocument(format, 'workspace', path),
+    exportBusy: exports.isBusy,
+    notify: (message) => setNotice(`AI agent: ${message}`),
+    search: (query) => {
+      setSearch(query);
+      setFindOpen(true);
+      const current = snapshotRef.current;
+      return current ? searchDocument(current, query).length : 0;
+    },
+    checkDisk: externalChanges.checkNow,
+    checkState: () => getAgentCheckState(session),
+    comments: commentState,
+    startReview: (branch, path) =>
+      reviewState.startAgentReview(branch, path, async () => {
+        const opened = await openFile(path);
+        return opened !== undefined && opened === activeSession.current;
+      }),
+    inbox: () => inbox,
+  });
+  const agentConsent = useAgentConsent(reportError);
+  const agentFolderId = workspace ? workspaceIdRef.current : undefined;
+  const allowedAgentFolder = agentConsent.folders.find(({ id }) => id === agentFolderId);
   const agent = useAgentChannel({
-    enabled: settings.agentChannel && Boolean(workspace),
+    enabled: Boolean(allowedAgentFolder),
     workspace,
-    lockName: workspace ? (workspaceIdRef.current ?? rootName) : undefined,
+    inbox,
+    lockName: agentFolderId,
     state: agentState,
-    handlers: createAgentHandlers({
-      snapshot: () => session?.snapshot(),
-      documentPaths: () => workspacePaths,
-      openFile: (path) => openFile(path),
-      goToLine: (line) => {
-        setGoToLine(undefined);
-        window.setTimeout(() => setGoToLine(line), 0);
-      },
-      save: () => saveDocument(),
-      exportDocument: (format) => exports.exportDocument(format, 'workspace'),
-      exportBusy: () => exports.busy,
-      notify: (message) => setNotice(`AI agent: ${message}`),
-    }),
+    tools: agentTools,
     onRequest: (tool, args) => {
-      const message = agentRequestNotice(tool, args);
+      const message = agentRequestNotice(agentTools, tool, args);
       if (message) setNotice(message);
     },
     onError: reportError,
     guideUrl: agentGuideUrl(),
   });
+  useWebMcpTools(
+    [
+      ...agentTools.filter((tool) => agent.active || !tool.requiresAgentChannel),
+      agentStateTool(() => ({ ...agentState, inbox: agent.inbox.length })),
+    ],
+    Boolean(workspace),
+    workspace,
+  );
+  const canAskAgent = agent.active && Boolean(snapshot) && !review && !historyPreview.active;
+  const canAskAgentAboutSelection = canAskAgent && selection.to > selection.from;
+  const askAgentAboutSelection = (portal?: HTMLElement) => {
+    if (!agent.channel || !snapshot || !canAskAgentAboutSelection) return;
+    setAgentDraft({
+      channel: agent.channel,
+      ...(portal ? { portal } : {}),
+      context: {
+        kind: 'selection',
+        document: snapshot.path,
+        selection: agentSelectionOf(snapshot.source, selection),
+        threadId: null,
+      },
+    });
+  };
+  const sendThreadToAgent = (threadId: string) => {
+    if (!agent.channel || !snapshot || !canAskAgent) return;
+    const range = comments?.ranges.get(threadId);
+    setAgentDraft({
+      channel: agent.channel,
+      context: {
+        kind: 'thread',
+        document: snapshot.path,
+        selection: range ? agentSelectionOf(snapshot.source, range) : null,
+        threadId,
+      },
+    });
+  };
+  const agentRequestDialog =
+    agentDraft &&
+    agentDraft.channel === agent.channel &&
+    (!agentDraft.portal || agentDraft.portal === detachedViewerRoot?.ownerDocument.body) ? (
+      <AgentRequestDialog
+        context={agentDraft.context}
+        onSend={(message) => agentDraft.channel.inbox.send(agentDraft.context, message)}
+        onClose={() => setAgentDraft((current) => (current === agentDraft ? undefined : current))}
+      />
+    ) : null;
 
   useEffect(() => {
     if (!findOpen) return;
@@ -512,48 +666,6 @@ export function App() {
     ensureTarget();
     return scroll.subscribe(ensureTarget);
   }, [snapshot, review, reviewPreviewSnapshot, selection.from, scroll]);
-
-  useEffect(() => {
-    const context = document.modelContext;
-    if (!context?.registerTool || !session) return;
-    const lifecycle = new AbortController();
-    void Promise.resolve(
-      context.registerTool(
-        {
-          name: 'start_document_search',
-          title: 'Search the open document',
-          description:
-            'Open Markroot search, highlight a literal phrase in both panes, and return only the number of source matches. Document text is not returned.',
-          inputSchema: {
-            type: 'object',
-            properties: { query: { type: 'string', minLength: 1, maxLength: 200 } },
-            required: ['query'],
-            additionalProperties: false,
-          },
-          annotations: { readOnlyHint: false, untrustedContentHint: true },
-          execute(input) {
-            if (
-              typeof input !== 'object' ||
-              input === null ||
-              !('query' in input) ||
-              typeof input.query !== 'string' ||
-              !input.query.trim() ||
-              input.query.length > 200
-            )
-              throw new TypeError('query must be a non-empty string of at most 200 characters');
-            const query = input.query;
-            const current = snapshotRef.current;
-            if (!current) throw new Error('No document is open.');
-            setSearch(query);
-            setFindOpen(true);
-            return { matchCount: searchDocument(current, query).length };
-          },
-        },
-        { signal: lifecycle.signal },
-      ),
-    ).catch(() => undefined);
-    return () => lifecycle.abort();
-  }, [session]);
 
   const updateSettings = useCallback((next: MarkrootSettings) => {
     settingsRef.current = next;
@@ -923,6 +1035,14 @@ export function App() {
       </button>
       {(rightMode === 'preview' || review) && trackChangesToggle}
       <span className="spacer" />
+      {rightMode === 'preview' && canAskAgentAboutSelection && (
+        <button
+          className="pane-agent-action"
+          onClick={() => askAgentAboutSelection(detached ? detachedViewerRoot?.ownerDocument.body : undefined)}
+        >
+          Ask AI agent
+        </button>
+      )}
       <span>
         {Math.round((settings.viewerFontSize / 17) * 100)}% view · {rendered?.engine ?? 'source model'}
       </span>
@@ -1249,6 +1369,11 @@ export function App() {
                   <span>{review ? 'Source · branch review' : 'Source'}</span>
                   {trackChangesToggle}
                   <span className="spacer" />
+                  {canAskAgentAboutSelection && (
+                    <button className="pane-agent-action" onClick={() => askAgentAboutSelection()}>
+                      Ask AI agent
+                    </button>
+                  )}
                   {detachedViewerRoot && (
                     <>
                       <button
@@ -1301,6 +1426,7 @@ export function App() {
                           scrollAlignment={position.alignment}
                           cursorTarget={sourceCursorTarget}
                           goToLine={goToLine}
+                          selectionTarget={agentSelection}
                           onChange={applySource}
                           onSelection={selectSource}
                           onTrackChangeActivate={selectReviewChange}
@@ -1418,6 +1544,8 @@ export function App() {
                     onReply={commentState.reply}
                     onStatus={commentState.setStatus}
                     onDelete={commentState.remove}
+                    onAskAgent={canAskAgent ? () => askAgentAboutSelection() : undefined}
+                    onSendThreadToAgent={canAskAgent ? sendThreadToAgent : undefined}
                   />
                 )}
                 {inspector === 'citations' && (
@@ -1453,8 +1581,22 @@ export function App() {
                   <SettingsPanel
                     settings={settings}
                     aiModelSetup={aiModelSetup}
+                    agentFolder={workspace ? { name: rootName, id: agentFolderId } : undefined}
+                    allowedAgentFolders={agentConsent.folders}
                     onChange={updateSettings}
                     onAiCommitSuggestionsChange={updateAiCommitSuggestions}
+                    onAgentConsentChange={agentConsent.setAllowed}
+                    onAddAgentInstructions={() => void addAgentInstructions(agentGuideUrl()).catch(reportError)}
+                    agentInbox={
+                      agent.active && (
+                        <AgentInboxList
+                          items={agent.inbox}
+                          onWithdraw={(id) => {
+                            void agent.channel?.inbox.remove(id, 'withdraw').catch(reportError);
+                          }}
+                        />
+                      )
+                    }
                   />
                 )}
               </Suspense>
@@ -1470,13 +1612,15 @@ export function App() {
               : 'Local writing workspace'}
           </span>
           <span className="spacer" />
-          {agent.active && (
+          {agent.active && <span role="status">{agent.pickedUp ? 'AI agent picked up your request' : ''}</span>}
+          {agent.active && allowedAgentFolder && (
             <button
               className="agent-channel-status"
               onClick={() => setInspector('settings')}
-              title="AI agents working in this folder can read what you are doing and ask Markroot to open, save or export documents (.markroot/agent/). Turn it off in Settings."
+              title={`AI agents in ${rootName} can talk to this tab. Turn it off or manage pending requests in Settings.`}
             >
               Agent channel on
+              {agent.inbox.length > 0 ? ` · ${agent.inbox.length} waiting` : ''}
             </button>
           )}
           {presentedSnapshot && (
@@ -1500,6 +1644,9 @@ export function App() {
           <BuildInfo />
         </footer>
       </div>
+      {agentDraft?.portal && agentRequestDialog
+        ? createPortal(agentRequestDialog, agentDraft.portal)
+        : agentRequestDialog}
       {commitDialog && (
         <Suspense fallback={null}>
           <CommitProposalDialog

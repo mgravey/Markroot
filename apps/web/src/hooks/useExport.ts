@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { stripCommentMarkup } from '@markroot/comments';
 import { isAbortError, workspacePath } from '@markroot/core';
-import type { DocumentSnapshot } from '@markroot/document';
+import { DocumentSession, type DocumentSnapshot } from '@markroot/document';
 import type { ExportFormat } from '@markroot/export';
 import { quartoExportSource } from '@markroot/rendering';
 import type { WorkspacePath } from '@markroot/core';
@@ -56,9 +57,10 @@ export function useExport({
   );
 
   const exportDocument = useEvent(
-    async (format: ExportFormat, destination: ExportDestination): Promise<ExportOutcome> => {
-      if (!snapshot) return { ok: false, message: 'No document is open.' };
-      if (busy) return { ok: false, message: 'Another export is still running.' };
+    async (format: ExportFormat, destination: ExportDestination, path?: WorkspacePath): Promise<ExportOutcome> => {
+      const sourcePath = path ?? snapshot?.path;
+      if (!sourcePath) return { ok: false, message: 'No document is open.' };
+      if (controllerRef.current) return { ok: false, message: 'Another export is still running.' };
       const controller = new AbortController();
       controllerRef.current = controller;
       setBusy(true);
@@ -75,7 +77,7 @@ export function useExport({
           saveHandle = await (
             window as Window & { showSaveFilePicker(options: SaveFilePickerOptions): Promise<FileSystemFileHandle> }
           ).showSaveFilePicker({
-            suggestedName: `${fileBasename(snapshot.path)}.${format}`,
+            suggestedName: `${fileBasename(sourcePath)}.${format}`,
             types: [
               { description: `${format.toUpperCase()} document`, accept: { [exportMime(format)]: [`.${format}`] } },
             ],
@@ -94,10 +96,20 @@ export function useExport({
           import('../workers/export-client.js'),
         ]);
         controller.signal.throwIfAborted();
+        const current =
+          snapshot?.path === sourcePath
+            ? snapshot
+            : workspace &&
+              new DocumentSession(
+                sourcePath,
+                stripCommentMarkup(await workspace.readFile(sourcePath, { signal: controller.signal })),
+              ).snapshot();
+        if (!current) throw new Error('No folder is open.');
+        controller.signal.throwIfAborted();
         const exporter = (exporterRef.current ??= new WorkerExporter());
-        const exportOptions = parseExportOptions(snapshot.source);
+        const exportOptions = parseExportOptions(current.source);
         // Chunks are rewritten as the preview shows them; their figure images then count as ordinary resources.
-        const exportSnapshot = { ...snapshot, source: quartoExportSource(snapshot, workspacePaths) };
+        const exportSnapshot = { ...current, source: quartoExportSource(current, workspacePaths) };
         const resources = workspace
           ? await collectDocumentResources(workspace, exportSnapshot, format, exportOptions, {
               signal: controller.signal,
@@ -108,10 +120,10 @@ export function useExport({
           {
             format,
             source: exportSnapshot.source,
-            filename: snapshot.path,
+            filename: sourcePath,
             resources,
             justified,
-            ...(extraBibliography ? { extraBibliography } : {}),
+            ...(current === snapshot && extraBibliography ? { extraBibliography } : {}),
             ...exportOptions,
           },
           {
@@ -130,7 +142,7 @@ export function useExport({
           await writable.write(result.blob);
           await writable.close();
         } else if (destination === 'workspace' && workspace) {
-          const parent = snapshot.path.includes('/') ? snapshot.path.slice(0, snapshot.path.lastIndexOf('/') + 1) : '';
+          const parent = sourcePath.slice(0, sourcePath.lastIndexOf('/') + 1);
           outputPath = workspacePath(`${parent}${result.filename}`);
           await workspace.writeBytes(outputPath, new Uint8Array(await result.blob.arrayBuffer()));
         } else download(result.blob, result.filename);
@@ -154,8 +166,9 @@ export function useExport({
     },
   );
   const cancel = useCallback(() => controllerRef.current?.abort(), []);
+  const isBusy = useCallback(() => controllerRef.current !== undefined, []);
 
-  return { busy, progress, exportDocument, cancel };
+  return { busy, isBusy, progress, exportDocument, cancel };
 }
 
 interface SaveFilePickerOptions {

@@ -55,6 +55,7 @@ it('opens a workspace fragment through Preview only after the target render is r
         revision: 0,
         engine: 'test',
         warnings: [],
+        unresolvedCitations: [],
         anchors: [],
         // A matching alias in the previous document must never receive target navigation.
         html: `<p data-block-id="${block.id}" data-source-from="0"><span id="methods alias"></span><a href="b.qmd#methods%20alias">Methods</a></p>`,
@@ -65,6 +66,7 @@ it('opens a workspace fragment through Preview only after the target render is r
       revision: 0,
       engine: 'test',
       warnings: [],
+      unresolvedCitations: [],
       anchors: [],
       html: `<h2 data-block-id="${methods.id}" data-source-from="${methods.from}" id="sec-methods"><span id="methods alias"></span>Methods</h2>`,
     };

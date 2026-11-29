@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { parseBibTeX } from '@markroot/citations';
 import { locateComments } from '@markroot/comments';
 import { CommentStore } from '@markroot/comments';
@@ -9,7 +11,7 @@ import { BrowserDocumentExporter } from '@markroot/export';
 import { BasicDocumentEngine, quartoExportSource } from '@markroot/rendering';
 import { MemoryWorkspace } from '@markroot/workspace';
 import { AgentChannel, AgentToolError } from './agent-channel.js';
-import { createAgentHandlers } from './agent-tools.js';
+import { agentHandlers, createAgentTools } from './agent-tools.js';
 
 // The guide served at /agent-guide.md is handed to AI agents. Its examples must keep working in Markroot.
 const guide = await readFile(new URL('../public/agent-guide.md', import.meta.url), 'utf8');
@@ -147,35 +149,69 @@ describe('agent guide', () => {
 
   it('documents the agent channel protocol that Markroot answers', async () => {
     const channelSection = section(12);
-    const tools = createAgentHandlers({
+    const definitions = createAgentTools({
       snapshot: () => undefined,
       documentPaths: () => [],
       openFile: async () => undefined,
       goToLine: () => undefined,
+      selectRange: () => undefined,
       save: async () => undefined,
       exportDocument: async () => ({ ok: false, message: '' }),
       exportBusy: () => false,
       notify: () => undefined,
+      search: () => 0,
+      checkDisk: async () => undefined,
+      checkState: () => undefined,
+      comments: {
+        createAgentComment: async () => {
+          throw new Error('Unexpected comment write');
+        },
+        replyToAgentThread: async () => {
+          throw new Error('Unexpected reply');
+        },
+        listAgentThreads: async () => locateComments('', []),
+      },
+      startReview: async () => {
+        throw new AgentToolError('no-git', 'No Git repository.');
+      },
     });
-    const documented = [...channelSection.matchAll(/^\| `([a-z]+)` \|/gm)].map((match) => match[1]);
+    const tools = agentHandlers(definitions);
+    const documented = [...channelSection.matchAll(/^\| `([a-z_]+)` \|/gm)].map((match) => match[1]);
     expect(documented).toEqual(['state', ...Object.keys(tools)]);
 
     const [state, request] = fences(channelSection, 'json');
     const workspace = new MemoryWorkspace({});
     const channel = new AgentChannel({
       workspace,
-      handlers: () => tools,
+      tools: () => definitions,
       state: () => ({
         project: 'p',
         visible: true,
-        document: null,
+        document: {
+          path: 'paper.qmd',
+          dirty: false,
+          version: 'v1',
+          externalChange: null,
+          rendered: true,
+          selection: { from: 0, to: 0, line: 1, column: 1, text: '' },
+          comments: { open: 2 },
+        },
         diagnostics: { unresolvedCitations: [], warnings: [] },
+        review: { id: 1, branch: 'agent/edit', path: 'paper.qmd', pending: 1, accepted: 0, rejected: 0 },
+        lastReview: null,
       }),
     });
     await channel.start();
-    const published = JSON.parse(await workspace.readFile(workspacePath('.markroot/agent/state.json'))) as object;
-    const example = JSON.parse(state!.replaceAll('…', '')) as object;
+    const published = JSON.parse(await workspace.readFile(workspacePath('.markroot/agent/state.json'))) as {
+      document: object;
+      tools: string[];
+      review: object;
+    };
+    const example = JSON.parse(state!.replaceAll('…', '')) as typeof published;
     expect(Object.keys(published).sort()).toEqual(Object.keys(example).sort());
+    expect(Object.keys(published.document).sort()).toEqual(Object.keys(example.document).sort());
+    expect(Object.keys(published.review).sort()).toEqual(Object.keys(example.review).sort());
+    expect(published.tools).toEqual(example.tools);
     expect(Object.keys(JSON.parse(request!.replaceAll('…', '')) as object)).toEqual(['session', 'tool', 'args']);
 
     const codes = new Set<string>();
@@ -189,7 +225,40 @@ describe('agent guide', () => {
     await record(() => tools.export!({ format: 'pdf' }));
     await record(() => tools.open!({ path: 'x.md' }));
     await record(() => tools.notify!({}));
-    for (const code of [...codes, 'invalid-json', 'stale-session', 'unknown-tool', 'busy', 'export-failed'])
+    await record(() => tools.check!({ path: 'paper.qmd' }));
+    await record(() => tools.inbox_done!({ id: '17e796a2-b2f6-4925-8d9a-75369d0f2b95' }));
+    for (const code of [
+      ...codes,
+      'invalid-json',
+      'stale-session',
+      'unknown-tool',
+      'busy',
+      'export-failed',
+      'text-not-found',
+      'timeout',
+      'rate-limited',
+      'ambiguous-text',
+      'thread-not-found',
+      'no-git',
+      'branch-not-found',
+      'no-changes',
+      'unsaved-changes',
+      'review-too-large',
+      'cancelled',
+    ])
       expect(channelSection).toContain(`\`${code}\``);
+  });
+
+  it('documents commands exposed by the shipped agent helper', () => {
+    const helper = fileURLToPath(new URL('../public/markroot-agent.mjs', import.meta.url));
+    const help = execFileSync(process.execPath, [helper, '--help'], { encoding: 'utf8' });
+    const channelSection = section(12);
+    const commands = [...channelSection.matchAll(/node \.markroot\/agent\/markroot-agent\.mjs (inbox done|\w+)/g)].map(
+      (match) => match[1],
+    );
+    expect(commands).toEqual(['call', 'state', 'tools', 'inbox', 'inbox', 'inbox done', 'mcp']);
+    for (const command of commands) expect(help).toMatch(new RegExp(`^  ${command}(?: |$)`, 'm'));
+    expect(fences(channelSection, 'toml')[0]).toMatch(/^args = \["[^"]*\/markroot-agent\.mjs",.*"mcp"\]$/m);
+    expect(llms).toContain('(markroot-agent.mjs)');
   });
 });

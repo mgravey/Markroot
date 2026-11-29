@@ -1,4 +1,6 @@
 import { errorName, workspacePath, type WorkspacePath } from '@markroot/core';
+import type { AgentTool } from './agent-tools.js';
+import { AgentInbox, type AgentInboxItem } from './agent-inbox.js';
 
 /**
  * File channel between AI agents (Codex, Claude Code, …) and the open Markroot tab. Both see the same folder, so the
@@ -7,6 +9,7 @@ import { errorName, workspacePath, type WorkspacePath } from '@markroot/core';
 export const AGENT_PROTOCOL = 1;
 export const AGENT_DIRECTORY = '.markroot/agent';
 export const AGENT_STATE_PATH = workspacePath(`${AGENT_DIRECTORY}/state.json`);
+export const AGENT_TOOLS_PATH = workspacePath(`${AGENT_DIRECTORY}/tools.json`);
 export const AGENT_REQUESTS = workspacePath(`${AGENT_DIRECTORY}/requests`);
 export const AGENT_RESPONSES = workspacePath(`${AGENT_DIRECTORY}/responses`);
 /** `state.json` is rewritten at least this often while the tab is connected. */
@@ -15,14 +18,17 @@ export const AGENT_HEARTBEAT_MS = 5000;
 const MIN_STATE_INTERVAL_MS = 1000;
 /** A request that is still not valid JSON after this many checks is answered with an error. */
 const MAX_PARSE_ATTEMPTS = 3;
+const RESPONSE_LIFETIME_MS = 10 * 60 * 1000;
+const RESPONSE_PRUNE_INTERVAL_MS = 30 * 1000;
+const REQUEST_COOLDOWN_MS = 3000;
 const REQUEST_FILE = /^([A-Za-z0-9_-]{1,64})\.json$/;
-const BUILT_IN_TOOLS = ['state'] as const;
 
 /** The workspace calls the channel needs. */
 export interface AgentChannelWorkspace {
   listFiles(path?: WorkspacePath): Promise<readonly { readonly path: WorkspacePath; readonly kind: string }[]>;
   readBytes(path: WorkspacePath): Promise<Uint8Array>;
   writeFile(path: WorkspacePath, content: string): Promise<boolean>;
+  move?(source: WorkspacePath, destination: WorkspacePath): Promise<void>;
   remove(path: WorkspacePath, options?: Readonly<{ recursive?: boolean }>): Promise<void>;
 }
 
@@ -32,10 +38,27 @@ export interface AgentTabState {
   readonly visible: boolean;
   readonly document: AgentDocumentState | null;
   readonly diagnostics: AgentDiagnostics;
+  readonly review: AgentReviewState | null;
+  readonly lastReview: AgentReviewOutcome | null;
+}
+export interface AgentReviewState {
+  readonly id: number;
+  readonly branch: string;
+  readonly path: string;
+  readonly pending: number;
+  readonly accepted: number;
+  readonly rejected: number;
+}
+export interface AgentReviewOutcome extends AgentReviewState {
+  readonly status: 'applied' | 'cancelled';
 }
 export interface AgentDocumentState {
   readonly path: string;
   readonly dirty: boolean;
+  readonly version: string | null;
+  readonly externalChange: 'conflict' | null;
+  readonly rendered: boolean;
+  readonly comments: { readonly open: number };
   readonly selection: {
     readonly from: number;
     readonly to: number;
@@ -62,9 +85,35 @@ export class AgentToolError extends Error {
   }
 }
 
+/** Each transport keeps a limiter for its own session. Check before showing a request notice. */
+export function agentRateLimit(now: () => number = Date.now): (tool: string) => void {
+  const nextAllowed = new Map<string, number>();
+  return (tool) => {
+    if (tool !== 'open' && tool !== 'notify') return;
+    const time = now();
+    const remaining = (nextAllowed.get(tool) ?? time) - time;
+    if (remaining > 0)
+      throw new AgentToolError('rate-limited', `"${tool}" can run once every 3 seconds. Retry in ${remaining} ms.`);
+    nextAllowed.set(tool, time + REQUEST_COOLDOWN_MS);
+  };
+}
+
 export type AgentArgs = Readonly<Record<string, unknown>>;
 export type AgentToolHandler = (args: AgentArgs) => unknown;
 export type AgentHandlers = Readonly<Record<string, AgentToolHandler>>;
+
+/** Shared definition for WebMCP and the file channel's built-in tool. */
+export function agentStateTool(state: () => AgentTabState): AgentTool {
+  return {
+    name: 'state',
+    title: 'What the person has open',
+    description:
+      'Returns the open document, selection, unsaved-edit flag, open comment count, citation and preview diagnostics, and branch review progress and outcome.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    readOnly: true,
+    run: () => state(),
+  };
+}
 
 export interface AgentResponse {
   readonly protocol: number;
@@ -77,11 +126,13 @@ export interface AgentResponse {
 
 interface ChannelOptions {
   readonly workspace: AgentChannelWorkspace;
-  /** Fresh handlers on every call, so they always see the current document. */
-  readonly handlers: () => AgentHandlers;
+  readonly inbox?: AgentInbox | undefined;
+  /** Fresh definitions on every call, so tools always see the current document. */
+  readonly tools: () => readonly AgentTool[];
   readonly state: () => AgentTabState;
   /** Called before a request runs (to tell the person what the agent asked for). */
   readonly onRequest?: (tool: string, args: AgentArgs) => void;
+  readonly onInboxChange?: (items: readonly AgentInboxItem[], pickedUp: boolean) => void;
   /** Absolute URL of agent-guide.md, quoted in the folder's README. */
   readonly guideUrl?: string;
   readonly session?: string;
@@ -91,32 +142,62 @@ interface ChannelOptions {
 export class AgentChannel {
   /** Requests must quote this; requests left over from an earlier session are refused. */
   readonly session: string;
+  readonly inbox: AgentInbox;
   private readonly now: () => number;
+  private readonly limit: (tool: string) => void;
   private readonly attempts = new Map<string, number>();
   private readonly running = new Map<string, Promise<void>>();
   private readonly runningTools = new Map<string, string>();
   private lastState = '';
+  private lastTools = '';
   private lastWrite = Number.NEGATIVE_INFINITY;
+  private lastPrune = Number.NEGATIVE_INFINITY;
   private closed = false;
+  private readonly stateTool: AgentTool;
+  private inboxItems: readonly AgentInboxItem[] = [];
 
   constructor(private readonly options: ChannelOptions) {
     this.session = options.session ?? crypto.randomUUID();
     this.now = options.now ?? Date.now;
+    this.limit = agentRateLimit(this.now);
+    this.stateTool = agentStateTool(options.state);
+    this.inbox = options.inbox ?? new AgentInbox(options.workspace, this.now);
+  }
+
+  get pendingInbox(): readonly AgentInboxItem[] {
+    return this.inboxItems;
   }
 
   /** Prepares the folder: keeps it out of Git, explains itself, and drops responses from earlier sessions. */
   async start(): Promise<void> {
     const { workspace } = this.options;
+    const { default: agentHelper } = await import('../public/markroot-agent.mjs?raw');
     await workspace.writeFile(workspacePath(`${AGENT_DIRECTORY}/.gitignore`), '*\n');
     await workspace.writeFile(workspacePath(`${AGENT_DIRECTORY}/README.md`), readme(this.options.guideUrl));
+    await workspace.writeFile(workspacePath(`${AGENT_DIRECTORY}/markroot-agent.mjs`), agentHelper);
     await workspace.remove(AGENT_RESPONSES, { recursive: true }).catch(ignoreMissing);
+    this.inboxItems = (await this.inbox.poll()).items;
     await this.publish(true);
   }
 
-  /** Writes `state.json` when the state changed or the heartbeat is due. Returns whether it wrote. */
+  /** Publishes changed tool metadata and writes `state.json` when its state or heartbeat is due. */
   async publish(force = false): Promise<boolean> {
     if (this.closed) return false;
-    const body = this.stateBody();
+    const definitions = this.tools();
+    const tools = definitions.map(({ name, title, description, inputSchema, readOnly = false }) => ({
+      name,
+      title,
+      description,
+      inputSchema,
+      readOnly,
+    }));
+    const manifest = `${JSON.stringify({ protocol: AGENT_PROTOCOL, tools }, null, 2)}\n`;
+    if (manifest !== this.lastTools) {
+      await this.options.workspace.writeFile(AGENT_TOOLS_PATH, manifest);
+      this.lastTools = manifest;
+      if (this.closed) return false;
+    }
+    const body = this.stateBody(definitions);
     const signature = JSON.stringify(body);
     const elapsed = this.now() - this.lastWrite;
     const due =
@@ -132,6 +213,13 @@ export class AgentChannel {
   /** Starts every new request; long ones (exports) keep running while later checks continue. */
   async poll(): Promise<void> {
     if (this.closed) return;
+    await this.pruneResponses();
+    if (this.closed) return;
+    const { items, pickedUp } = await this.inbox.poll();
+    if (this.closed) return;
+    const changed = items.length !== this.inboxItems.length || items.some((item, i) => item !== this.inboxItems[i]);
+    this.inboxItems = items;
+    if (changed || pickedUp) this.options.onInboxChange?.(items, pickedUp);
     const { workspace } = this.options;
     let entries: readonly { readonly path: WorkspacePath; readonly kind: string }[];
     try {
@@ -157,6 +245,31 @@ export class AgentChannel {
     }
   }
 
+  private async pruneResponses(): Promise<void> {
+    const now = this.now();
+    if (now - this.lastPrune < RESPONSE_PRUNE_INTERVAL_MS) return;
+    this.lastPrune = now;
+    const { workspace } = this.options;
+    const entries = await workspace.listFiles(AGENT_RESPONSES).catch(() => []);
+    for (const entry of entries) {
+      if (this.closed) return;
+      const id = REQUEST_FILE.exec(entry.path.slice(AGENT_RESPONSES.length + 1))?.[1];
+      if (entry.kind !== 'file' || !id || this.running.has(id)) continue;
+      try {
+        const response: unknown = JSON.parse(new TextDecoder().decode(await workspace.readBytes(entry.path)));
+        if (
+          !this.closed &&
+          isRecord(response) &&
+          typeof response.finishedAt === 'string' &&
+          Date.parse(response.finishedAt) < now - RESPONSE_LIFETIME_MS
+        )
+          await workspace.remove(entry.path);
+      } catch {
+        // A response can disappear when the agent reads it or be temporarily unavailable.
+      }
+    }
+  }
+
   /** Resolves when every started request has answered (for tests and orderly shutdown). */
   async idle(): Promise<void> {
     while (this.running.size) await Promise.all(this.running.values());
@@ -168,15 +281,19 @@ export class AgentChannel {
     await this.options.workspace.remove(AGENT_STATE_PATH).catch(() => undefined);
   }
 
-  private stateBody() {
-    const tools = [...BUILT_IN_TOOLS, ...Object.keys(this.options.handlers())];
+  private tools(): readonly AgentTool[] {
+    return [this.stateTool, ...this.options.tools()];
+  }
+
+  private stateBody(definitions = this.tools()) {
     return {
       protocol: AGENT_PROTOCOL,
       app: 'Markroot',
       session: this.session,
       heartbeatEveryMs: AGENT_HEARTBEAT_MS,
-      tools,
+      tools: definitions.map(({ name }) => name),
       running: [...this.runningTools].map(([id, tool]) => ({ id, tool })),
+      inbox: this.inboxItems.length,
       ...this.options.state(),
     };
   }
@@ -211,10 +328,11 @@ export class AgentChannel {
         let result: unknown;
         if (tool === 'state') result = { ...this.stateBody(), heartbeat: new Date(this.now()).toISOString() };
         else {
-          const handler = this.options.handlers()[tool];
-          if (!handler) throw new AgentToolError('unknown-tool', `Unknown tool "${tool}".`);
+          const definition = this.options.tools().find(({ name }) => name === tool);
+          if (!definition) throw new AgentToolError('unknown-tool', `Unknown tool "${tool}".`);
+          this.limit(tool);
           this.options.onRequest?.(tool, args);
-          result = await handler(args);
+          result = await definition.run(args);
         }
         response = { protocol: AGENT_PROTOCOL, id, ok: true, result: result ?? null };
       } catch (error) {
@@ -276,8 +394,9 @@ export function lineAndColumn(source: string, offset: number): { line: number; c
 
 const readme = (guideUrl = 'agent-guide.md') => `# Markroot agent channel
 
-Markroot writes this folder while "Let AI agents talk to this tab" is on in its settings. Agents read
-state.json and drop JSON requests into requests/; Markroot answers in responses/. The folder is ignored by Git.
+Markroot writes this folder while "Let AI agents talk to this tab" is on for this folder in its settings. Agents read
+state.json and tools.json, and can run node markroot-agent.mjs --help from this folder. Requests from the person
+appear in inbox/. Read and respond to them, then delete the corresponding files. The folder is ignored by Git.
 
 Protocol: section 12 of ${guideUrl}
 `;

@@ -1,7 +1,10 @@
 import type { RecentProject } from '@markroot/settings';
 
 /** Handles expose no absolute parent path; use a known ancestor when possible, otherwise stable identity. */
-export function projectLabels(projects: readonly RecentProject[], parents: ReadonlyMap<string, string> = new Map()) {
+export function projectLabels<T extends Pick<RecentProject, 'id' | 'name'>>(
+  projects: readonly T[],
+  parents: ReadonlyMap<string, string> = new Map(),
+) {
   const counts = new Map<string, number>();
   for (const project of projects) counts.set(project.name, (counts.get(project.name) ?? 0) + 1);
   return projects.map((project) => ({

@@ -62,6 +62,7 @@ export interface RenderArtifact {
   readonly revision: number;
   readonly html: string;
   readonly warnings: readonly string[];
+  readonly unresolvedCitations: readonly string[];
   readonly anchors: readonly { id: string; from: number; to: number }[];
   readonly engine: string;
   readonly objectUrls?: readonly string[];
@@ -203,6 +204,7 @@ export class BasicDocumentEngine implements DocumentEngine {
         ...(request.snapshot.path.endsWith('.qmd') ? findExecutableWarnings(renderSource) : []),
         ...findMissingImageWarnings(renderSource, request.dependencies ?? []),
       ],
+      unresolvedCitations: [...citations].filter((key) => !citationMap.has(key)),
       anchors: blocks.map(({ id, from, to }) => ({ id, from, to })),
       engine: this.id,
       objectUrls: resources.objectUrls,
