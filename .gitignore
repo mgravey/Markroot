@@ -67,6 +67,8 @@ Adobe After Effects Auto-Save/
 !.markroot/
 !.markroot/comments/
 !.markroot/comments/**
+# Local agent channel state, requests, and responses.
+/.markroot/agent/
 
 # Local hook/refactor diagnostics
 .markroot-hook-debug/

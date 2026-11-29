@@ -10,8 +10,12 @@ function setup(overrides: Partial<ComponentProps<typeof SettingsPanel>> = {}) {
   const props = {
     settings,
     aiModelSetup: undefined,
+    agentFolder: undefined,
+    allowedAgentFolders: [],
     onChange: vi.fn(),
     onAiCommitSuggestionsChange: vi.fn(),
+    onAgentConsentChange: vi.fn(),
+    onAddAgentInstructions: vi.fn(),
   };
   const { host, render } = mountUi(createElement(SettingsPanel, { ...props, ...overrides }));
   return {
@@ -22,6 +26,31 @@ function setup(overrides: Partial<ComponentProps<typeof SettingsPanel>> = {}) {
       render(createElement(SettingsPanel, { ...props, ...overrides, ...next })),
   };
 }
+
+it('scopes controls to the open folder and lists consent for closed folders', () => {
+  const folder = { id: 'paper-id', name: 'Paper' };
+  const { host, props, render } = setup({ allowedAgentFolders: [folder] });
+  const label = 'Let AI agents talk to this tab for Paper';
+  expect(host.textContent).not.toContain(label);
+  expect(host.textContent).not.toContain('Add agent instructions to this folder');
+  click(button(host, 'Revoke agent access for Paper'));
+  expect(props.onAgentConsentChange).toHaveBeenLastCalledWith(folder, false);
+
+  render({ agentFolder: { name: 'Paper', id: undefined } });
+  expect(field<HTMLInputElement>(host, label).disabled).toBe(true);
+  click(button(host, 'Add agent instructions to this folder'));
+  expect(props.onAddAgentInstructions).toHaveBeenCalledOnce();
+
+  const other = { id: 'other-id', name: 'Paper' };
+  render({ agentFolder: other });
+  expect(field<HTMLInputElement>(host, label).checked).toBe(false);
+  click(field(host, label));
+  expect(props.onAgentConsentChange).toHaveBeenLastCalledWith(other, true);
+  render({ agentFolder: other, allowedAgentFolders: [folder, other] });
+  expect(field<HTMLInputElement>(host, label).checked).toBe(true);
+  click(button(host, 'Revoke agent access for Paper (open) (Local folder · other-id)'));
+  expect(props.onAgentConsentChange).toHaveBeenLastCalledWith(other, false);
+});
 
 it('applies theme, typography, local identity and preference changes', () => {
   const { host, props, settings, render } = setup();

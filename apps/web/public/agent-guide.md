@@ -465,9 +465,11 @@ All data are in the `data/` folder.
 
 ## 12. Talking to the open Markroot tab
 
-When the person turns on **Settings → Let AI agents talk to this tab**, the Markroot tab that has the folder open
-also talks to you through files in `.markroot/agent/`. Markroot ignores this folder in Git (it writes its own
-`.gitignore` there). Everything below is optional: editing files as described above always works.
+When the person turns on **Settings → Let AI agents talk to this tab for _folder name_**, the Markroot tab that has the
+allowed folder open also talks to you through files in `.markroot/agent/`. Permission is off until granted for that
+folder. Settings can also add a **Markroot** section to the folder's `AGENTS.md` so agents can find this guide.
+Markroot ignores the channel directory in Git by writing its own `.gitignore` there. Everything below is optional:
+editing files as described above always works.
 
 ```text
 .markroot/agent/

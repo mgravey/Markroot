@@ -24,6 +24,12 @@ import {
 import type { useComments } from './useComments.js';
 import type { useGitRepository } from './useGitRepository.js';
 import { useEvent } from './useEvent.js';
+import {
+  AGENTS_PATH,
+  confirmAgentInstructions,
+  planAgentInstructions,
+  writeAgentInstructions,
+} from '../agent-instructions.js';
 
 interface Options {
   comments(): ReturnType<typeof useComments>;
@@ -72,6 +78,7 @@ export function useWorkspaceDocuments({
   const activeSession = useRef<DocumentSession | undefined>(undefined);
   const fileVersionRef = useRef<string | undefined>(undefined);
   const workspaceIdRef = useRef<string | undefined>(undefined);
+  const writingAgentInstructions = useRef(false);
   const [citations, setCitations] = useState<readonly CitationRecord[]>([]);
   const sessionSubscription = useRef<(() => void) | undefined>(undefined);
   const connectFolderEvent = useEvent((handle: FileSystemDirectoryHandle, generation: number) =>
@@ -404,6 +411,32 @@ export function useWorkspaceDocuments({
     }
   }
 
+  async function addAgentInstructions(guideUrl: string) {
+    if (!workspace || writingAgentInstructions.current) return;
+    writingAgentInstructions.current = true;
+    try {
+      const plan = await planAgentInstructions(workspace, guideUrl);
+      if (openWorkspace.current !== workspace) return;
+      if (!plan.agents && !plan.createClaude) {
+        setNotice('Agent instructions are already up to date.');
+        return;
+      }
+      const current = activeSession.current?.snapshot();
+      if (plan.agents && current?.path === AGENTS_PATH && current.dirty) {
+        setNotice('Save your edits to AGENTS.md before adding agent instructions.');
+        return;
+      }
+      if (!confirmAgentInstructions(plan, rootName)) return;
+      const message = await writeAgentInstructions(workspace, plan);
+      if (openWorkspace.current === workspace) {
+        await refreshWorkspace();
+        if (openWorkspace.current === workspace) setNotice(message);
+      }
+    } finally {
+      writingAgentInstructions.current = false;
+    }
+  }
+
   async function loadCitations() {
     if (!workspace) return;
     const paths = entries
@@ -442,6 +475,7 @@ export function useWorkspaceDocuments({
     pendingWorkspace,
     loadCitations,
     refreshWorkspace,
+    addAgentInstructions,
   };
 }
 
