@@ -26,6 +26,7 @@ import type { useGitRepository } from './useGitRepository.js';
 import { useEvent } from './useEvent.js';
 import {
   AGENTS_PATH,
+  SKILL_PATH,
   confirmAgentInstructions,
   planAgentInstructions,
   writeAgentInstructions,
@@ -422,13 +423,17 @@ export function useWorkspaceDocuments({
     try {
       const plan = await planAgentInstructions(workspace, guideUrl);
       if (openWorkspace.current !== workspace) return;
-      if (!plan.agents && !plan.createClaude) {
+      if (!plan.agents && !plan.skill && !plan.createClaude) {
         setNotice('Agent instructions are already up to date.');
         return;
       }
       const current = activeSession.current?.snapshot();
       if (plan.agents && current?.path === AGENTS_PATH && current.dirty) {
         setNotice('Save your edits to AGENTS.md before adding agent instructions.');
+        return;
+      }
+      if (plan.skill && current?.path === SKILL_PATH && current.dirty) {
+        setNotice(`Save your edits to ${SKILL_PATH} before adding agent instructions.`);
         return;
       }
       if (!confirmAgentInstructions(plan, rootName)) return;

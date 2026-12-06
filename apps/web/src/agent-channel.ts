@@ -396,9 +396,33 @@ export function lineAndColumn(source: string, offset: number): { line: number; c
 
 const readme = (guideUrl = 'agent-guide.md') => `# Markroot agent channel
 
-Markroot writes this folder while "Let AI agents talk to this tab" is on for this folder in its settings. Agents read
-state.json and tools.json, and can run node markroot-agent.mjs --help from this folder. Requests from the person
-appear in inbox/. Read and respond to them, then delete the corresponding files. The folder is ignored by Git.
+Markroot writes this folder while "Let AI agents talk to this tab" is on for this folder in its settings. The folder is
+ignored by Git; never commit it and never edit state.json or responses/ yourself.
 
+## Quick commands (run from the project root, Node.js 18+)
+
+- Inspect open document, selection, dirty state, diagnostics and review status:
+  \`node .markroot/agent/markroot-agent.mjs state\`
+- List published tool schemas:
+  \`node .markroot/agent/markroot-agent.mjs tools\`
+- Read and acknowledge requests sent from Markroot (Ask AI agent / Send to AI agent):
+  \`node .markroot/agent/markroot-agent.mjs inbox\`
+  \`node .markroot/agent/markroot-agent.mjs inbox --wait --timeout 30\`
+  \`node .markroot/agent/markroot-agent.mjs inbox done <id>\`
+- Call tools (check, open, save, search, notify, export, threads, comment, reply, review):
+  \`node .markroot/agent/markroot-agent.mjs call threads '{"status":"open"}'\`
+  \`node .markroot/agent/markroot-agent.mjs call comment '{"exact":"…","body":"…"}'\`
+  \`node .markroot/agent/markroot-agent.mjs call reply '{"threadId":"…","body":"…"}'\`
+  \`node .markroot/agent/markroot-agent.mjs call check\`
+- Run as an MCP stdio server:
+  \`node .markroot/agent/markroot-agent.mjs mcp\`
+
+If state.json is missing or its heartbeat is older than 30 seconds, no tab is listening. Run \`connect --message "…"\` or
+pass \`--wait\` to \`call\` to ask an open tab to activate the channel.
+
+Review comments live in \`.markroot/comments/<thread-id>/\` as immutable Git-tracked YAML files. Prefer the live
+\`threads\`, \`comment\` and \`reply\` tools while the tab is listening.
+
+Full skill (when added via Settings): \`.agents/skills/markroot/SKILL.md\`
 Protocol: section 12 of ${guideUrl}
 `;
