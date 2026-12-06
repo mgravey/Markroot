@@ -469,4 +469,124 @@ describe('Preview', () => {
     expect(shadow.querySelector('.preserved-selection-layer')).toBeNull();
     expect(shadow.querySelectorAll('.paired-selection-highlight').length).toBeGreaterThan(0);
   });
+
+  it('finalizes a rendered selection when releasing the pointer outside the main text column', () => {
+    const pointerStore = new PairedPointerStore();
+    const { container, shadow, onSelect } = mount({ pointerStore });
+    const word = shadow.querySelector('strong')!;
+    const node = word.firstChild!;
+    const range = document.createRange();
+    range.setStart(node, 0);
+    range.setEnd(node, 'careful'.length);
+    const selection = window.getSelection()!;
+    vi.spyOn(selection, 'rangeCount', 'get').mockReturnValue(1);
+    vi.spyOn(selection, 'isCollapsed', 'get').mockReturnValue(false);
+    vi.spyOn(selection, 'getRangeAt').mockReturnValue(range);
+    stubRangeGeometry(new DOMRect(20, 30, 40, 10), 'careful');
+
+    act(() => {
+      word.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true, button: 0 }));
+      container.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, composed: true, button: 0 }));
+    });
+    advance(10);
+
+    const from = source.indexOf('careful');
+    const expected = { from, to: from + 'careful'.length };
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(expected);
+    expect(pointerStore.get().selection).toEqual({ origin: 'preview', range: expected });
+    expect(shadow.querySelector('.preserved-selection-layer')).not.toBeNull();
+
+    // Starting the drag in the pane margin around the column and releasing outside the pane also commits selection.
+    act(() => {
+      container.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true, button: 0 }));
+      document.body.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, composed: true, button: 0 }));
+    });
+    advance(10);
+    expect(onSelect).toHaveBeenCalledTimes(2);
+
+    // A pointer gesture that starts outside the preview pane must not hijack or re-emit selection.
+    act(() => {
+      document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true, button: 0 }));
+      document.body.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, composed: true, button: 0 }));
+    });
+    advance(10);
+    expect(onSelect).toHaveBeenCalledTimes(2);
+  });
+
+  it('maps a rendered selection whose endpoint lands on the article or crosses outside the shadow tree', () => {
+    const { container, shadow, onSelect } = mount();
+    const article = shadow.querySelector('article')!;
+    const word = shadow.querySelector('strong')!;
+    const node = word.firstChild!;
+    const selection = window.getSelection()!;
+    stubRangeGeometry(new DOMRect(20, 30, 40, 10));
+
+    // Endpoint on <article> right after the first block.
+    const articleRange = document.createRange();
+    articleRange.setStart(node, 0);
+    articleRange.setEnd(article, 1);
+    vi.spyOn(selection, 'rangeCount', 'get').mockReturnValue(1);
+    vi.spyOn(selection, 'isCollapsed', 'get').mockReturnValue(false);
+    const getRangeAt = vi.spyOn(selection, 'getRangeAt').mockReturnValue(articleRange);
+
+    act(() => {
+      word.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true, button: 0 }));
+      container.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, composed: true, button: 0 }));
+    });
+    advance(10);
+    const from = source.indexOf('careful');
+    expect(onSelect).toHaveBeenLastCalledWith({ from, to: result.to });
+
+    // Cross-shadow selection reported by getComposedRanges with the end outside the shadow root.
+    getRangeAt.mockReset();
+    Object.defineProperty(selection, 'getComposedRanges', {
+      configurable: true,
+      value: vi.fn(() => [
+        {
+          startContainer: node,
+          startOffset: 0,
+          endContainer: container,
+          endOffset: container.childNodes.length,
+          collapsed: false,
+        },
+      ]),
+    });
+    try {
+      act(() => {
+        word.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true, button: 0 }));
+        container.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, composed: true, button: 0 }));
+      });
+      advance(10);
+      expect(onSelect).toHaveBeenLastCalledWith({ from, to: conclusion.to });
+    } finally {
+      Reflect.deleteProperty(selection, 'getComposedRanges');
+    }
+  });
+
+  it('ignores pointerdown on the scroll container scrollbar', () => {
+    const { container, shadow, onSelect } = mount();
+    const word = shadow.querySelector('strong')!;
+    const node = word.firstChild!;
+    const range = document.createRange();
+    range.setStart(node, 0);
+    range.setEnd(node, 'careful'.length);
+    const selection = window.getSelection()!;
+    vi.spyOn(selection, 'rangeCount', 'get').mockReturnValue(1);
+    vi.spyOn(selection, 'isCollapsed', 'get').mockReturnValue(false);
+    vi.spyOn(selection, 'getRangeAt').mockReturnValue(range);
+    vi.spyOn(container, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 100));
+    Object.defineProperty(container, 'clientWidth', { configurable: true, value: 185 });
+    Object.defineProperty(container, 'clientHeight', { configurable: true, value: 100 });
+
+    act(() => {
+      container.dispatchEvent(
+        new MouseEvent('pointerdown', { bubbles: true, composed: true, button: 0, clientX: 192, clientY: 40 }),
+      );
+      container.dispatchEvent(
+        new MouseEvent('pointerup', { bubbles: true, composed: true, button: 0, clientX: 192, clientY: 60 }),
+      );
+    });
+    advance(10);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
 });

@@ -89,6 +89,8 @@ export function Preview({
   const pointerSelectionStart = useRef<{ offset: number; x: number; y: number; blockId: string } | undefined>(
     undefined,
   );
+  const pointerSelectionActive = useRef(false);
+  const selectionFinalizeTimer = useRef(0);
   const pendingNavigation = useRef<(() => void) | undefined>(undefined);
   const hoverFrame = useRef(0);
   const pendingHover = useRef<{ x: number; y: number } | undefined>(undefined);
@@ -108,6 +110,7 @@ export function Preview({
   const scrollIntent = useRef(new ScrollIntentGate());
   const latestOnScroll = useRef(onScroll);
   const latestOnNavigate = useRef(onNavigate);
+  const latestOnSelect = useRef(onSelect);
   const latestOnCommentActivate = useRef(onCommentActivate);
   const latestBlocks = useRef(blocks);
   const latestPointerStore = useRef(pointerStore);
@@ -116,6 +119,7 @@ export function Preview({
   const latestMapToSource = useRef(mapPreviewToSourceOffset);
   latestOnScroll.current = onScroll;
   latestOnNavigate.current = onNavigate;
+  latestOnSelect.current = onSelect;
   latestOnCommentActivate.current = onCommentActivate;
   latestBlocks.current = blocks;
   latestPointerStore.current = pointerStore;
@@ -133,6 +137,11 @@ export function Preview({
     return () => {
       pendingNavigation.current?.();
       pendingNavigation.current = undefined;
+      if (selectionFinalizeTimer.current) {
+        const eventWindow = hostElement?.ownerDocument.defaultView ?? window;
+        eventWindow.clearTimeout(selectionFinalizeTimer.current);
+        selectionFinalizeTimer.current = 0;
+      }
       if (hoverFrame.current) {
         const eventWindow = hostElement?.ownerDocument.defaultView ?? window;
         eventWindow.cancelAnimationFrame(hoverFrame.current);
@@ -437,20 +446,27 @@ export function Preview({
     pendingNavigation.current?.();
     pendingNavigation.current = undefined;
   };
+  const cancelPendingSelectionFinalize = () => {
+    if (!selectionFinalizeTimer.current) return;
+    const eventWindow = host.current?.ownerDocument.defaultView ?? window;
+    eventWindow.clearTimeout(selectionFinalizeTimer.current);
+    selectionFinalizeTimer.current = 0;
+  };
   const finalizeRenderedSelection = () => {
+    const currentBlocks = latestBlocks.current;
     const domRange = renderedSelectionRange(host.current) ?? preservedSelection.current;
     const selectedText = host.current?.ownerDocument.defaultView?.getSelection()?.toString() ?? '';
     const sourceRange =
-      (domRange ? renderedSourceRange(host.current, blocks, domRange) : undefined) ??
+      (domRange ? renderedSourceRange(host.current, currentBlocks, domRange) : undefined) ??
       preservedSourceSelection.current ??
-      sourceRangeAroundPointer(blocks, pointerSelectionStart.current, selectedText);
+      sourceRangeAroundPointer(currentBlocks, pointerSelectionStart.current, selectedText);
     if (!sourceRange) return false;
     cancelPendingNavigation();
     preservedSourceSelection.current = sourceRange;
     if (domRange) preservedSelection.current = domRange.cloneRange();
-    if (host.current?.shadowRoot) drawPreservedSelection(host.current.shadowRoot, blocks, sourceRange);
+    if (host.current?.shadowRoot) drawPreservedSelection(host.current.shadowRoot, currentBlocks, sourceRange);
     latestPointerStore.current?.setSelection({ origin: 'preview', range: toCanonicalRange(sourceRange) });
-    onSelect(sourceRange);
+    latestOnSelect.current(sourceRange);
     if (domRange)
       host.current?.ownerDocument.defaultView?.requestAnimationFrame(() =>
         restoreRenderedSelection(host.current, preservedSelection.current),
@@ -459,10 +475,74 @@ export function Preview({
   };
   const finishSelectionAfterBrowserDefault = () => {
     const eventWindow = host.current?.ownerDocument.defaultView;
-    eventWindow?.setTimeout(() => {
+    if (!eventWindow) return;
+    cancelPendingSelectionFinalize();
+    selectionFinalizeTimer.current = eventWindow.setTimeout(() => {
+      selectionFinalizeTimer.current = 0;
       finalizeRenderedSelection();
     }, 0);
   };
+  useEffect(() => {
+    const hostElement = host.current;
+    if (!hostElement) return;
+    const container = hostElement.parentElement ?? hostElement;
+    const eventWindow = hostElement.ownerDocument.defaultView ?? window;
+    const beginSelection = (event: PointerEvent) => {
+      if ((typeof event.button === 'number' && event.button !== 0) || isOnContainerScrollbar(container, event)) return;
+      pointerSelectionActive.current = true;
+      cancelPendingNavigation();
+      cancelPendingSelectionFinalize();
+      preservedSelection.current = undefined;
+      preservedSourceSelection.current = undefined;
+      pointerSelectionStart.current = sourcePointFromEvent(
+        host.current,
+        latestBlocks.current,
+        event.composedPath(),
+        event.clientX,
+        event.clientY,
+      );
+      host.current?.shadowRoot?.querySelector('.preserved-selection-layer')?.remove();
+    };
+    const completeSelection = (event: PointerEvent) => {
+      if (!pointerSelectionActive.current) return;
+      pointerSelectionActive.current = false;
+      const capturedRange = renderedSelectionRange(host.current)?.cloneRange();
+      if (capturedRange) preservedSelection.current = capturedRange;
+      const start = pointerSelectionStart.current;
+      const end = sourcePointFromEvent(
+        host.current,
+        latestBlocks.current,
+        event.composedPath(),
+        event.clientX,
+        event.clientY,
+      );
+      if (
+        start &&
+        end &&
+        start.offset !== end.offset &&
+        Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 3
+      ) {
+        preservedSourceSelection.current = {
+          from: Math.min(start.offset, end.offset),
+          to: Math.max(start.offset, end.offset),
+        };
+      }
+      finishSelectionAfterBrowserDefault();
+    };
+    const cancelSelection = () => {
+      pointerSelectionActive.current = false;
+    };
+    container.addEventListener('pointerdown', beginSelection);
+    eventWindow.addEventListener('pointerup', completeSelection, true);
+    eventWindow.addEventListener('pointercancel', cancelSelection, true);
+    return () => {
+      pointerSelectionActive.current = false;
+      container.removeEventListener('pointerdown', beginSelection);
+      eventWindow.removeEventListener('pointerup', completeSelection, true);
+      eventWindow.removeEventListener('pointercancel', cancelSelection, true);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Handlers read latest props through refs so active drags survive re-renders.
+  }, []);
   return (
     <div
       className={`preview${comments?.threads.length ? ' has-comments' : ''}`}
@@ -498,43 +578,6 @@ export function Preview({
           hoverFrame.current = 0;
         }
         latestPointerStore.current?.clearHover('preview');
-      }}
-      onPointerDown={(event) => {
-        cancelPendingNavigation();
-        preservedSelection.current = undefined;
-        preservedSourceSelection.current = undefined;
-        pointerSelectionStart.current = sourcePointFromEvent(
-          host.current,
-          blocks,
-          event.nativeEvent.composedPath(),
-          event.clientX,
-          event.clientY,
-        );
-        host.current?.shadowRoot?.querySelector('.preserved-selection-layer')?.remove();
-      }}
-      onPointerUp={(event) => {
-        const capturedRange = renderedSelectionRange(host.current)?.cloneRange();
-        if (capturedRange) preservedSelection.current = capturedRange;
-        const start = pointerSelectionStart.current;
-        const end = sourcePointFromEvent(
-          host.current,
-          blocks,
-          event.nativeEvent.composedPath(),
-          event.clientX,
-          event.clientY,
-        );
-        if (
-          start &&
-          end &&
-          start.offset !== end.offset &&
-          Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 3
-        ) {
-          preservedSourceSelection.current = {
-            from: Math.min(start.offset, end.offset),
-            to: Math.max(start.offset, end.offset),
-          };
-        }
-        finishSelectionAfterBrowserDefault();
       }}
       onClick={(event) => {
         const selectedRange = renderedSelectionRange(host.current) ?? preservedSelection.current;
@@ -1159,13 +1202,67 @@ function sourceRangeAroundPointer(
   return { from: block.from + start, to: block.from + start + needle.length };
 }
 
+function isOnContainerScrollbar(container: HTMLElement, event: PointerEvent): boolean {
+  if (event.target !== container) return false;
+  const rect = container.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return false;
+  const x = event.clientX - rect.left - container.clientLeft;
+  const y = event.clientY - rect.top - container.clientTop;
+  return x < 0 || x >= container.clientWidth || y < 0 || y >= container.clientHeight;
+}
+
+function selectionEndpoints(
+  selection: Selection,
+  shadow: ShadowRoot,
+): { startContainer: Node; startOffset: number; endContainer: Node; endOffset: number } | undefined {
+  if (typeof selection.getComposedRanges === 'function') {
+    try {
+      const composed = selection.getComposedRanges({ shadowRoots: [shadow] })[0];
+      if (composed) return composed.collapsed ? undefined : composed;
+    } catch {
+      /* Fall back to getRangeAt for engines without dictionary-argument getComposedRanges. */
+    }
+  }
+  if (selection.isCollapsed || selection.rangeCount === 0) return undefined;
+  return selection.getRangeAt(0);
+}
+
 function renderedSelectionRange(host: HTMLDivElement | null): Range | undefined {
   const shadow = host?.shadowRoot;
   const selection = host?.ownerDocument.defaultView?.getSelection();
-  if (!shadow || !selection || selection.isCollapsed || selection.rangeCount === 0) return undefined;
-  const range = selection.getRangeAt(0);
-  if (!shadow.contains(range.startContainer) || !shadow.contains(range.endContainer)) return undefined;
-  return range;
+  if (!host || !shadow || !selection) return undefined;
+  const raw = selectionEndpoints(selection, shadow);
+  if (!raw) return undefined;
+  const startInShadow = shadow.contains(raw.startContainer);
+  const endInShadow = shadow.contains(raw.endContainer);
+  if (startInShadow && endInShadow) {
+    const range = host.ownerDocument.createRange();
+    try {
+      range.setStart(raw.startContainer, raw.startOffset);
+      range.setEnd(raw.endContainer, raw.endOffset);
+      return range.collapsed ? undefined : range;
+    } catch {
+      return undefined;
+    }
+  }
+  const article = shadow.querySelector<HTMLElement>('article');
+  if (!article) return undefined;
+  if (!startInShadow && !endInShadow) {
+    const container = host.parentElement;
+    if (!container || raw.startContainer !== container || raw.endContainer !== container) return undefined;
+    const hostIndex = [...container.childNodes].indexOf(host);
+    if (hostIndex < 0 || raw.startOffset > hostIndex || raw.endOffset <= hostIndex) return undefined;
+  }
+  const range = host.ownerDocument.createRange();
+  try {
+    if (startInShadow) range.setStart(raw.startContainer, raw.startOffset);
+    else range.setStart(article, 0);
+    if (endInShadow) range.setEnd(raw.endContainer, raw.endOffset);
+    else range.setEnd(article, article.childNodes.length);
+    return range.collapsed ? undefined : range;
+  } catch {
+    return undefined;
+  }
 }
 
 function renderedSourceRange(
@@ -1178,19 +1275,39 @@ function renderedSourceRange(
     return undefined;
   const startElement = elementForNode(range.startContainer);
   const endElement = elementForNode(range.endContainer);
-  const startBlockElement = startElement?.closest<HTMLElement>('[data-block-id]');
-  const endBlockElement = endElement?.closest<HTMLElement>('[data-block-id]');
-  const startBlock = blocks.find((block) => block.id === startBlockElement?.dataset.blockId);
-  const endBlock = blocks.find((block) => block.id === endBlockElement?.dataset.blockId);
-  if (!startBlockElement || !endBlockElement || !startBlock || !endBlock) return undefined;
-  const from = sourceOffsetAtDomPosition(
-    startBlockElement,
-    startBlock,
-    range.startContainer,
-    range.startOffset,
-    'start',
-  );
-  const to = sourceOffsetAtDomPosition(endBlockElement, endBlock, range.endContainer, range.endOffset, 'end');
+  const directStartBlockElement = startElement?.closest<HTMLElement>('[data-block-id]');
+  const directEndBlockElement = endElement?.closest<HTMLElement>('[data-block-id]');
+  let intersected: Array<{ element: HTMLElement; block: DocumentBlock }> | undefined;
+  const intersectedBlocks = () => {
+    if (intersected) return intersected;
+    const byId = new Map(blocks.map((block) => [block.id, block]));
+    intersected = [...shadow.querySelectorAll<HTMLElement>('[data-block-id]')]
+      .filter((element) => !element.classList.contains('mr-hidden') && safelyIntersects(range, element))
+      .map((element) => ({ element, block: element.dataset.blockId ? byId.get(element.dataset.blockId) : undefined }))
+      .filter((entry): entry is { element: HTMLElement; block: DocumentBlock } => Boolean(entry.block));
+    return intersected;
+  };
+  const directStartBlock = directStartBlockElement
+    ? blocks.find((block) => block.id === directStartBlockElement.dataset.blockId)
+    : undefined;
+  const directEndBlock = directEndBlockElement
+    ? blocks.find((block) => block.id === directEndBlockElement.dataset.blockId)
+    : undefined;
+  const from =
+    directStartBlockElement && directStartBlock
+      ? sourceOffsetAtDomPosition(
+          directStartBlockElement,
+          directStartBlock,
+          range.startContainer,
+          range.startOffset,
+          'start',
+        )
+      : intersectedBlocks()[0]?.block.from;
+  const to =
+    directEndBlockElement && directEndBlock
+      ? sourceOffsetAtDomPosition(directEndBlockElement, directEndBlock, range.endContainer, range.endOffset, 'end')
+      : intersectedBlocks()[intersectedBlocks().length - 1]?.block.to;
+  if (from === undefined || to === undefined) return undefined;
   const normalized = { from: Math.min(from, to), to: Math.max(from, to) };
   return normalized.to > normalized.from ? normalized : undefined;
 }
