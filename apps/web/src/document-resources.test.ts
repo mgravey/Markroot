@@ -2,8 +2,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { workspacePath } from '@markroot/core';
 import { DocumentSession } from '@markroot/document';
 import { MemoryWorkspace } from '@markroot/workspace';
-import { collectPreviewResources, IMAGE_REFERENCE, PreviewResourceCache } from './document-resources.js';
+import {
+  collectDocumentResources,
+  collectPreviewResources,
+  IMAGE_REFERENCE,
+  PreviewResourceCache,
+} from './document-resources.js';
+import { parseExportOptions } from '@markroot/export';
 import * as pdfPreview from './pdf-preview.js';
+import * as svgFigure from './svg-figure.js';
 import { deferred } from './hooks/hook-test-utils.js';
 
 const snapshot = (source: string) => new DocumentSession(workspacePath('docs/a.md'), source).snapshot();
@@ -164,4 +171,66 @@ it('loads statically resolved chunk figures beside a nested document using knitr
   } finally {
     rasterize.mockRestore();
   }
+});
+
+describe('SVG figure resources', () => {
+  const pureVectorSvg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="0 0 400 200"><path d="M0 0 L400 200"/></svg>';
+  const textSvg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="0 0 400 200"><text x="10" y="30">Label</text></svg>';
+  const missingXmlnsSvg = '<svg viewBox="0 0 200 100"><rect width="200" height="100"/></svg>';
+
+  it('normalizes SVG figures missing xmlns in preview resources', async () => {
+    const workspace = new MemoryWorkspace({ 'docs/plot.svg': missingXmlnsSvg });
+    const resources = await collectPreviewResources(
+      workspace,
+      snapshot('![Plot](plot.svg)'),
+      new PreviewResourceCache(),
+    );
+    expect(resources).toHaveLength(1);
+    const blob = resources[0]!.content as Blob;
+    expect(blob.type).toBe('image/svg+xml');
+    expect(await blob.text()).toContain('xmlns="http://www.w3.org/2000/svg"');
+  });
+
+  it('keeps native vector SVG for HTML and pure-vector PDF, and converts to high-res PNG for DOCX and text SVGs in PDF', async () => {
+    const workspace = new MemoryWorkspace({
+      'docs/vector.svg': pureVectorSvg,
+      'docs/labeled.svg': textSvg,
+    });
+    const doc = snapshot('![Vector](vector.svg)\n\n![Labeled](labeled.svg)');
+    const options = parseExportOptions(doc.source);
+    const rasterize = vi
+      .spyOn(svgFigure, 'renderSvgFigurePng')
+      .mockResolvedValue(new Blob(['hr-png'], { type: 'image/png' }));
+    try {
+      const htmlResources = await collectDocumentResources(workspace, doc, 'html', options);
+      expect(htmlResources.map((item) => (item.content as Blob).type)).toEqual(['image/svg+xml', 'image/svg+xml']);
+      expect(rasterize).not.toHaveBeenCalled();
+
+      const pdfResources = await collectDocumentResources(workspace, doc, 'pdf', options);
+      expect(pdfResources.map((item) => (item.content as Blob).type)).toEqual(['image/svg+xml', 'image/png']);
+      expect(rasterize).toHaveBeenCalledTimes(1);
+
+      const docxResources = await collectDocumentResources(workspace, doc, 'docx', options);
+      expect(docxResources.map((item) => (item.content as Blob).type)).toEqual(['image/png', 'image/png']);
+      expect(rasterize).toHaveBeenCalledTimes(3);
+    } finally {
+      rasterize.mockRestore();
+    }
+  });
+
+  it('falls back to native SVG in PDF export if browser rasterization fails', async () => {
+    const workspace = new MemoryWorkspace({ 'docs/labeled.svg': textSvg });
+    const doc = snapshot('![Labeled](labeled.svg)');
+    const options = parseExportOptions(doc.source);
+    const rasterize = vi.spyOn(svgFigure, 'renderSvgFigurePng').mockRejectedValue(new Error('canvas unavailable'));
+    try {
+      const pdfResources = await collectDocumentResources(workspace, doc, 'pdf', options);
+      expect(pdfResources).toHaveLength(1);
+      expect((pdfResources[0]!.content as Blob).type).toBe('image/svg+xml');
+    } finally {
+      rasterize.mockRestore();
+    }
+  });
 });

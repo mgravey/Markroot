@@ -58,6 +58,16 @@ describe('browser document export', () => {
     expect(Object.keys(prepared.files)).toEqual(['markroot-resource-1.png', 'markroot-resource-2.bib']);
   });
 
+  it('uses .png for SVG figures rasterized to PNG while preserving .svg for native SVG resources', () => {
+    const prepared = preparePandocInput('![A](figures/a.svg)\n\n![B](figures/b.svg)', [
+      { path: 'figures/a.svg', content: new Blob(['png'], { type: 'image/png' }) },
+      { path: 'figures/b.svg', content: new Blob(['<svg/>'], { type: 'image/svg+xml' }) },
+    ]);
+
+    expect(prepared.source).toBe('![A](markroot-resource-1.png)\n\n![B](markroot-resource-2.svg)');
+    expect(Object.keys(prepared.files)).toEqual(['markroot-resource-1.png', 'markroot-resource-2.svg']);
+  });
+
   it('returns a DOCX from a document stored in a nested folder', async () => {
     convert.mockResolvedValue({
       stdout: '',

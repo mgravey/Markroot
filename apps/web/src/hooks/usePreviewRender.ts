@@ -64,7 +64,9 @@ export function usePreviewRender({
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       void (async () => {
-        const refSignature = documentResourceReferences(previewSnapshot, workspacePaths ?? []).join('\0');
+        const refSignature = documentResourceReferences(previewSnapshot, workspacePaths ?? [])
+          .map(({ reference, path }) => `${reference}\u0001${path}`)
+          .join('\0');
         const cached = lastResources.current;
         const dependencies =
           cached &&

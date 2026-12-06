@@ -153,6 +153,9 @@ Sections are numbered automatically (1, 1.1, …). Give a heading an `{#sec-…}
 
   The div's last paragraph is the caption of the whole panel.
 
+- SVG figures work in the preview and in every export format: HTML keeps them as vector SVGs, PDF keeps pure-vector SVGs
+  as vector graphics and rasterizes SVGs with `<text>`, `<foreignObject>`, or browser-only CSS to high-resolution PNGs,
+  and DOCX rasterizes SVGs to high-resolution PNGs automatically.
 - Remote images (`https://…`) are not loaded unless the person allows them. Save images into the folder.
 
 ### Tables

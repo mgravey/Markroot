@@ -78,3 +78,71 @@ it('keeps displayed images alive during debounce and revokes URLs after DOM repl
     vi.unstubAllGlobals();
   }
 });
+
+it('reloads preview resources when an image reference changes while the reference count stays the same', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.useFakeTimers();
+  let nextUrl = 0;
+  const host = document.createElement('div');
+  document.body.append(host);
+  const create = vi.fn(() => `blob:preview-${++nextUrl}`);
+  const revoke = vi.fn();
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static override createObjectURL = create;
+      static override revokeObjectURL = revoke;
+    },
+  );
+  const root = createRoot(host);
+  const workspace = new MemoryWorkspace({
+    'image.png': 'png-bytes',
+    'figure.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"></svg>',
+  });
+  const citations: never[] = [];
+  const reportError = vi.fn();
+  const snapshots = new Map<string, ReturnType<DocumentSession['snapshot']>>();
+  function Harness({ source }: { source: string }) {
+    let snapshot = snapshots.get(source);
+    if (!snapshot) {
+      snapshot = new DocumentSession(workspacePath('a.md'), source).snapshot();
+      snapshots.set(source, snapshot);
+    }
+    const { rendered } = usePreviewRender({
+      workspace,
+      previewSnapshot: snapshot,
+      citations,
+      allowRemoteResources: false,
+      baseSource: undefined,
+      reportError,
+    });
+    return createElement('div', { dangerouslySetInnerHTML: { __html: rendered?.html ?? '' } });
+  }
+  try {
+    act(() => root.render(createElement(Harness, { source: '![Figure](fig)' })));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120);
+    });
+    expect(host.querySelector('img')).toBeNull();
+
+    act(() => root.render(createElement(Harness, { source: '![Figure](figure.svg)' })));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120);
+    });
+    expect(host.querySelector('img')?.getAttribute('src')).toBe('blob:preview-1');
+    expect(host.querySelector('img')?.getAttribute('data-image-source')).toBe('figure.svg');
+
+    act(() => root.render(createElement(Harness, { source: '![Figure](image.png)' })));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(120);
+    });
+    expect(host.querySelector('img')?.getAttribute('src')).toBe('blob:preview-2');
+    expect(host.querySelector('img')?.getAttribute('data-image-source')).toBe('image.png');
+    expect(reportError).not.toHaveBeenCalled();
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});

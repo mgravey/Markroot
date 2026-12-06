@@ -444,7 +444,7 @@ function resourceExtension(resource: ExportResource): string {
   if (
     pathExtension &&
     !(
-      pathExtension === '.pdf' &&
+      (pathExtension === '.pdf' || pathExtension === '.svg') &&
       resource.content instanceof Blob &&
       resource.content.type.toLowerCase() === 'image/png'
     )

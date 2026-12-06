@@ -4,6 +4,7 @@ import type { DocumentSnapshot } from '@markroot/document';
 import type { ExportFormat, ExportResource, parseExportOptions } from '@markroot/export';
 import type { GuardedWorkspace } from '@markroot/workspace';
 import { isPdfFigurePath, renderPdfFigurePreview } from './pdf-preview.js';
+import { isSvgFigurePath, renderSvgFigurePng, svgBlobFromBytes, svgNeedsRasterizationForPdf } from './svg-figure.js';
 
 export { IMAGE_REFERENCE } from '@markroot/rendering';
 const NON_LOCAL_REFERENCE = /^(?:https?:|data:|blob:|#)/i;
@@ -104,7 +105,9 @@ export async function collectPreviewResources(
       const content = await abortable(
         cache.get(path, version, async () => {
           const bytes = await workspace.readBytes(path);
-          const localFile = new Blob([bytes.slice()], { type: mediaTypeForPath(path) });
+          const localFile = isSvgFigurePath(path)
+            ? svgBlobFromBytes(bytes).blob
+            : new Blob([bytes.slice()], { type: mediaTypeForPath(path) });
           if (!isPdfFigurePath(path)) return localFile;
           try {
             return await renderPdfFigurePreview(localFile, `${path}:${version}`);
@@ -154,17 +157,29 @@ export async function collectDocumentResources(
     const stat = await workspace.stat(path, context);
     if (stat.kind !== 'file') return;
     const bytes = await workspace.readBytes(path, context);
-    const localFile = new Blob([bytes.slice()], { type: mediaTypeForPath(path) });
-    const content =
-      format !== 'pdf' && isPdfFigurePath(path)
-        ? await abortable(
-            renderPdfFigurePreview(
-              localFile,
-              `export:${path}:${stat.version ?? `${stat.modifiedAt ?? 'unknown'}:${stat.size}`}`,
-            ),
-            context?.signal,
-          )
-        : localFile;
+    const version = stat.version ?? `${stat.modifiedAt ?? 'unknown'}:${stat.size}`;
+    let content: Blob;
+    if (isSvgFigurePath(path)) {
+      const { blob, markup } = svgBlobFromBytes(bytes);
+      if (format === 'docx') {
+        content = await abortable(renderSvgFigurePng(blob, `export:${path}:${version}`), context?.signal);
+      } else if (format === 'pdf' && svgNeedsRasterizationForPdf(markup)) {
+        try {
+          content = await abortable(renderSvgFigurePng(blob, `export:${path}:${version}`), context?.signal);
+        } catch (error) {
+          if (context?.signal?.aborted) throw context.signal.reason ?? error;
+          content = blob;
+        }
+      } else {
+        content = blob;
+      }
+    } else {
+      const localFile = new Blob([bytes.slice()], { type: mediaTypeForPath(path) });
+      content =
+        format !== 'pdf' && isPdfFigurePath(path)
+          ? await abortable(renderPdfFigurePreview(localFile, `export:${path}:${version}`), context?.signal)
+          : localFile;
+    }
     throwIfAborted(context);
     resources.push({ path: reference, content });
     added.add(reference);
