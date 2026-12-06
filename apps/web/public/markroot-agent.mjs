@@ -9,11 +9,13 @@ const PROTOCOL = 1;
 const HEARTBEAT_MAX_AGE = 30_000;
 const POLL_MS = 250;
 const CALL_TIMEOUT = 120;
+const CONNECT_TIMEOUT = 60;
 const INBOX_TIMEOUT = 30;
 const MCP_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const HELP = `Usage: node markroot-agent.mjs [--dir <directory>] <command>
   state
-  call <tool> [json-args] [--timeout <seconds>]
+  connect [--message <text>] [--timeout <seconds>]
+  call <tool> [json-args] [--wait] [--timeout <seconds>]
   tools
   inbox [--wait] [--timeout <seconds>]
   inbox done <id>
@@ -97,11 +99,75 @@ async function waitFor(read, timeout, signal) {
   }
 }
 
-async function callTool(dir, tool, args, timeout, signal) {
+async function connectToTab(dir, details, timeout, signal) {
+  try {
+    const state = await liveState(dir);
+    return { listening: true, session: state.session };
+  } catch (error) {
+    if (!error.message.startsWith('not-listening:')) throw error;
+  }
+  const id = randomUUID();
+  const payload = {
+    protocol: PROTOCOL,
+    id,
+    requestedAt: new Date().toISOString(),
+    ...(typeof details?.tool === 'string' && details.tool.trim() ? { tool: details.tool.trim() } : {}),
+    ...(typeof details?.path === 'string' && details.path.trim() ? { path: details.path.trim() } : {}),
+    ...(typeof details?.branch === 'string' && details.branch.trim() ? { branch: details.branch.trim() } : {}),
+    ...(typeof details?.message === 'string' && details.message.trim() ? { message: details.message.trim() } : {}),
+  };
+  const connectPath = join(dir, 'connect.json');
+  const temporary = join(dir, `connect-${id}.tmp`);
+  signal?.throwIfAborted();
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, '.gitignore'), '*\n', { flag: 'wx' }).catch((error) => {
+    if (error.code !== 'EEXIST') throw error;
+  });
+  let state;
+  try {
+    await writeFile(temporary, `${JSON.stringify(payload, null, 2)}\n`, { flag: 'wx' });
+    await rename(temporary, connectPath);
+    state = await waitFor(
+      async () => {
+        try {
+          return await liveState(dir);
+        } catch (error) {
+          if (error.message.startsWith('not-listening:')) return undefined;
+          throw error;
+        }
+      },
+      timeout,
+      signal,
+    );
+  } finally {
+    await rm(temporary, { force: true });
+    const current = await readJson(connectPath);
+    if (current?.id === id) await rm(connectPath, { force: true });
+  }
+  if (!state) throw new Error('not-listening: Markroot did not activate the agent channel in time.');
+  return { listening: true, session: state.session };
+}
+
+async function callTool(dir, tool, args, timeout, signal, wait = false) {
   if (typeof tool !== 'string' || !tool || !isObject(args)) {
     throw new Error('invalid-args: Supply a tool name and a JSON object for its arguments.');
   }
-  const { session } = await liveState(dir);
+  let session;
+  try {
+    ({ session } = await liveState(dir));
+  } catch (error) {
+    if (!wait || !error.message.startsWith('not-listening:')) throw error;
+    ({ session } = await connectToTab(
+      dir,
+      {
+        tool,
+        path: typeof args.path === 'string' ? args.path : undefined,
+        branch: typeof args.branch === 'string' ? args.branch : undefined,
+      },
+      timeout,
+      signal,
+    ));
+  }
   const id = randomUUID();
   const requests = join(dir, 'requests');
   const request = join(requests, `${id}.json`);
@@ -184,6 +250,22 @@ const STATUS = {
   inputSchema: NO_ARGS,
   annotations: { readOnlyHint: true },
 };
+const CONNECT_TOOL = {
+  name: 'markroot_connect',
+  description:
+    'Ask the open Markroot tab to prompt the person to activate the agent channel for this folder, then wait until it is listening.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      tool: { type: 'string', description: 'Optional tool name you plan to call once activated.' },
+      path: { type: 'string', description: 'Optional document path related to the request.' },
+      branch: { type: 'string', description: 'Optional Git branch related to the request.' },
+      message: { type: 'string', description: 'Optional short reason shown in the activation prompt.' },
+      timeout: { type: 'number', exclusiveMinimum: 0, default: CONNECT_TIMEOUT, description: 'Seconds to wait.' },
+    },
+    additionalProperties: false,
+  },
+};
 const INBOX_TOOLS = [
   {
     name: 'inbox_wait',
@@ -214,7 +296,9 @@ async function mcpCall(dir, params, signal) {
     const { name, arguments: args = {} } = params ?? {};
     if (!isObject(args)) throw new Error('invalid-args: Tool arguments must be an object.');
     let result;
-    if (name === 'markroot_status' || INBOX_TOOLS.some((tool) => tool.name === name)) {
+    if (name === 'markroot_connect') {
+      result = await connectToTab(dir, args, timeoutMs(args.timeout, CONNECT_TIMEOUT), signal);
+    } else if (name === 'markroot_status' || INBOX_TOOLS.some((tool) => tool.name === name)) {
       await liveState(dir);
       if (name === 'inbox_wait') result = await waitInbox(dir, timeoutMs(args.timeout, INBOX_TIMEOUT), signal);
       else if (name === 'inbox_done') result = await doneInbox(dir, args.id);
@@ -271,8 +355,8 @@ async function serveMcp(dir) {
             }));
           }
           // The tab also offers inbox tools; the helper's own versions work without a round trip, so they win.
-          const local = new Set(INBOX_TOOLS.map((tool) => tool.name));
-          result = { tools: [...lastTools.filter((tool) => !local.has(tool.name)), ...INBOX_TOOLS] };
+          const local = new Set([CONNECT_TOOL.name, ...INBOX_TOOLS.map((tool) => tool.name)]);
+          result = { tools: [...lastTools.filter((tool) => !local.has(tool.name)), CONNECT_TOOL, ...INBOX_TOOLS] };
           break;
         }
         case 'tools/call':
@@ -300,7 +384,7 @@ function parseCli(argv) {
   const words = [];
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === '--dir' || arg === '--timeout') {
+    if (arg === '--dir' || arg === '--timeout' || arg === '--message') {
       const value = argv[++i];
       if (!value || value.startsWith('--')) throw new Error(`invalid-args: ${arg} needs a value.`);
       options[arg.slice(2)] = value;
@@ -320,6 +404,11 @@ async function main(argv) {
   const [command, argument, extra] = words;
   const dir = await agentDirectory(options.dir);
   if (command === 'state' && words.length === 1) return printJson(await liveState(dir));
+  if (command === 'connect' && words.length === 1) {
+    return printJson(
+      await connectToTab(dir, { message: options.message }, timeoutMs(options.timeout, CONNECT_TIMEOUT)),
+    );
+  }
   if (command === 'tools' && words.length === 1) {
     const manifest = await toolManifest(dir);
     if (!manifest) throw new Error('missing-tools: No tools.json found. Open the folder and enable the agent channel.');
@@ -332,7 +421,9 @@ async function main(argv) {
     } catch {
       throw new Error('invalid-json: Tool arguments must be valid JSON.');
     }
-    return printJson(await callTool(dir, argument, args, timeoutMs(options.timeout, CALL_TIMEOUT)));
+    return printJson(
+      await callTool(dir, argument, args, timeoutMs(options.timeout, CALL_TIMEOUT), undefined, Boolean(options.wait)),
+    );
   }
   if (command === 'inbox' && words.length === 1) {
     const result = options.wait

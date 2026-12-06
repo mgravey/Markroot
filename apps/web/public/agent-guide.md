@@ -480,6 +480,8 @@ these from the project root:
 
 ```sh
 node .markroot/agent/markroot-agent.mjs call export '{"format":"pdf"}'
+node .markroot/agent/markroot-agent.mjs call review '{"branch":"agent/edit"}' --wait
+node .markroot/agent/markroot-agent.mjs connect --message "Review abstract edits in paper.qmd"
 node .markroot/agent/markroot-agent.mjs state
 node .markroot/agent/markroot-agent.mjs tools
 node .markroot/agent/markroot-agent.mjs inbox
@@ -513,8 +515,9 @@ command = "node"
 args = ["/absolute/project/.markroot/agent/markroot-agent.mjs", "--dir", "/absolute/project/.markroot/agent", "mcp"]
 ```
 
-MCP exposes the published channel tools plus `inbox_wait` (optional `timeout` in seconds) and `inbox_done` (required
-`id`). Listing tools works even if the tab is closed. Calls report when the tab is no longer listening.
+MCP exposes the published channel tools plus `markroot_connect` (asks the open tab to prompt for activation),
+`inbox_wait` (optional `timeout` in seconds) and `inbox_done` (required `id`). Listing tools works even if the tab is
+closed. Calls report when the tab is no longer listening.
 
 ### File protocol
 
@@ -523,6 +526,7 @@ MCP exposes the published channel tools plus `inbox_wait` (optional `timeout` in
 ├── state.json            # written by Markroot: what the person has open, plus a heartbeat
 ├── tools.json            # written by Markroot: tool names, titles, descriptions, input schemas and read-only flags
 ├── markroot-agent.mjs    # copied by Markroot on channel start
+├── connect.json          # optional activation prompt written by you when the channel is off
 ├── inbox/<id>.json       # requests from the person, removed by the agent after handling them
 ├── requests/<id>.json    # written by you
 └── responses/<id>.json   # written by Markroot
@@ -531,7 +535,8 @@ MCP exposes the published channel tools plus `inbox_wait` (optional `timeout` in
 ### Is Markroot listening?
 
 Read `.markroot/agent/state.json`. If the file is missing, or its `heartbeat` is more than 30 seconds old, no tab is
-listening: carry on with plain file edits and do not wait for answers. Example:
+listening: carry on with plain file edits, or ask the open tab to prompt the person to activate the channel (see
+[Asking to activate the channel](#asking-to-activate-the-channel)). Example:
 
 ```json
 {
@@ -638,6 +643,28 @@ The response:
 
 On failure `ok` is `false` and `error` is `{ "code": "…", "message": "…" }`. Show the message to the person when
 you cannot fix the cause yourself.
+
+### Asking to activate the channel
+
+If `.markroot/agent/state.json` is missing or stale, an open Markroot tab for the folder still watches for a recent
+`.markroot/agent/connect.json` (or a recent `.json` file in `.markroot/agent/requests/`). Write
+`.markroot/agent/.gitignore` containing `*` if it does not exist yet, then write `connect.json` atomically:
+
+```json
+{
+  "protocol": 1,
+  "id": "connect-1764411300",
+  "requestedAt": "2026-11-29T10:15:00.000Z",
+  "tool": "review",
+  "path": "paper.qmd",
+  "branch": "agent/edit",
+  "message": "Review proposed abstract edits in paper.qmd."
+}
+```
+
+Markroot opens a confirmation dialog asking the person whether to activate the agent channel for that folder. If they
+activate it, Markroot removes `connect.json` and writes `state.json` immediately. With `markroot-agent.mjs`, run
+`connect` or pass `--wait` to `call` to perform this handshake automatically.
 
 ### Tools
 

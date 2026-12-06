@@ -12,6 +12,7 @@ export const AGENT_STATE_PATH = workspacePath(`${AGENT_DIRECTORY}/state.json`);
 export const AGENT_TOOLS_PATH = workspacePath(`${AGENT_DIRECTORY}/tools.json`);
 export const AGENT_REQUESTS = workspacePath(`${AGENT_DIRECTORY}/requests`);
 export const AGENT_RESPONSES = workspacePath(`${AGENT_DIRECTORY}/responses`);
+const AGENT_CONNECT = workspacePath(`${AGENT_DIRECTORY}/connect.json`);
 /** `state.json` is rewritten at least this often while the tab is connected. */
 export const AGENT_HEARTBEAT_MS = 5000;
 /** Changed state is written at most this often. */
@@ -175,6 +176,7 @@ export class AgentChannel {
     await workspace.writeFile(workspacePath(`${AGENT_DIRECTORY}/.gitignore`), '*\n');
     await workspace.writeFile(workspacePath(`${AGENT_DIRECTORY}/README.md`), readme(this.options.guideUrl));
     await workspace.writeFile(workspacePath(`${AGENT_DIRECTORY}/markroot-agent.mjs`), agentHelper);
+    await workspace.remove(AGENT_CONNECT).catch(ignoreMissing);
     await workspace.remove(AGENT_RESPONSES, { recursive: true }).catch(ignoreMissing);
     this.inboxItems = (await this.inbox.poll()).items;
     await this.publish(true);

@@ -91,6 +91,24 @@ it('passes individual and bulk decisions and blocks applying until review is com
   click(button(host, 'Accept all'));
   click(button(host, 'Reject all'));
   expect(props.onDecideAll.mock.calls).toEqual([['accept'], ['reject']]);
+  expect(button(host, 'Accept all').getAttribute('aria-pressed')).toBe('false');
+  expect(button(host, 'Reject all').getAttribute('aria-pressed')).toBe('false');
+
+  render({ draft: { ...draft, changes: [{ ...first, decision: 'accept' }, second] } });
+  expect(button(host, 'Accept all').getAttribute('aria-pressed')).toBe('true');
+  expect(button(host, 'Reject all').getAttribute('aria-pressed')).toBe('false');
+
+  render({
+    draft: {
+      ...draft,
+      changes: [
+        { ...first, decision: 'reject' },
+        { ...second, decision: 'reject' },
+      ],
+    },
+  });
+  expect(button(host, 'Accept all').getAttribute('aria-pressed')).toBe('false');
+  expect(button(host, 'Reject all').getAttribute('aria-pressed')).toBe('true');
 
   render({ draft: { ...draft, changes: [{ ...first, decision: 'reject' }, second] } });
   expect(host.textContent).toContain('Unknown author · Current branch retained');

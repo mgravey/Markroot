@@ -4,6 +4,7 @@ import { expect, it, onTestFinished, vi } from 'vitest';
 import { setSettingsBackend } from '@markroot/settings';
 import type { MemoryWorkspace } from '@markroot/workspace';
 import { button, element, field, mountUi } from '../test/ui-test-utils.js';
+import { AGENT_CONNECT_PATH } from './agent-activation.js';
 import { AGENT_STATE_PATH } from './agent-channel.js';
 import { AGENTS_PATH } from './agent-instructions.js';
 import { App } from './App.js';
@@ -96,4 +97,80 @@ it('requires consent per identity and previews instructions independently of cha
   expect(toggle().checked).toBe(false);
   await expect(first.stat(AGENT_STATE_PATH)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   expect(settings.get('agent-channel-folders')).toEqual([]);
+});
+
+it('prompts to activate the agent channel when an incoming agent knock arrives while off', async () => {
+  Object.assign(HTMLDialogElement.prototype, {
+    showModal(this: HTMLDialogElement) {
+      this.open = true;
+    },
+    close(this: HTMLDialogElement) {
+      this.open = false;
+    },
+  });
+  const target = folder();
+  const settings = new Map<string, unknown>();
+  setSettingsBackend({
+    get: async <T>(key: string) => settings.get(key) as T | undefined,
+    set: async (key, value) => {
+      settings.set(key, value);
+    },
+    delete: async (key) => {
+      settings.delete(key);
+    },
+  });
+  vi.stubGlobal('showDirectoryPicker', vi.fn().mockResolvedValueOnce(target));
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  const { host } = mountUi(createElement(App));
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    setSettingsBackend();
+    workspaces.clear();
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'close');
+  });
+
+  const click = (control: HTMLElement) =>
+    act(async () => {
+      control.click();
+    });
+  await click(button(host, 'Open folder'));
+  const workspace = workspaces.get(target)!;
+
+  await workspace.writeFile(
+    AGENT_CONNECT_PATH,
+    JSON.stringify({
+      protocol: 1,
+      id: 'knock-1',
+      requestedAt: new Date().toISOString(),
+      tool: 'review',
+      branch: 'agent/edit',
+      path: 'paper.qmd',
+    }),
+  );
+  window.dispatchEvent(new Event('focus'));
+  await vi.waitFor(() => expect(host.textContent).toContain('Activate AI agent channel?'));
+  expect(host.textContent).toContain('Review proposed changes from branch "agent/edit" in paper.qmd.');
+
+  await click(button(host, 'Not now'));
+  expect(host.querySelector('.agent-activation-dialog')).toBeNull();
+  await expect(workspace.stat(AGENT_STATE_PATH)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+  await workspace.writeFile(
+    AGENT_CONNECT_PATH,
+    JSON.stringify({
+      protocol: 1,
+      id: 'knock-2',
+      requestedAt: new Date().toISOString(),
+      message: 'Send revised abstract to paper.qmd for review.',
+    }),
+  );
+  window.dispatchEvent(new Event('focus'));
+  await vi.waitFor(() => expect(host.textContent).toContain('Send revised abstract to paper.qmd for review.'));
+
+  await click(button(host, 'Activate for Paper'));
+  await vi.waitFor(() => expect(workspace.stat(AGENT_STATE_PATH)).resolves.toMatchObject({ kind: 'file' }));
+  await expect(workspace.stat(AGENT_CONNECT_PATH)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  expect(host.querySelector('.agent-activation-dialog')).toBeNull();
 });

@@ -1,5 +1,63 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { describeIncomingAgentRequest, type IncomingAgentRequest } from '../agent-activation.js';
 import type { AgentInboxContext, AgentInboxItem } from '../agent-inbox.js';
+
+export function AgentActivationDialog({
+  folderName,
+  request,
+  onActivate,
+  onDismiss,
+}: {
+  folderName: string;
+  request: IncomingAgentRequest;
+  onActivate(): void;
+  onDismiss(): void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const activateButton = useRef<HTMLButtonElement>(null);
+  const title = useId();
+  const detail = describeIncomingAgentRequest(request);
+
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    if (!element.open) element.showModal();
+    activateButton.current?.focus();
+    return () => {
+      if (element.open) element.close();
+    };
+  }, []);
+
+  return (
+    <dialog
+      ref={dialog}
+      className="agent-request-dialog agent-activation-dialog"
+      aria-labelledby={title}
+      onCancel={(event) => {
+        event.preventDefault();
+        onDismiss();
+      }}
+    >
+      <h2 id={title}>Activate AI agent channel?</h2>
+      <p className="agent-request-context">
+        An AI agent wants to talk to this tab for <strong>{folderName}</strong>.
+      </p>
+      {detail && <p className="agent-activation-detail">{detail}</p>}
+      <p className="agent-activation-note">
+        Activating lets agents in this folder see your open document and selection, open, save, or export documents, add
+        comments, and propose edits for review. You can turn this off anytime in Settings.
+      </p>
+      <div className="agent-request-actions">
+        <button type="button" onClick={onDismiss}>
+          Not now
+        </button>
+        <button ref={activateButton} type="button" className="primary" onClick={onActivate}>
+          Activate for {folderName}
+        </button>
+      </div>
+    </dialog>
+  );
+}
 
 export function AgentRequestDialog({
   context,

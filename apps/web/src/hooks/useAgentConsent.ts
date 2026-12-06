@@ -3,17 +3,24 @@ import { loadAgentChannelFolders, setAgentChannelFolder, type AgentChannelFolder
 
 export function useAgentConsent(onError: (error: unknown) => void) {
   const [folders, setFolders] = useState<readonly AgentChannelFolder[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const revision = useRef(0);
   const changes = useRef<BroadcastChannel>(undefined);
 
   const refresh = useCallback(() => {
     const request = ++revision.current;
     void loadAgentChannelFolders().then(
-      (loaded) => {
-        if (request === revision.current) setFolders(loaded);
+      (next) => {
+        if (request === revision.current) {
+          setFolders(next);
+          setLoaded(true);
+        }
       },
       () => {
-        if (request === revision.current) setFolders([]);
+        if (request === revision.current) {
+          setFolders([]);
+          setLoaded(true);
+        }
       },
     );
   }, []);
@@ -43,5 +50,5 @@ export function useAgentConsent(onError: (error: unknown) => void) {
     [onError, refresh],
   );
 
-  return { folders, setAllowed };
+  return { folders, loaded, setAllowed };
 }

@@ -68,6 +68,7 @@ import { useExport } from './hooks/useExport.js';
 import { useResolvedCitations } from './hooks/useResolvedCitations.js';
 import { AgentGuideLink, agentGuideUrl } from './components/AgentGuideLink.js';
 import { useAgentChannel } from './hooks/useAgentChannel.js';
+import { useAgentActivationPrompt } from './hooks/useAgentActivationPrompt.js';
 import { useAgentConsent } from './hooks/useAgentConsent.js';
 import {
   agentRequestNotice,
@@ -78,7 +79,7 @@ import {
 } from './agent-tools.js';
 import type { AgentChannel } from './agent-channel.js';
 import { AgentInbox, type AgentInboxContext } from './agent-inbox.js';
-import { AgentInboxList, AgentRequestDialog } from './components/AgentInboxControls.js';
+import { AgentActivationDialog, AgentInboxList, AgentRequestDialog } from './components/AgentInboxControls.js';
 import { useWebMcpTools } from './hooks/useWebMcpTools.js';
 import { BuildInfo } from './components/BuildInfo.js';
 import { useDocumentStatistics } from './hooks/useDocumentStatistics.js';
@@ -569,6 +570,10 @@ export function App() {
   const agentConsent = useAgentConsent(reportError);
   const agentFolderId = workspace ? workspaceIdRef.current : undefined;
   const allowedAgentFolder = agentConsent.folders.find(({ id }) => id === agentFolderId);
+  const agentActivation = useAgentActivationPrompt({
+    enabled: Boolean(workspace && agentFolderId && agentConsent.loaded && !allowedAgentFolder),
+    workspace,
+  });
   const agent = useAgentChannel({
     enabled: Boolean(allowedAgentFolder),
     workspace,
@@ -1151,6 +1156,61 @@ export function App() {
           </div>
         </header>
 
+        {review && reviewState.reviewProgress && (
+          <div className="reviewbar" role="region" aria-label="Branch review controls">
+            <GitCompare size={15} />
+            <strong>Branch review · {reviewState.reviewProgress.branch}</strong>
+            <span className="reviewbar-status">
+              {reviewState.reviewProgress.pending > 0
+                ? `${reviewState.reviewProgress.pending} of ${review.changes.length} pending`
+                : `All ${review.changes.length} changes decided`}
+            </span>
+            <div className="reviewbar-actions">
+              <button
+                className={
+                  reviewState.reviewProgress.accepted === review.changes.length
+                    ? 'reviewbar-action selected'
+                    : 'reviewbar-action'
+                }
+                aria-pressed={reviewState.reviewProgress.accepted === review.changes.length}
+                onClick={() => reviewState.decideAll('accept')}
+              >
+                Accept all
+              </button>
+              <button
+                className={
+                  reviewState.reviewProgress.rejected === review.changes.length
+                    ? 'reviewbar-action selected reject'
+                    : 'reviewbar-action'
+                }
+                aria-pressed={reviewState.reviewProgress.rejected === review.changes.length}
+                onClick={() => reviewState.decideAll('reject')}
+              >
+                Reject all
+              </button>
+              <button
+                className="reviewbar-action primary"
+                disabled={reviewState.reviewProgress.pending > 0}
+                onClick={() => {
+                  void reviewState.apply().catch(reportError);
+                }}
+              >
+                Apply reviewed result
+              </button>
+              <button
+                className="reviewbar-close"
+                onClick={() => {
+                  resetReview();
+                  if (inspector === 'review') setInspector(undefined);
+                }}
+                title="Cancel branch review"
+                aria-label="Cancel review"
+              >
+                <X size={15} />
+              </button>
+            </div>
+          </div>
+        )}
         {findOpen && (
           <div className="findbar" role="search">
             <Search size={15} />
@@ -1675,6 +1735,17 @@ export function App() {
       {agentDraft?.portal && agentRequestDialog
         ? createPortal(agentRequestDialog, agentDraft.portal)
         : agentRequestDialog}
+      {agentActivation.incoming && agentFolderId && !commitDialog && !agentRequestDialog && (
+        <AgentActivationDialog
+          folderName={rootName}
+          request={agentActivation.incoming}
+          onActivate={() => {
+            agentConsent.setAllowed({ id: agentFolderId, name: rootName }, true);
+            setNotice(`Agent channel activated for ${rootName}.`);
+          }}
+          onDismiss={agentActivation.dismiss}
+        />
+      )}
       {commitDialog && (
         <Suspense fallback={null}>
           <CommitProposalDialog

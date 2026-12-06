@@ -29,6 +29,8 @@ export const ReviewPanel = memo(function ReviewPanel({
       </div>
     );
   const pending = draft.changes.filter((change) => change.decision === 'pending').length;
+  const allAccepted = draft.changes.length > 0 && draft.changes.every((change) => change.decision === 'accept');
+  const allRejected = draft.changes.length > 0 && draft.changes.every((change) => change.decision === 'reject');
   const activeIndex = Math.max(
     0,
     draft.changes.findIndex((change) => change.id === activeChangeId),
@@ -91,8 +93,20 @@ export const ReviewPanel = memo(function ReviewPanel({
         </button>
       </div>
       <div className="review-bulk">
-        <button onClick={() => onDecideAll('accept')}>Accept all</button>
-        <button onClick={() => onDecideAll('reject')}>Reject all</button>
+        <button
+          className={allAccepted ? 'selected' : ''}
+          aria-pressed={allAccepted}
+          onClick={() => onDecideAll('accept')}
+        >
+          Accept all
+        </button>
+        <button
+          className={allRejected ? 'selected reject' : ''}
+          aria-pressed={allRejected}
+          onClick={() => onDecideAll('reject')}
+        >
+          Reject all
+        </button>
       </div>
       <button className="primary wide" disabled={pending > 0} onClick={onApply}>
         Apply reviewed result

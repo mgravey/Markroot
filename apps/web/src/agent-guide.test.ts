@@ -256,7 +256,7 @@ describe('agent guide', () => {
     const commands = [...channelSection.matchAll(/node \.markroot\/agent\/markroot-agent\.mjs (inbox done|\w+)/g)].map(
       (match) => match[1],
     );
-    expect(commands).toEqual(['call', 'state', 'tools', 'inbox', 'inbox', 'inbox done', 'mcp']);
+    expect(commands).toEqual(['call', 'call', 'connect', 'state', 'tools', 'inbox', 'inbox', 'inbox done', 'mcp']);
     for (const command of commands) expect(help).toMatch(new RegExp(`^  ${command}(?: |$)`, 'm'));
     expect(fences(channelSection, 'toml')[0]).toMatch(/^args = \["[^"]*\/markroot-agent\.mjs",.*"mcp"\]$/m);
     expect(llms).toContain('(markroot-agent.mjs)');

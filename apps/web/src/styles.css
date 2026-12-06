@@ -87,15 +87,15 @@ button:disabled {
 .app {
   display: grid;
   grid-template-columns: var(--files-width, 250px) minmax(0, 1fr);
-  grid-template-rows: 48px auto minmax(0, 1fr) 26px;
-  grid-template-areas: 'top top' 'find find' 'files work' 'status status';
+  grid-template-rows: 48px auto auto minmax(0, 1fr) 26px;
+  grid-template-areas: 'top top' 'review review' 'find find' 'files work' 'status status';
   width: 100%;
   height: 100%;
   background: var(--app-bg);
 }
 .app.with-inspector {
   grid-template-columns: var(--files-width, 250px) minmax(0, 1fr) 320px;
-  grid-template-areas: 'top top top' 'find find find' 'files work inspector' 'status status status';
+  grid-template-areas: 'top top top' 'review review review' 'find find find' 'files work inspector' 'status status status';
 }
 
 .topbar {
@@ -191,6 +191,70 @@ button:disabled {
   font-size: 9px;
 }
 
+.reviewbar {
+  grid-area: review;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 40px;
+  padding: 5px 12px 5px calc(var(--files-width, 250px) + 10px);
+  background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface));
+  border-bottom: 1px solid var(--line-strong);
+}
+.reviewbar > svg {
+  flex: none;
+  color: var(--accent-strong);
+}
+.reviewbar strong {
+  font-size: 12px;
+  color: var(--ink);
+}
+.reviewbar-status {
+  color: var(--muted);
+  font-size: 12px;
+}
+.reviewbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.reviewbar-action {
+  min-height: 28px;
+  padding: 0 10px;
+  color: var(--ink);
+  background: var(--surface-strong);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.reviewbar-action.selected {
+  color: white;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.reviewbar-action.selected.reject {
+  color: white;
+  background: var(--orange);
+  border-color: var(--orange);
+}
+.reviewbar-action.primary {
+  color: var(--surface-strong);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.reviewbar-close {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 5px;
+}
 .findbar {
   grid-area: find;
   display: flex;
@@ -1607,12 +1671,24 @@ mark {
   margin: 8px 0 18px;
 }
 .review-bulk button {
-  padding: 6px;
-  color: var(--muted);
-  background: transparent;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  font-size: 10px;
+  min-height: 32px;
+  padding: 6px 8px;
+  color: var(--ink);
+  background: var(--surface-muted);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.review-bulk button.selected {
+  color: white;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.review-bulk button.selected.reject {
+  color: white;
+  background: var(--orange);
+  border-color: var(--orange);
 }
 .warning {
   padding: 8px 10px;
@@ -2024,7 +2100,7 @@ mark {
   .app,
   .app.with-inspector {
     grid-template-columns: 210px minmax(0, 1fr);
-    grid-template-areas: 'top top' 'find find' 'files work' 'status status';
+    grid-template-areas: 'top top' 'review review' 'find find' 'files work' 'status status';
   }
   .inspector {
     position: fixed;
@@ -2044,6 +2120,7 @@ mark {
   .right-pane {
     display: none;
   }
+  .reviewbar,
   .findbar {
     padding-left: 220px;
   }
@@ -2053,7 +2130,10 @@ mark {
   .app,
   .app.with-inspector {
     grid-template-columns: 1fr;
-    grid-template-areas: 'top' 'find' 'work' 'status';
+    grid-template-areas: 'top' 'review' 'find' 'work' 'status';
+  }
+  .reviewbar {
+    padding-left: 12px;
   }
   .files-panel {
     position: fixed;
@@ -2412,6 +2492,37 @@ mark {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+.agent-activation-detail {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  background: var(--surface-muted);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.agent-activation-note {
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.agent-activation-dialog .agent-request-actions button {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface-strong);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+.agent-activation-dialog .agent-request-actions button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--surface-strong);
 }
 .agent-inbox {
   margin: 8px 0 12px;

@@ -216,12 +216,18 @@ describe('Markroot agent helper', () => {
       });
       send({ method: 'notifications/initialized' });
       expect(await rpc('tools/list')).toMatchObject({
-        tools: [{ name: 'markroot_status' }, { name: 'inbox_wait' }, { name: 'inbox_done' }],
+        tools: [
+          { name: 'markroot_status' },
+          { name: 'markroot_connect' },
+          { name: 'inbox_wait' },
+          { name: 'inbox_done' },
+        ],
       });
       await json('tools.json', { protocol: 1, tools: [tool, { ...tool, name: 'inbox_done', readOnly: false }] });
       expect(await rpc('tools/list')).toEqual({
         tools: [
           expect.objectContaining({ name: 'state', annotations: { readOnlyHint: true } }),
+          expect.objectContaining({ name: 'markroot_connect' }),
           expect.objectContaining({ name: 'inbox_wait' }),
           expect.objectContaining({ name: 'inbox_done' }),
         ],
@@ -245,7 +251,7 @@ describe('Markroot agent helper', () => {
 
       await rm(join(dir, 'state.json'));
       expect(await rpc('tools/list')).toMatchObject({
-        tools: [{ name: 'state' }, { name: 'inbox_wait' }, { name: 'inbox_done' }],
+        tools: [{ name: 'state' }, { name: 'markroot_connect' }, { name: 'inbox_wait' }, { name: 'inbox_done' }],
       });
       expect(await rpc('tools/call', { name: 'state' })).toMatchObject({
         isError: true,
@@ -258,4 +264,41 @@ describe('Markroot agent helper', () => {
       output.close();
     }
   }, 10_000);
+
+  it('writes connect.json and waits for activation with connect and call --wait', async () => {
+    await rm(dir, { recursive: true, force: true });
+    const connecting = cli('connect', '--message', 'Review abstract edits', '--timeout', '5');
+    await vi.waitFor(async () => {
+      const knock = JSON.parse(await readFile(join(dir, 'connect.json'), 'utf8')) as {
+        protocol: number;
+        message: string;
+      };
+      expect(knock).toMatchObject({ protocol: 1, message: 'Review abstract edits' });
+      expect(await readFile(join(dir, '.gitignore'), 'utf8')).toBe('*\n');
+    });
+    await json('state.json', state(0, 'activated-session'));
+    expect(JSON.parse((await connecting).stdout)).toEqual({ listening: true, session: 'activated-session' });
+
+    await rm(join(dir, 'state.json'));
+    const pendingCall = cli('call', 'review', '{"branch":"agent/edit","path":"paper.qmd"}', '--wait', '--timeout', '5');
+    await vi.waitFor(async () => {
+      const knock = JSON.parse(await readFile(join(dir, 'connect.json'), 'utf8')) as {
+        tool: string;
+        branch: string;
+        path: string;
+      };
+      expect(knock).toMatchObject({ tool: 'review', branch: 'agent/edit', path: 'paper.qmd' });
+    });
+    await mkdir(join(dir, 'requests'), { recursive: true });
+    await mkdir(join(dir, 'responses'), { recursive: true });
+    await json('state.json', state(0, 'waited-session'));
+    const request = await takeRequest();
+    expect(request).toMatchObject({
+      session: 'waited-session',
+      tool: 'review',
+      args: { branch: 'agent/edit', path: 'paper.qmd' },
+    });
+    await respond(request.id, { ok: true, result: { id: 1, pending: 12 } });
+    expect(JSON.parse((await pendingCall).stdout)).toEqual({ id: 1, pending: 12 });
+  });
 });
