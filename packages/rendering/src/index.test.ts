@@ -286,6 +286,63 @@ Evidence supports the result [@doe2026].
     expect(math.html.match(/math-inline/g)).toHaveLength(2);
   });
 
+  it('renders LaTeX math, citations and cross-references inside pipe tables with exact source offsets', async () => {
+    const source = [
+      '![Plot](p.png){#fig-plot}',
+      '',
+      '| Control | Grid | $V_{1,\\%}$ | $V_{10,\\%}$ | $2^H$, 100 % | Source |',
+      '|:--------|:-----|-----------:|------------:|-------------:|:-------|',
+      '| TI      | $200 \\times 200$ | $$\\sum x_i$$ | $|x|$ | $\\|x\\|$ | [@doe], @doe, @fig-plot |',
+      '| Literal | `$x$` | [link](https://x.org/$y$z$) | $5 | $10 | ok |',
+      ': Controls {#tbl-controls}',
+      '',
+    ].join('\n');
+    const result = await render(source, { citations: [doe] });
+    expect(result.html).toContain('<figure class="table-figure" id="tbl-controls"');
+    expect(result.html).toContain('<annotation encoding="application/x-tex">V_{1,\\%}</annotation>');
+    expect(result.html).toContain('<annotation encoding="application/x-tex">V_{10,\\%}</annotation>');
+    expect(result.html).toContain('<annotation encoding="application/x-tex">2^H</annotation>');
+    expect(result.html).toContain('<annotation encoding="application/x-tex">200 \\times 200</annotation>');
+    expect(result.html).toContain('<annotation encoding="application/x-tex">\\sum x_i</annotation>');
+    expect(result.html).toContain('<annotation encoding="application/x-tex">|x|</annotation>');
+    expect(result.html).toContain('<annotation encoding="application/x-tex">\\|x\\|</annotation>');
+    expect(result.html).not.toContain('$V_{1,%}$');
+    expect(result.html).not.toContain('equation-number');
+    expect(result.html).toContain('<code>$x$</code>');
+    expect(result.html).toContain('href="https://x.org/$y$z$"');
+    expect(result.html).toContain('<td style="text-align:right">$5</td>');
+    expect(result.html).toContain('<td style="text-align:right">$10</td>');
+    expect(result.html).toContain('href="#fig-plot"');
+    expect(result.html).toContain('Figure 1');
+    expect(result.html).toContain('id="ref-doe"');
+    expect(result.html).toContain('Doe, 2026');
+    const v1From = source.indexOf('$V_{1,\\%}$');
+    expect(result.html).toContain(
+      `<span class="math-inline" data-source-offset="${v1From}" data-source-end="${v1From + '$V_{1,\\%}$'.length}">`,
+    );
+  });
+
+  it('does not pair currency dollar signs across table columns or duplicate state on non-table pipe blocks', async () => {
+    const currency = await render(
+      ['| Cost ($) | Total ($) |', '|----------|-----------|', '| 10       | 20        |', ''].join('\r\n'),
+    );
+    expect(currency.html).toContain('<th>Cost ($)</th>');
+    expect(currency.html).toContain('<th>Total ($)</th>');
+    expect(currency.html).not.toContain('math-inline');
+
+    const crlfSource = '| Metric | Value |\r\n|--------|-------|\r\n| $x^2$  | 1     |\r\n: Summary {#tbl-crlf}\r\n';
+    const crlf = await render(crlfSource);
+    const mathFrom = crlfSource.indexOf('$x^2$');
+    expect(crlf.html).toContain(
+      `<span class="math-inline" data-source-offset="${mathFrom}" data-source-end="${mathFrom + '$x^2$'.length}">`,
+    );
+
+    const nonTable = await render('| Not a table with [@doe] and $x$ |\nSecond line.\n', { citations: [doe] });
+    expect(nonTable.html).not.toContain('<table');
+    expect(nonTable.html).toContain('math-inline');
+    expect(nonTable.html.match(/id="ref-doe"/g)).toHaveLength(1);
+  });
+
   it('does not read e-mail addresses in links or prose as citations', async () => {
     const result = await render(
       'Write [contact@example.org](mailto:contact@example.org), or a@doe.org, or [x@doe]. Cite [@doe].\n',

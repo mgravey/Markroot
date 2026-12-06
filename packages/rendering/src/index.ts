@@ -329,6 +329,11 @@ const SCHOLARLY_PATTERN = new RegExp(
   `${CODE_OR_LINK}|${IMAGE}|${DISPLAY_MATH}|${INLINE_MATH}|${BRACKET_CITATION}|${TEXT_CITATION}`,
   'gmu',
 );
+const TABLE_DISPLAY_MATH = String.raw`(?<![\\$])\$\$(?<display>[^$\n]*[^\s$\n][^$\n]*)\$\$`;
+const TABLE_INLINE_PATTERN = new RegExp(
+  `${CODE_OR_LINK}|${TABLE_DISPLAY_MATH}|${INLINE_MATH}|${BRACKET_CITATION}|${TEXT_CITATION}`,
+  'gmu',
+);
 const CAPTION_PATTERN = new RegExp(`${CODE_OR_LINK}|${INLINE_MATH}|${BRACKET_CITATION}|${TEXT_CITATION}`, 'gmu');
 const CITATION_KEYS = new RegExp(String.raw`(?<![\p{L}\p{N}_])@(${CITATION_KEY})`, 'gu');
 const CROSSREF_PREFIX = /^(?:fig|tbl|eq|sec)-/;
@@ -735,12 +740,16 @@ function renderHeading(source: string, blockFrom: number, context: RenderContext
 
 function renderTableBlock(source: string, blockFrom: number, context: RenderContext): string {
   const { state } = context;
-  const lines = source.trimEnd().split(/\r\n|\r|\n/);
-  const last = lines.at(-1) ?? '';
+  const rawLines = splitLines(source);
+  let lineCount = rawLines.length;
+  while (lineCount > 0 && !rawLines[lineCount - 1]!.trim()) lineCount -= 1;
+  const lines = rawLines.slice(0, lineCount);
+  const last = (lines.at(-1) ?? '').replace(/[\r\n]+$/, '');
   const captionMatch = /^\s*(?::|Table:)\s*(.*?)(?:\s+\{([^{}]*)\})?\s*$/i.exec(last);
-  const tableSource = captionMatch ? lines.slice(0, -1).join('\n') : source;
-  let tableHtml = markdown.render(tableSource);
-  if (!/<table\b/i.test(tableHtml)) return renderScholarlyMarkdown(source, blockFrom, context);
+  const tableSource = captionMatch ? lines.slice(0, -1).join('') : source;
+  const renderedTable = renderTableMarkdown(tableSource, blockFrom, context);
+  if (!/<table\b/i.test(renderedTable.html)) return renderScholarlyMarkdown(source, blockFrom, context);
+  state.citations.push(...renderedTable.citations);
   state.table += 1;
   const attributes = parsePandocAttributes(captionMatch?.[2]);
   const tableId = uniqueIdentifier(attributes.id ?? `mr-table-${state.table}`, state);
@@ -756,8 +765,141 @@ function renderTableBlock(source: string, blockFrom: number, context: RenderCont
       ? ` data-caption-from="${captionFrom}" data-caption-to="${captionFrom + captionSource.length}"`
       : '';
   const caption = captionSource ? ` ${renderCaptionInline(captionSource, captionFrom, context)}` : '';
-  tableHtml = tableHtml.trim();
+  const tableHtml = renderedTable.html.trim();
   return `<figure class="table-figure" id="${escapeAttribute(tableId)}" data-source-offset="${blockFrom}"><figcaption${captionRangeAttr}><span class="table-label">Table ${state.table}.</span>${caption}</figcaption><div class="table-scroll">${tableHtml}</div></figure>`;
+}
+
+/**
+ * Renders inline math, citations and cross-references inside pipe table cells without mutating document state until
+ * markdown-it confirms a table. Cells are scanned individually when the row already fits the delimiter column count, so
+ * currency signs in different cells never pair across `|`, while math containing unescaped `|` (e.g. `$|x|$`) still works.
+ */
+function renderTableMarkdown(
+  source: string,
+  blockFrom: number,
+  context: RenderContext,
+): { readonly html: string; readonly citations: readonly string[] } {
+  const lines = splitLines(source);
+  const columnCount = lines.length >= 2 ? tableSeparatorColumnCount(lines[1]!) : 0;
+  const tokens: Token[] = [];
+  const citations: string[] = [];
+  let prepared = '';
+  let lineOffset = blockFrom;
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]!;
+    if (index === 1 && columnCount > 0) {
+      prepared += line;
+      lineOffset += line.length;
+      continue;
+    }
+    const cells = columnCount > 0 ? splitTableCellRanges(line) : [];
+    if (columnCount > 0 && cells.length > 0 && cells.length <= columnCount) {
+      let cursor = 0;
+      for (const cell of cells) {
+        prepared += line.slice(cursor, cell.from);
+        prepared += renderTableInline(
+          line.slice(cell.from, cell.to),
+          lineOffset + cell.from,
+          context,
+          tokens,
+          citations,
+        );
+        cursor = cell.to;
+      }
+      prepared += line.slice(cursor);
+    } else {
+      prepared += renderTableInline(line, lineOffset, context, tokens, citations);
+    }
+    lineOffset += line.length;
+  }
+  return { html: restoreTokens(markdown.render(prepared), tokens), citations };
+}
+
+function renderTableInline(
+  segment: string,
+  segmentFrom: number,
+  context: RenderContext,
+  tokens: Token[],
+  citations: string[],
+): string {
+  const token = (html: string, raw: string): string => `\ue000${tokens.push({ html, raw }) - 1}\ue001`;
+  let prepared = '';
+  let cursor = 0;
+  for (const match of segment.matchAll(TABLE_INLINE_PATTERN)) {
+    prepared += segment.slice(cursor, match.index);
+    cursor = match.index + match[0].length;
+    const groups = match.groups!;
+    const offset = segmentFrom + match.index;
+    const end = offset + match[0].length;
+    if (groups.display !== undefined) {
+      prepared += token(
+        `<span class="math-inline" data-source-offset="${offset}" data-source-end="${end}">${renderMath(groups.display.trim(), true)}</span>`,
+        match[0],
+      );
+    } else if (groups.math !== undefined) {
+      prepared += token(
+        `<span class="math-inline" data-source-offset="${offset}" data-source-end="${end}">${renderMath(groups.math, false)}</span>`,
+        match[0],
+      );
+    } else if (groups.cites !== undefined) {
+      const localContext: RenderContext = { ...context, state: { ...context.state, citations } };
+      prepared += token(renderBracketCitation(groups.cites, offset, end, localContext, true), match[0]);
+    } else if (groups.key !== undefined) {
+      const key = groups.key;
+      const citation = context.citations.get(key);
+      if (citation) {
+        citations.push(key);
+        prepared += token(
+          `<span class="citation citation-text" data-source-offset="${offset}" data-source-end="${end}" title="${escapeHtml(displayText(citation.title ?? key))}">${citationAnchor(citation, key, citationLabel(citation, key, true))}</span>`,
+          match[0],
+        );
+      } else if (CROSSREF_PREFIX.test(key)) {
+        prepared += token(
+          `<a class="crossref" data-xref="${encodeURIComponent(key)}" data-source-offset="${offset}" data-source-end="${end}"></a>`,
+          match[0],
+        );
+      } else prepared += match[0];
+    } else prepared += match[0];
+  }
+  return prepared + segment.slice(cursor);
+}
+
+function tableSeparatorColumnCount(line: string): number {
+  const trimmed = line.trim();
+  if (!trimmed || !/^[-:|\s]+$/.test(trimmed)) return 0;
+  const cells = trimmed.split('|');
+  let count = 0;
+  for (let index = 0; index < cells.length; index += 1) {
+    const cell = cells[index]!.trim();
+    if (!cell) {
+      if (index === 0 || index === cells.length - 1) continue;
+      return 0;
+    }
+    if (!/^:?-+:?$/.test(cell)) return 0;
+    count += 1;
+  }
+  return count;
+}
+
+function splitTableCellRanges(line: string): readonly { readonly from: number; readonly to: number }[] {
+  const body = line.replace(/[\r\n]+$/, '');
+  const trimmedStart = body.length - body.trimStart().length;
+  const trimmedEnd = body.trimEnd().length;
+  const ranges: { from: number; to: number }[] = [];
+  let start = trimmedStart;
+  let escaped = false;
+  for (let index = trimmedStart; index < trimmedEnd; index += 1) {
+    const ch = body[index]!;
+    if (ch === '|' && !escaped) {
+      ranges.push({ from: start, to: index });
+      start = index + 1;
+    }
+    escaped = ch === '\\';
+  }
+  ranges.push({ from: start, to: trimmedEnd });
+  if (ranges.length && ranges[0]!.from === ranges[0]!.to) ranges.shift();
+  if (ranges.length && ranges.at(-1)!.from === ranges.at(-1)!.to) ranges.pop();
+  return ranges;
 }
 
 function renderFigures(html: string, blockFrom: number, state: ScholarlyState): string {
