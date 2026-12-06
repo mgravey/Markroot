@@ -15,6 +15,7 @@ interface Options {
   pointerStore?: PairedPointerStore | undefined;
   setSelection(range: SourceRange): void;
   setSourceCursorTarget(offset: number | undefined): void;
+  setSourceSelectionTarget?(range: SourceRange | undefined): void;
   setRightMode(mode: 'preview'): void;
   setPreviewAnchor(
     update: (
@@ -32,6 +33,7 @@ export function usePaneNavigation({
   pointerStore,
   setSelection,
   setSourceCursorTarget,
+  setSourceSelectionTarget,
   setRightMode,
   setPreviewAnchor,
 }: Options) {
@@ -39,6 +41,7 @@ export function usePaneNavigation({
     setSelection(range);
     pointerStore?.setSelection({ origin: 'source', range });
     setSourceCursorTarget(undefined);
+    setSourceSelectionTarget?.(undefined);
     const draft = review;
     const navigationSnapshot = draft ? reviewPreviewSnapshot : snapshot;
     const navigationOffset = draft ? mapReviewCurrentOffset(draft, range.from) : range.from;
@@ -77,6 +80,8 @@ export function usePaneNavigation({
     setSelection(currentRange);
     pointerStore?.setSelection({ origin: 'preview', range: currentRange });
     setSourceCursorTarget(undefined);
+    setSourceSelectionTarget?.(undefined);
+    window.setTimeout(() => setSourceSelectionTarget?.(currentRange), 0);
     const navigationSnapshot = draft ? reviewPreviewSnapshot : snapshot;
     const block = navigationSnapshot ? documentBlockAt(navigationSnapshot.blocks, range.from) : undefined;
     if (!block) return;

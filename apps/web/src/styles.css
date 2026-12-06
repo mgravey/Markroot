@@ -1017,13 +1017,16 @@ button:disabled {
 }
 @keyframes mr-click-flash {
   0% {
-    opacity: 1;
+    background-color: var(--click-flash-bg);
+    box-shadow: 0 0 0 1px var(--click-flash-ring);
   }
-  65% {
-    opacity: 0.85;
+  55% {
+    background-color: var(--click-flash-bg);
+    box-shadow: 0 0 0 1px var(--click-flash-ring);
   }
   100% {
-    opacity: 0;
+    background-color: transparent;
+    box-shadow: 0 0 0 1px transparent;
   }
 }
 .right-scroll {

@@ -138,6 +138,7 @@ export function App() {
   const [selection, setSelection] = useState<SourceRange>({ from: 0, to: 0 });
   const [agentSelection, setAgentSelection] = useState<SourceRange>();
   const [sourceCursorTarget, setSourceCursorTarget] = useState<number>();
+  const [sourceSelectionTarget, setSourceSelectionTarget] = useState<SourceRange>();
   const [notice, setNotice] = useState<string>();
   const [agentDraft, setAgentDraft] = useState<{
     context: AgentInboxContext;
@@ -376,6 +377,7 @@ export function App() {
       pointerStore,
       setSelection,
       setSourceCursorTarget,
+      setSourceSelectionTarget,
       setRightMode,
       setPreviewAnchor,
     });
@@ -1450,6 +1452,7 @@ export function App() {
                           cursorTarget={sourceCursorTarget}
                           goToLine={goToLine}
                           selectionTarget={agentSelection}
+                          previewSelectionTarget={sourceSelectionTarget}
                           pointerStore={pointerStore}
                           pairedPointerEnabled={pairedPointerEnabled}
                           onChange={applySource}

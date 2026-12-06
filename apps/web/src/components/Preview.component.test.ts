@@ -440,4 +440,33 @@ describe('Preview', () => {
     });
     expect(shadow.querySelector('.paired-caret-bar')).not.toBeNull();
   });
+
+  it('clears a preserved rendered selection once a new source selection arrives', () => {
+    const pointerStore = new PairedPointerStore();
+    const { shadow } = mount({ pointerStore });
+    const word = shadow.querySelector('strong')!;
+    const node = word.firstChild!;
+    const range = document.createRange();
+    range.setStart(node, 0);
+    range.setEnd(node, 'careful'.length);
+    const selection = window.getSelection()!;
+    vi.spyOn(selection, 'rangeCount', 'get').mockReturnValue(1);
+    vi.spyOn(selection, 'isCollapsed', 'get').mockReturnValue(false);
+    vi.spyOn(selection, 'getRangeAt').mockReturnValue(range);
+    stubRangeGeometry(new DOMRect(20, 30, 40, 10));
+
+    click(word);
+    advance(10);
+    expect(shadow.querySelector('.preserved-selection-layer')).not.toBeNull();
+
+    const conclusionFrom = source.indexOf('conclusion');
+    act(() => {
+      pointerStore.setSelection({
+        origin: 'source',
+        range: { from: conclusionFrom, to: conclusionFrom + 'conclusion'.length },
+      });
+    });
+    expect(shadow.querySelector('.preserved-selection-layer')).toBeNull();
+    expect(shadow.querySelectorAll('.paired-selection-highlight').length).toBeGreaterThan(0);
+  });
 });

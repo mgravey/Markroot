@@ -292,4 +292,15 @@ describe('SourceEditor', () => {
     });
     expect(pointerStore.get().hover).toBeUndefined();
   });
+
+  it('applies previewSelectionTarget as a true CodeMirror selection without echoing onSelection', () => {
+    const pointerStore = new PairedPointerStore();
+    const { view, render, onSelection } = mount({ pointerStore });
+    const betaFrom = value.indexOf('beta');
+    const betaTo = betaFrom + 'beta'.length;
+
+    render({ previewSelectionTarget: { from: betaFrom, to: betaTo } });
+    expect(view.state.selection.main).toMatchObject({ from: betaFrom, to: betaTo });
+    expect(onSelection).not.toHaveBeenCalled();
+  });
 });

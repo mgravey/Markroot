@@ -172,6 +172,9 @@ export function Preview({
         activeBlock,
       );
       if (patched) {
+        preservedSelection.current = undefined;
+        preservedSourceSelection.current = undefined;
+        shadow.querySelector('.preserved-selection-layer')?.remove();
         renderedSections.current = {
           article: previous.article,
           allowRemoteResources,
@@ -247,6 +250,11 @@ export function Preview({
     };
     const draw = () => {
       const state = store.get();
+      if (state.selection?.origin === 'source') {
+        preservedSelection.current = undefined;
+        preservedSourceSelection.current = undefined;
+        shadow.querySelector('.preserved-selection-layer')?.remove();
+      }
       const currentBlocks = latestBlocks.current;
       const sourceSel = state.selection?.origin === 'source' ? mapRange(state.selection.range) : undefined;
       drawPairedCaretLayer(shadow, currentBlocks, sourceSel);
@@ -1190,6 +1198,8 @@ function renderedSourceRange(
 function restoreRenderedSelection(host: HTMLDivElement | null, range: Range | undefined): void {
   if (!host?.shadowRoot || !range || !range.startContainer.isConnected || !range.endContainer.isConnected) return;
   if (!host.shadowRoot.contains(range.startContainer) || !host.shadowRoot.contains(range.endContainer)) return;
+  const activeElement = host.ownerDocument.activeElement;
+  if (activeElement?.closest('.source-editor')) return;
   const selection = host.ownerDocument.defaultView?.getSelection();
   if (!selection) return;
   selection.removeAllRanges();

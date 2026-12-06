@@ -47,6 +47,7 @@ interface Props {
   cursorTarget?: number | undefined;
   goToLine?: number | undefined;
   selectionTarget?: SourceRange | undefined;
+  previewSelectionTarget?: SourceRange | undefined;
   pointerStore?: PairedPointerStore | undefined;
   pairedPointerEnabled?: boolean | undefined;
   onChange(value: string): void;
@@ -110,7 +111,9 @@ export function SourceEditor(props: Props) {
         }
         if (
           update.selectionSet &&
-          !update.transactions.some((transaction) => transaction.isUserEvent('select.agent'))
+          !update.transactions.some(
+            (transaction) => transaction.isUserEvent('select.agent') || transaction.isUserEvent('select.preview'),
+          )
         ) {
           const selection = update.state.selection.main;
           latest.current.onSelection({ from: selection.from, to: selection.to });
@@ -424,6 +427,26 @@ export function SourceEditor(props: Props) {
 
   useEffect(() => {
     const editor = view.current;
+    const range = props.previewSelectionTarget;
+    if (!editor || !range) return;
+    const docLength = editor.state.doc.length;
+    const anchor = sourceToCmOffset(latest.current.value, docLength, range.from);
+    const head = sourceToCmOffset(latest.current.value, docLength, range.to);
+    scrollIntent.current.beginProgrammatic();
+    editor.dispatch({
+      selection: { anchor, head },
+      effects: [
+        setPairedSelection.of(undefined),
+        ...(positionVisible(editor, anchor) ? [] : [EditorView.scrollIntoView(anchor, { y: 'center' })]),
+      ],
+      userEvent: 'select.preview',
+    });
+    if (!latest.current.readOnly) editor.focus();
+    requestAnimationFrame(() => scrollIntent.current.endProgrammatic());
+  }, [props.previewSelectionTarget]);
+
+  useEffect(() => {
+    const editor = view.current;
     const store = props.pointerStore;
     if (!editor || !store) {
       if (ghostPointer.current) ghostPointer.current.dataset.visible = 'false';
@@ -438,7 +461,7 @@ export function SourceEditor(props: Props) {
         editor.dispatch({ effects: setPairedClickFlash.of(flashRange) });
         flashTimer = window.setTimeout(() => {
           editor.dispatch({ effects: setPairedClickFlash.of(undefined) });
-        }, 760);
+        }, 920);
       }
       const beacon = clickBeacon.current;
       const hostRect = host.current?.getBoundingClientRect();
@@ -887,10 +910,10 @@ function editorTheme(dark: boolean, fontFamily: Props['fontFamily'], fontSize: n
         borderRadius: `${2 * scale}px`,
       },
       '.cm-paired-click-flash': {
-        backgroundColor: dark ? 'rgba(255, 168, 52, 0.36)' : 'rgba(255, 118, 24, 0.32)',
-        boxShadow: `0 0 0 ${1 * scale}px ${dark ? 'rgba(255, 184, 77, 0.72)' : 'rgba(240, 98, 12, 0.65)'}`,
+        '--click-flash-bg': dark ? 'rgba(255, 168, 52, 0.38)' : 'rgba(255, 118, 24, 0.34)',
+        '--click-flash-ring': dark ? 'rgba(255, 184, 77, 0.72)' : 'rgba(240, 98, 12, 0.65)',
         borderRadius: `${3 * scale}px`,
-        animation: 'mr-click-flash 760ms ease-out forwards',
+        animation: 'mr-click-flash 900ms ease-out forwards',
       },
     },
     { dark },
