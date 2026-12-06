@@ -17,7 +17,9 @@ import {
 import { Decoration, EditorView, GutterMarker, WidgetType, gutter, keymap, type DecorationSet } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { documentBlockAt, type DocumentBlock } from '@markroot/document';
+import { remoteCitationMatches } from '@markroot/citations';
 import { relativeWorkspaceReference, type SourceRange, type WorkspacePath } from '@markroot/core';
+import type { RenderCitationStatus } from '@markroot/rendering';
 import { blockProgress, isScrollKey, ScrollIntentGate, viewportCenter } from './scroll-sync.js';
 import { fontStack, type ViewerFont } from './dom-utils.js';
 import { wordRangeAtOffset } from './inline-source-map.js';
@@ -41,6 +43,7 @@ interface Props {
   fontFamily: ViewerFont;
   fontSize: number;
   activeBlock?: string | undefined;
+  citationStatuses?: ReadonlyMap<string, RenderCitationStatus> | undefined;
   scrollTarget?: string | undefined;
   scrollProgress?: number | undefined;
   scrollAlignment: 'center' | 'reveal';
@@ -145,6 +148,7 @@ export function SourceEditor(props: Props) {
       lineChangeGutter,
       trackChangesField,
       activeTrackChangeField,
+      citationStatusField,
       editing.current.of([EditorState.readOnly.of(props.readOnly), EditorView.editable.of(!props.readOnly)]),
       appearance.current.of(editorAppearance(props.dark, props.fontFamily, props.fontSize)),
     ];
@@ -350,6 +354,10 @@ export function SourceEditor(props: Props) {
   useEffect(() => {
     view.current?.dispatch({ effects: setActiveTrackChange.of(props.activeTrackChange) });
   }, [props.activeTrackChange]);
+
+  useEffect(() => {
+    view.current?.dispatch({ effects: setCitationStatuses.of(props.citationStatuses) });
+  }, [props.citationStatuses, props.value]);
 
   useEffect(() => {
     const editor = view.current;
@@ -731,6 +739,7 @@ type ActiveTrackChange = Readonly<{ from: number; to: number; baseText: string }
 const setTrackChanges =
   StateEffect.define<Readonly<{ changes: readonly EditorTrackChange[]; active?: ActiveTrackChange | undefined }>>();
 const setActiveTrackChange = StateEffect.define<ActiveTrackChange | undefined>();
+const setCitationStatuses = StateEffect.define<ReadonlyMap<string, RenderCitationStatus> | undefined>();
 
 class DeletedTextWidget extends WidgetType {
   constructor(
@@ -783,6 +792,34 @@ const activeTrackChangeField = StateField.define<DecorationSet>({
   },
   provide: (field) => EditorView.decorations.from(field),
 });
+
+const citationStatusField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(decorations, transaction) {
+    let next = decorations.map(transaction.changes);
+    for (const effect of transaction.effects)
+      if (effect.is(setCitationStatuses)) next = citationStatusDecorations(transaction.state.doc, effect.value);
+    return next;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+function citationStatusDecorations(
+  document: Text,
+  statuses: ReadonlyMap<string, RenderCitationStatus> | undefined,
+): DecorationSet {
+  if (!statuses?.size) return Decoration.none;
+  const builder = new RangeSetBuilder<Decoration>();
+  for (const match of remoteCitationMatches(document.toString())) {
+    const status = statuses.get(match.key);
+    if (!status) continue;
+    const className = status.state === 'pending' ? 'cm-citation-pending' : 'cm-citation-error';
+    const title =
+      status.message ?? (status.state === 'pending' ? `Looking up @${match.key}…` : `Could not resolve @${match.key}.`);
+    builder.add(match.from, match.to, Decoration.mark({ class: className, attributes: { title } }));
+  }
+  return builder.finish();
+}
 
 function trackChangeDecorations(changes: readonly EditorTrackChange[], active?: ActiveTrackChange): DecorationSet {
   return Decoration.set(
@@ -914,6 +951,20 @@ function editorTheme(dark: boolean, fontFamily: Props['fontFamily'], fontSize: n
         '--click-flash-ring': dark ? 'rgba(255, 184, 77, 0.72)' : 'rgba(240, 98, 12, 0.65)',
         borderRadius: `${3 * scale}px`,
         animation: 'mr-click-flash 900ms ease-out forwards',
+      },
+      '.cm-citation-pending': {
+        color: 'var(--orange)',
+        backgroundColor: 'color-mix(in srgb, var(--orange) 12%, transparent)',
+        textDecoration: 'underline dotted var(--orange)',
+        textUnderlineOffset: `${2 * scale}px`,
+        borderRadius: `${2 * scale}px`,
+      },
+      '.cm-citation-error': {
+        color: 'var(--danger)',
+        backgroundColor: 'var(--danger-soft)',
+        textDecoration: 'underline wavy var(--danger)',
+        textUnderlineOffset: `${2 * scale}px`,
+        borderRadius: `${2 * scale}px`,
       },
     },
     { dark },

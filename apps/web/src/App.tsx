@@ -387,6 +387,7 @@ export function App() {
     workspace,
     workspacePaths,
     citations,
+    citationStatuses: resolvedCitations.statuses,
     allowRemoteResources: settings.allowRemoteResources,
     baseSource: trackedChangesVisible ? renderedComparisonBaseSource : undefined,
     reportError,
@@ -1506,6 +1507,7 @@ export function App() {
                           fontFamily={settings.sourceFont}
                           fontSize={settings.sourceFontSize}
                           activeBlock={location.target}
+                          citationStatuses={resolvedCitations.statuses}
                           scrollTarget={position.origin === 'source' ? undefined : location.target}
                           scrollProgress={location.progress}
                           scrollAlignment={position.alignment}
@@ -1709,6 +1711,23 @@ export function App() {
             >
               Agent channel on
               {agent.inbox.length > 0 ? ` · ${agent.inbox.length} waiting` : ''}
+            </button>
+          )}
+          {resolvedCitations.pendingCount > 0 && (
+            <span className="citation-status-pending" role="status">
+              {resolvedCitations.progress
+                ? `Looking up citations (${resolvedCitations.progress.completed}/${resolvedCitations.progress.total})…`
+                : `Looking up ${resolvedCitations.pendingCount} ${resolvedCitations.pendingCount === 1 ? 'citation' : 'citations'}…`}
+            </span>
+          )}
+          {resolvedCitations.pendingCount === 0 && resolvedCitations.failedCount > 0 && (
+            <button
+              className="citation-status-error"
+              onClick={resolvedCitations.retryFailed}
+              title="Retry failed doi.org citation lookups"
+            >
+              {resolvedCitations.failedCount}{' '}
+              {resolvedCitations.failedCount === 1 ? 'citation lookup' : 'citation lookups'} failed · Retry
             </button>
           )}
           {presentedSnapshot && (

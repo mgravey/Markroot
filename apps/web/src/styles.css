@@ -2767,6 +2767,18 @@ mark {
   color: var(--accent-strong);
   font-weight: 600;
 }
+.status-bar .citation-status-pending {
+  color: var(--orange);
+  font-weight: 600;
+}
+.status-bar .citation-status-error {
+  color: var(--danger);
+  font-weight: 600;
+}
+.status-bar .citation-status-error:hover {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
 
 .unsupported-browser .unsupported-detail {
   font:

@@ -303,4 +303,23 @@ describe('SourceEditor', () => {
     expect(view.state.selection.main).toMatchObject({ from: betaFrom, to: betaTo });
     expect(onSelection).not.toHaveBeenCalled();
   });
+
+  it('decorates pending and errored remote citations and clears them once resolved', () => {
+    const citationValue = 'See [@doi:10.1000/pending; @doi:10.1000/bad].\n';
+    const statuses = new Map([
+      ['doi:10.1000/pending', { state: 'pending' as const, message: 'Looking up @doi:10.1000/pending on doi.org…' }],
+      ['doi:10.1000/bad', { state: 'error' as const, message: 'No record found for @doi:10.1000/bad.' }],
+    ]);
+    const { view, render } = mount({ value: citationValue, citationStatuses: statuses });
+    const pending = view.dom.querySelector<HTMLElement>('.cm-citation-pending');
+    const errored = view.dom.querySelector<HTMLElement>('.cm-citation-error');
+    expect(pending?.textContent).toBe('@doi:10.1000/pending');
+    expect(pending?.getAttribute('title')).toBe('Looking up @doi:10.1000/pending on doi.org…');
+    expect(errored?.textContent).toBe('@doi:10.1000/bad');
+    expect(errored?.getAttribute('title')).toBe('No record found for @doi:10.1000/bad.');
+
+    render({ citationStatuses: new Map() });
+    expect(view.dom.querySelector('.cm-citation-pending')).toBeNull();
+    expect(view.dom.querySelector('.cm-citation-error')).toBeNull();
+  });
 });

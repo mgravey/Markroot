@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DocumentSession, type DocumentSnapshot } from '@markroot/document';
-import { BasicDocumentEngine, documentResourceReferences, type RenderArtifact } from '@markroot/rendering';
+import {
+  BasicDocumentEngine,
+  documentResourceReferences,
+  type RenderArtifact,
+  type RenderCitationStatus,
+} from '@markroot/rendering';
 import type { ExportResource } from '@markroot/export';
 import type { GuardedWorkspace } from '@markroot/workspace';
 import type { CitationRecord } from '@markroot/citations';
@@ -11,6 +16,7 @@ interface Options {
   readonly workspace: GuardedWorkspace | undefined;
   readonly workspacePaths?: readonly string[];
   readonly citations: readonly CitationRecord[];
+  readonly citationStatuses?: ReadonlyMap<string, RenderCitationStatus> | undefined;
   readonly allowRemoteResources: boolean;
   /** Source rendered as the tracked-changes base; undefined when tracked changes are hidden. */
   readonly baseSource: string | undefined;
@@ -23,6 +29,7 @@ export function usePreviewRender({
   workspace,
   workspacePaths,
   citations,
+  citationStatuses,
   allowRemoteResources,
   baseSource,
   reportError,
@@ -43,6 +50,7 @@ export function usePreviewRender({
     workspace: Options['workspace'];
     workspacePaths: Options['workspacePaths'];
     citations: Options['citations'];
+    citationStatuses: Options['citationStatuses'];
     allowRemoteResources: boolean;
     release(): void;
   }>();
@@ -92,6 +100,7 @@ export function usePreviewRender({
               workspacePaths: workspacePaths ?? [],
               dependencies: lease.dependencies,
               citations,
+              ...(citationStatuses ? { citationStatuses } : {}),
               allowRemoteResources,
             },
             { signal: controller.signal },
@@ -106,6 +115,7 @@ export function usePreviewRender({
             workspace,
             workspacePaths,
             citations,
+            citationStatuses,
             allowRemoteResources,
             release: lease.release,
           });
@@ -128,6 +138,7 @@ export function usePreviewRender({
     workspace,
     workspacePaths,
     citations,
+    citationStatuses,
     resources,
     urls,
     reportError,
@@ -142,7 +153,13 @@ export function usePreviewRender({
     const baseSnapshot = new DocumentSession(previewPath, baseSource).snapshot();
     void engine
       .render(
-        { snapshot: baseSnapshot, workspacePaths: workspacePaths ?? [], citations, allowRemoteResources },
+        {
+          snapshot: baseSnapshot,
+          workspacePaths: workspacePaths ?? [],
+          citations,
+          ...(citationStatuses ? { citationStatuses } : {}),
+          allowRemoteResources,
+        },
         { signal: controller.signal },
       )
       .then((artifact) => {
@@ -152,7 +169,7 @@ export function usePreviewRender({
         if (!controller.signal.aborted) reportError(error);
       });
     return () => controller.abort();
-  }, [previewPath, baseSource, engine, workspacePaths, citations, allowRemoteResources, reportError]);
+  }, [previewPath, baseSource, engine, workspacePaths, citations, citationStatuses, allowRemoteResources, reportError]);
 
   const renderedCurrent =
     result !== undefined &&
@@ -161,6 +178,7 @@ export function usePreviewRender({
     result.workspace === workspace &&
     result.workspacePaths === workspacePaths &&
     result.citations === citations &&
+    result.citationStatuses === citationStatuses &&
     result.allowRemoteResources === allowRemoteResources;
   return { rendered: result?.artifact, renderedSnapshot: result?.snapshot, renderedCurrent, renderedBaseHtml };
 }

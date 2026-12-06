@@ -30,6 +30,10 @@ export interface CitationResolution {
 
 export interface CitationResolver {
   readonly id: string;
+  /** Optional fast local cache lookup (no network). Returns cached BibTeX when already stored. */
+  cached?(request: CitationRequest): Promise<string | undefined>;
+  /** Optional hook to forget remembered failure responses (e.g., on explicit retry). */
+  clearFailures?(): void;
   resolve(request: CitationRequest, context?: OperationContext): Promise<CitationResolution>;
 }
 

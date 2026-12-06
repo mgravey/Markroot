@@ -9,6 +9,7 @@ import {
   MemoryCitationCache,
   rekeyBibtex,
   remoteCitationKeys,
+  remoteCitationMatches,
   remoteRequest,
 } from './remote.js';
 import { parseBibTeX } from './index.js';
@@ -26,6 +27,13 @@ describe('remote citation keys', () => {
       'doi:10.1126/science.abn6697',
       'arxiv:0706.0001v1',
       'DOI:10.1000/ABC.x_y',
+    ]);
+    const matches = remoteCitationMatches(source);
+    expect(matches.map((item) => source.slice(item.from, item.to))).toEqual([
+      '@doi:10.1126/science.abn6697',
+      '@arxiv:0706.0001v1',
+      '@DOI:10.1000/ABC.x_y',
+      '@doi:10.1126/science.abn6697',
     ]);
   });
 
@@ -74,27 +82,159 @@ describe('DoiCitationResolver', () => {
     expect(fetcher.mock.calls[0]![0]).toBe('https://doi.org/10.48550/arXiv.0706.0001');
   });
 
-  it('remembers missing DOIs for a while but retries after network errors', async () => {
+  it('remembers missing DOIs for a while, allows clearing failures, and retries after network errors', async () => {
     let now = 0;
-    vi.spyOn(Date, 'now').mockImplementation(() => now);
     const fetcher = vi.fn(async () => new Response('<html>not found</html>', { status: 404 }));
-    const resolver = new DoiCitationResolver(new MemoryCitationCache(), fetcher, 1000);
+    const resolver = new DoiCitationResolver(new MemoryCitationCache(), fetcher, 1000, {
+      now: () => now,
+      minIntervalMs: 0,
+      maxRetries: 0,
+    });
     const request = { kind: 'doi', value: '10.9999/missing' } as const;
     expect((await resolver.resolve(request)).warning).toBe('No record found for @doi:10.9999/missing.');
     await resolver.resolve(request);
     expect(fetcher).toHaveBeenCalledOnce();
-    now = 2000;
+    resolver.clearFailures();
     await resolver.resolve(request);
     expect(fetcher).toHaveBeenCalledTimes(2);
+    now = 2000;
+    await resolver.resolve(request);
+    expect(fetcher).toHaveBeenCalledTimes(3);
 
     const offline = vi.fn(async () => {
       throw new TypeError('Failed to fetch');
     });
-    const flaky = new DoiCitationResolver(new MemoryCitationCache(), offline);
+    const flaky = new DoiCitationResolver(new MemoryCitationCache(), offline, 1000, {
+      minIntervalMs: 0,
+      maxRetries: 0,
+    });
     expect((await flaky.resolve(request)).warning).toMatch(/Could not reach doi\.org/);
     await flaky.resolve(request);
     expect(offline).toHaveBeenCalledTimes(2);
-    vi.restoreAllMocks();
+  });
+
+  it('serializes concurrent uncached lookups with polite pacing and deduplicates identical DOIs', async () => {
+    let now = 1000;
+    const sleeps: number[] = [];
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const fetcher = vi.fn(async (url: string) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await Promise.resolve();
+      inFlight -= 1;
+      return new Response(`@article{x, title={${url}}}`, { status: 200 });
+    });
+    const resolver = new DoiCitationResolver(new MemoryCitationCache(), fetcher as unknown as typeof fetch, 1000, {
+      minIntervalMs: 350,
+      maxRetries: 0,
+      now: () => now,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        now += ms;
+      },
+    });
+    const [a, b, dup] = await Promise.all([
+      resolver.resolve({ kind: 'doi', value: '10.1000/one' }),
+      resolver.resolve({ kind: 'doi', value: '10.1000/two' }),
+      resolver.resolve({ kind: 'doi', value: '10.1000/ONE' }),
+    ]);
+    expect(maxInFlight).toBe(1);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(sleeps).toEqual([350]);
+    expect(a.bibtex).toBeDefined();
+    expect(b.bibtex).toBeDefined();
+    expect(dup.bibtex).toBe(a.bibtex);
+    expect(await resolver.cached({ kind: 'doi', value: '10.1000/ONE' })).toBe(a.bibtex);
+  });
+
+  it('retries HTTP 429 with Retry-After and transient network errors with exponential backoff', async () => {
+    let now = 1000;
+    const sleeps: number[] = [];
+    let calls = 0;
+    const fetcher = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) return new Response('slow down', { status: 429, headers: { 'Retry-After': '2' } });
+      if (calls === 2) throw new TypeError('Failed to fetch');
+      return new Response(CROSSREF, { status: 200 });
+    });
+    const resolver = new DoiCitationResolver(new MemoryCitationCache(), fetcher, 1000, {
+      minIntervalMs: 300,
+      maxRetries: 2,
+      retryDelayMs: 500,
+      now: () => now,
+      isOnline: () => true,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        now += ms;
+      },
+    });
+    const result = await resolver.resolve({ kind: 'doi', value: '10.1126/science.abn6697' });
+    expect(result.bibtex).toBe(CROSSREF.trim());
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    // Attempt 0 hit 429 with Retry-After: 2s -> 2000ms; attempt 1 threw network error -> 500 * 2^1 = 1000ms.
+    expect(sleeps).toEqual([2000, 1000]);
+
+    // Exhausted 429s return a clear rate-limit warning and are not cached as permanent failures.
+    const limited = vi.fn(async () => new Response('too many', { status: 429 }));
+    const limitedResolver = new DoiCitationResolver(new MemoryCitationCache(), limited, 60_000, {
+      minIntervalMs: 0,
+      maxRetries: 1,
+      retryDelayMs: 100,
+      sleep: async () => undefined,
+    });
+    const first = await limitedResolver.resolve({ kind: 'doi', value: '10.1000/busy' });
+    expect(first.warning).toMatch(/rate-limited.*429/i);
+    expect(limited).toHaveBeenCalledTimes(2);
+    await limitedResolver.resolve({ kind: 'doi', value: '10.1000/busy' });
+    expect(limited).toHaveBeenCalledTimes(4);
+  });
+
+  it('fails fast when offline and aborts queued requests immediately', async () => {
+    const offlineFetch = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    const offlineResolver = new DoiCitationResolver(new MemoryCitationCache(), offlineFetch, 1000, {
+      minIntervalMs: 0,
+      maxRetries: 2,
+      isOnline: () => false,
+      sleep: async () => undefined,
+    });
+    const res = await offlineResolver.resolve({ kind: 'doi', value: '10.1000/offline' });
+    expect(res.warning).toMatch(/Could not reach doi\.org/);
+    expect(offlineFetch).toHaveBeenCalledTimes(1);
+
+    let startedFirst!: () => void;
+    const firstStarted = new Promise<void>((resolve) => {
+      startedFirst = resolve;
+    });
+    let releaseFirst!: () => void;
+    const blockingFetch = vi.fn(
+      async () =>
+        new Promise<Response>((resolve) => {
+          startedFirst();
+          releaseFirst = () => resolve(new Response(CROSSREF, { status: 200 }));
+        }),
+    );
+    const queuedResolver = new DoiCitationResolver(new MemoryCitationCache(), blockingFetch, 1000, {
+      minIntervalMs: 0,
+      maxRetries: 0,
+    });
+    const firstPromise = queuedResolver.resolve({ kind: 'doi', value: '10.1000/first' });
+    await firstStarted;
+    const controller = new AbortController();
+    const secondPromise = queuedResolver.resolve(
+      { kind: 'doi', value: '10.1000/second' },
+      { signal: controller.signal },
+    );
+    // Let the cache check finish so the second lookup is parked in the network queue.
+    await Promise.resolve();
+    await Promise.resolve();
+    controller.abort();
+    await expect(secondPromise).rejects.toMatchObject({ name: 'AbortError' });
+    releaseFirst();
+    expect((await firstPromise).bibtex).toBe(CROSSREF.trim());
+    expect(blockingFetch).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -41,12 +41,17 @@ export interface RenderCitation {
   readonly year?: string;
   readonly doi?: string;
 }
+export interface RenderCitationStatus {
+  readonly state: 'pending' | 'error';
+  readonly message?: string;
+}
 /** `allowRemoteResources` must be `true` for remote http(s) images to keep their `src`; otherwise they become placeholders. */
 export interface RenderRequest {
   readonly snapshot: DocumentSnapshot;
   readonly workspacePaths?: readonly string[];
   readonly dependencies?: readonly RenderDependency[];
   readonly citations?: readonly RenderCitation[];
+  readonly citationStatuses?: ReadonlyMap<string, RenderCitationStatus>;
   readonly allowRemoteResources?: boolean;
 }
 export interface DocumentOutlineItem {
@@ -117,6 +122,7 @@ interface ScholarlyState {
 
 interface RenderContext {
   readonly citations: ReadonlyMap<string, RenderCitation>;
+  readonly citationStatuses: ReadonlyMap<string, RenderCitationStatus>;
   readonly state: ScholarlyState;
   readonly quarto: QuartoDocument;
   readonly nested?: boolean;
@@ -124,7 +130,10 @@ interface RenderContext {
 }
 
 const citationGenerations = new WeakMap<readonly RenderCitation[], number>();
+const citationStatusGenerations = new WeakMap<ReadonlyMap<string, RenderCitationStatus>, number>();
+const EMPTY_CITATION_STATUSES: ReadonlyMap<string, RenderCitationStatus> = new Map();
 let nextCitationGeneration = 1;
+let nextCitationStatusGeneration = 1;
 
 export class BasicDocumentEngine implements DocumentEngine {
   readonly id = 'markroot-basic';
@@ -138,6 +147,13 @@ export class BasicDocumentEngine implements DocumentEngine {
     const citationMap = new Map(citationList.map((citation) => [citation.key, citation]));
     if (!citationGenerations.has(citationList)) citationGenerations.set(citationList, nextCitationGeneration++);
     const citationGeneration = citationGenerations.get(citationList)!;
+    const citationStatuses = request.citationStatuses ?? EMPTY_CITATION_STATUSES;
+    let citationStatusGeneration = 0;
+    if (citationStatuses.size > 0) {
+      if (!citationStatusGenerations.has(citationStatuses))
+        citationStatusGenerations.set(citationStatuses, nextCitationStatusGeneration++);
+      citationStatusGeneration = citationStatusGenerations.get(citationStatuses)!;
+    }
     const quarto = prepareQuartoDocument(request.snapshot, request.workspacePaths ?? []);
     const state: ScholarlyState = {
       figure: 0,
@@ -158,7 +174,7 @@ export class BasicDocumentEngine implements DocumentEngine {
     let lastYield = Date.now();
     for (const block of blocks) {
       if (block.kind === 'frontmatter') {
-        const titleBlock = renderTitleBlock(block.text, { citations: citationMap, state, quarto });
+        const titleBlock = renderTitleBlock(block.text, { citations: citationMap, citationStatuses, state, quarto });
         titleBlock.citations.forEach((key) => citations.add(key));
         if (titleBlock.html)
           sections.push(
@@ -173,7 +189,16 @@ export class BasicDocumentEngine implements DocumentEngine {
       throwIfAborted(context);
       const blockSource = stripCommentMarkup(block.text);
       const renderable = block.kind === 'code' ? blockSource : maskMarkdownHtmlComments(blockSource);
-      const rendered = this.renderCached(block.kind, renderable, citationGeneration, citationMap, state, quarto);
+      const rendered = this.renderCached(
+        block.kind,
+        renderable,
+        citationGeneration,
+        citationStatusGeneration,
+        citationMap,
+        citationStatuses,
+        state,
+        quarto,
+      );
       rendered.citations.forEach((key) => citations.add(key));
       rendered.outline.forEach((item) => outline.push({ ...item, blockId: block.id, from: item.from + block.from }));
       rendered.labels.forEach(([id, label]) => {
@@ -222,18 +247,20 @@ export class BasicDocumentEngine implements DocumentEngine {
     kind: DocumentBlockKind,
     source: string,
     citationGeneration: number,
+    citationStatusGeneration: number,
     citations: ReadonlyMap<string, RenderCitation>,
+    citationStatuses: ReadonlyMap<string, RenderCitationStatus>,
     state: ScholarlyState,
     quarto: QuartoDocument,
   ): BlockRender {
-    const key = `${kind}\u0000${state.numberSections ? 1 : 0}:${state.figure}:${state.table}:${state.equation}:${state.sections.join('.')}:${citationGeneration}\u0000${kind === 'code' || kind === 'div' ? chunkCacheKey(source, quarto) : ''}\u0000${source}`;
+    const key = `${kind}\u0000${state.numberSections ? 1 : 0}:${state.figure}:${state.table}:${state.equation}:${state.sections.join('.')}:${citationGeneration}:${citationStatusGeneration}\u0000${kind === 'code' || kind === 'div' ? chunkCacheKey(source, quarto) : ''}\u0000${source}`;
     let entry = this.cache.get(key);
     if (entry && identifiersStillResolve(entry.ids, state.usedIds)) {
       this.cache.delete(key);
       entry.ids.forEach(([, id]) => state.usedIds.add(id));
     } else {
       Object.assign(state, { citations: [], outline: [], ids: [], labels: [] });
-      const html = renderBlock(kind, source, 0, { citations, state, quarto });
+      const html = renderBlock(kind, source, 0, { citations, citationStatuses, state, quarto });
       entry = {
         html,
         outline: state.outline,
@@ -426,11 +453,8 @@ function renderChunk(source: string, from: number, context: RenderContext): stri
 }
 
 function renderCaptionReference(key: string, offset: number, end: number, context: RenderContext): string | undefined {
-  const citation = context.citations.get(key);
-  if (citation) {
-    context.state.citations.push(key);
-    return `<span class="citation citation-text" data-source-offset="${offset}" data-source-end="${end}">${citationAnchor(citation, key, citationLabel(citation, key, true))}</span>`;
-  }
+  const rendered = renderTextCitation(key, offset, end, context, context.state.citations, false);
+  if (rendered) return rendered;
   return CROSSREF_PREFIX.test(key)
     ? `<a class="crossref" data-xref="${encodeURIComponent(key)}" data-source-offset="${offset}" data-source-end="${end}"></a>`
     : undefined;
@@ -497,7 +521,7 @@ function renderDiv(source: string, from: number, context: RenderContext): string
 }
 
 function renderScholarlyMarkdown(source: string, blockFrom: number, context: RenderContext): string {
-  const { citations, state } = context;
+  const { state } = context;
   const tokens: Token[] = [];
   const token = (html: string, raw: string): string => `\ue000${tokens.push({ html, raw }) - 1}\ue001`;
   let prepared = '';
@@ -585,13 +609,9 @@ function renderScholarlyMarkdown(source: string, blockFrom: number, context: Ren
       prepared += token(renderBracketCitation(groups.cites, offset, end, context, true), match[0]);
     } else if (groups.key !== undefined) {
       const key = groups.key;
-      const citation = citations.get(key);
-      if (citation) {
-        state.citations.push(key);
-        prepared += token(
-          `<span class="citation citation-text" data-source-offset="${offset}" data-source-end="${end}" title="${escapeHtml(displayText(citation.title ?? key))}">${citationAnchor(citation, key, citationLabel(citation, key, true))}</span>`,
-          match[0],
-        );
+      const rendered = renderTextCitation(key, offset, end, context, state.citations, true);
+      if (rendered) {
+        prepared += token(rendered, match[0]);
       } else if (CROSSREF_PREFIX.test(key))
         prepared += token(
           `<a class="crossref" data-xref="${encodeURIComponent(key)}" data-source-offset="${offset}" data-source-end="${end}"></a>`,
@@ -610,6 +630,22 @@ function renderScholarlyMarkdown(source: string, blockFrom: number, context: Ren
     : renderFigures(renderHeadingIdentifiers(html), blockFrom, state);
 }
 
+function renderTextCitation(
+  key: string,
+  offset: number,
+  end: number,
+  context: RenderContext,
+  citationsSink: string[],
+  withTitle: boolean,
+): string | undefined {
+  const citation = context.citations.get(key);
+  const status = citation ? undefined : context.citationStatuses.get(key);
+  if (!citation && !status) return undefined;
+  citationsSink.push(key);
+  const titleAttr = withTitle && citation ? ` title="${escapeHtml(displayText(citation.title ?? key))}"` : '';
+  return `<span class="citation citation-text" data-source-offset="${offset}" data-source-end="${end}"${titleAttr}>${citationItem(citation, key, citationLabel(citation, key, true), status)}</span>`;
+}
+
 function renderBracketCitation(
   body: string,
   offset: number,
@@ -617,11 +653,11 @@ function renderBracketCitation(
   context: RenderContext,
   withTitle: boolean,
 ): string {
-  const { citations, state } = context;
+  const { citations, citationStatuses, state } = context;
   const keys = [...body.matchAll(CITATION_KEYS)].map((item) => item[1]!);
   state.citations.push(...keys);
   const labels = keys.map((key) =>
-    citationAnchor(citations.get(key), key, citationLabel(citations.get(key), key, false)),
+    citationItem(citations.get(key), key, citationLabel(citations.get(key), key, false), citationStatuses.get(key)),
   );
   const title = withTitle
     ? keys
@@ -846,13 +882,9 @@ function renderTableInline(
       prepared += token(renderBracketCitation(groups.cites, offset, end, localContext, true), match[0]);
     } else if (groups.key !== undefined) {
       const key = groups.key;
-      const citation = context.citations.get(key);
-      if (citation) {
-        citations.push(key);
-        prepared += token(
-          `<span class="citation citation-text" data-source-offset="${offset}" data-source-end="${end}" title="${escapeHtml(displayText(citation.title ?? key))}">${citationAnchor(citation, key, citationLabel(citation, key, true))}</span>`,
-          match[0],
-        );
+      const rendered = renderTextCitation(key, offset, end, context, citations, true);
+      if (rendered) {
+        prepared += token(rendered, match[0]);
       } else if (CROSSREF_PREFIX.test(key)) {
         prepared += token(
           `<a class="crossref" data-xref="${encodeURIComponent(key)}" data-source-offset="${offset}" data-source-end="${end}"></a>`,
@@ -1014,8 +1046,26 @@ function citationLabel(citation: RenderCitation | undefined, key: string, textua
   return escapeHtml(citationTextLabel(citation, key, textual));
 }
 
-function citationAnchor(citation: RenderCitation | undefined, key: string, label: string): string {
-  const url = doiUrl(citation?.doi);
+function citationItem(
+  citation: RenderCitation | undefined,
+  key: string,
+  label: string,
+  status: RenderCitationStatus | undefined,
+): string {
+  if (citation) return citationAnchor(citation, key, label);
+  if (status?.state === 'pending') {
+    const title = status.message ?? `Looking up @${key}…`;
+    return `<span class="citation-pending" title="${escapeHtml(title)}">${label}</span>`;
+  }
+  if (status?.state === 'error') {
+    const title = status.message ?? `Could not resolve @${key}.`;
+    return `<span class="citation-error" title="${escapeHtml(title)}">${label}</span>`;
+  }
+  return `<span class="citation-unresolved" title="Citation @${escapeHtml(key)} was not found.">${label}</span>`;
+}
+
+function citationAnchor(citation: RenderCitation, key: string, label: string): string {
+  const url = doiUrl(citation.doi);
   const doiAttributes = url ? ` data-doi-url="${escapeHtml(url)}" title="Ctrl/Cmd-click to open DOI in a new tab"` : '';
   return `<a href="#ref-${escapeAttribute(key)}"${doiAttributes}>${label}</a>`;
 }

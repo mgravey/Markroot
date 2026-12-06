@@ -756,6 +756,9 @@ const previewStyle = `
   .equation-number { color: var(--muted); font-size: .86em; font-variant-numeric: tabular-nums; }
   math { font-size: 1.06em; }
   .citation a { color: var(--accent-strong); text-decoration: none; border-bottom: 1px dotted currentColor; }
+  .citation-pending { color: var(--orange); background: color-mix(in srgb, var(--orange) 12%, transparent); border-bottom: 1px dotted currentColor; border-radius: .16em; padding-inline: .14em; }
+  .citation-error { color: var(--danger); background: var(--danger-soft); text-decoration: underline wavy currentColor; text-underline-offset: .14em; border-radius: .16em; padding-inline: .14em; }
+  .citation-unresolved { color: var(--danger); border-bottom: 1px dotted currentColor; }
   .doi-link { overflow-wrap: anywhere; font-size: .86em; }
   .references { margin-top: 3em; padding-top: 1em; border-top: 1px solid var(--line); }
   .references.references-explicit { margin-top: 0; padding-top: 0; border-top: 0; }

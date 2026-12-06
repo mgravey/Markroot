@@ -598,4 +598,45 @@ describe('title block', () => {
     const html = header((await render('---\ntitle: "<script>alert(1)</script> & co"\n---\n\nBody\n')).html);
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt; &amp; co');
   });
+
+  it('renders pending, errored, and unresolved citations distinctly and updates cached blocks on status changes', async () => {
+    const engine = new BasicDocumentEngine();
+    const source =
+      'Mixed [@doe2026; @doi:10.1000/pending; @doi:10.1000/bad; @missing]. Narrative @doi:10.1000/pending and @doi:10.1000/bad.\n';
+    const snapshot = new DocumentSession(workspacePath('paper.md'), source).snapshot();
+    const citations = [{ key: 'doe2026', author: 'Doe, Jane', year: '2026', title: 'Local paper' }];
+
+    const pendingStatuses = new Map([
+      ['doi:10.1000/pending', { state: 'pending' as const, message: 'Looking up @doi:10.1000/pending on doi.org…' }],
+      ['doi:10.1000/bad', { state: 'error' as const, message: 'No record found for @doi:10.1000/bad.' }],
+    ]);
+    const first = await engine.render({ snapshot, citations, citationStatuses: pendingStatuses });
+    expect(first.html).toContain('<a href="#ref-doe2026">Doe, 2026</a>');
+    expect(first.html).toContain(
+      '<span class="citation-pending" title="Looking up @doi:10.1000/pending on doi.org…">doi:10.1000/pending</span>',
+    );
+    expect(first.html).toContain(
+      '<span class="citation-error" title="No record found for @doi:10.1000/bad.">doi:10.1000/bad</span>',
+    );
+    expect(first.html).toContain(
+      '<span class="citation-unresolved" title="Citation @missing was not found.">missing</span>',
+    );
+    expect(first.html).toMatch(/Narrative <span class="citation citation-text"[^>]*><span class="citation-pending"/);
+    expect(first.html).toMatch(/and <span class="citation citation-text"[^>]*><span class="citation-error"/);
+    expect(first.unresolvedCitations).toEqual(['doi:10.1000/pending', 'doi:10.1000/bad', 'missing']);
+
+    // Once the pending DOI resolves, reusing the same engine invalidates the block cache and shows the resolved citation.
+    const nextCitations = [
+      ...citations,
+      { key: 'doi:10.1000/pending', author: 'Smith, Ada', year: '2024', title: 'Resolved' },
+    ];
+    const nextStatuses = new Map([
+      ['doi:10.1000/bad', { state: 'error' as const, message: 'No record found for @doi:10.1000/bad.' }],
+    ]);
+    const second = await engine.render({ snapshot, citations: nextCitations, citationStatuses: nextStatuses });
+    expect(second.html).toContain('<a href="#ref-doi:10.1000/pending">Smith, 2024</a>');
+    expect(second.html).toContain('<a href="#ref-doi:10.1000/pending">Smith (2024)</a>');
+    expect(second.html).not.toContain('citation-pending');
+    expect(second.html).toContain('citation-error');
+  });
 });

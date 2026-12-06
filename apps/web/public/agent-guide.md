@@ -254,8 +254,9 @@ When you know an identifier but have no BibTeX entry, cite it directly:
 ```
 
 Markroot fetches the metadata from doi.org, caches it in the browser and uses it in the preview and exports. Only the
-identifier is sent. The person can turn lookups off, so for a citation that must work offline, add a regular `.bib`
-entry and cite its key instead.
+identifier is sent. Uncached identifiers are looked up one at a time so doi.org does not rate-limit bursts; pending
+citations are highlighted in amber while being resolved and failed lookups are highlighted in red. The person can turn
+lookups off, so for a citation that must work offline, add a regular `.bib` entry and cite its key instead.
 
 ### Placing the bibliography
 

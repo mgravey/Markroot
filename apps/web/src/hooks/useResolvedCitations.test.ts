@@ -84,4 +84,120 @@ it('prefers project records, reports missing identifiers, and does nothing when 
   await settle();
   expect(off.resolve).not.toHaveBeenCalled();
   expect(hook.current.citations).toEqual([]);
+  expect(hook.current.statuses.size).toBe(0);
+});
+
+it('resolves uncached citations sequentially, exposes pending/error statuses progressively, and retries failed ones', async () => {
+  const pendingResolvers = new Map<string, (value: { bibtex?: string; warning?: string }) => void>();
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const clearFailures = vi.fn();
+  const resolver = {
+    id: 'staged',
+    clearFailures,
+    resolve: vi.fn(async (request: CitationRequest) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      const outcome = await new Promise<{ bibtex?: string; warning?: string }>((resolve) => {
+        pendingResolvers.set(`${request.kind}:${request.value}`, resolve);
+      });
+      inFlight -= 1;
+      return { request, ...outcome };
+    }),
+  } satisfies CitationResolver;
+
+  const setNotice = vi.fn();
+  const hook = mountHook(useResolvedCitations, {
+    source: '[@doi:10.1000/first] [@doi:10.1000/second]',
+    local: [],
+    enabled: true,
+    setNotice,
+    resolver,
+    debounceMs: 0,
+  });
+  unmount = hook.unmount;
+
+  // Before resolution starts, both keys are marked pending.
+  expect(hook.current.pendingCount).toBe(2);
+  expect(hook.current.failedCount).toBe(0);
+  expect(hook.current.statuses.get('doi:10.1000/first')?.state).toBe('pending');
+  expect(hook.current.statuses.get('doi:10.1000/second')?.state).toBe('pending');
+
+  await settle();
+  // Only the first request has been started; the second waits its turn.
+  expect(resolver.resolve).toHaveBeenCalledTimes(1);
+  expect(maxInFlight).toBe(1);
+  expect(hook.current.progress).toEqual({ completed: 0, total: 2 });
+
+  // Finish the first citation: it updates live while the second starts.
+  await act(async () => {
+    pendingResolvers.get('doi:10.1000/first')!({ bibtex: '@article{a, title={First}, year={2021}}' });
+  });
+  await settle();
+  expect(hook.current.citations.map((c) => c.key)).toEqual(['doi:10.1000/first']);
+  expect(hook.current.statuses.has('doi:10.1000/first')).toBe(false);
+  expect(hook.current.statuses.get('doi:10.1000/second')?.state).toBe('pending');
+  expect(hook.current.pendingCount).toBe(1);
+  expect(resolver.resolve).toHaveBeenCalledTimes(2);
+  expect(maxInFlight).toBe(1);
+
+  // Fail the second citation: it turns into error status and notifies once at the end.
+  await act(async () => {
+    pendingResolvers.get('doi:10.1000/second')!({ warning: 'Could not reach doi.org to look up @doi:10.1000/second.' });
+  });
+  await settle();
+  expect(hook.current.pendingCount).toBe(0);
+  expect(hook.current.failedCount).toBe(1);
+  expect(hook.current.statuses.get('doi:10.1000/second')).toEqual({
+    state: 'error',
+    message: 'Could not reach doi.org to look up @doi:10.1000/second.',
+  });
+  expect(setNotice).toHaveBeenCalledWith('Could not reach doi.org to look up @doi:10.1000/second.');
+
+  // Clicking retry clears failures and re-requests only the failed key.
+  act(() => {
+    hook.current.retryFailed();
+  });
+  expect(clearFailures).toHaveBeenCalledOnce();
+  expect(hook.current.pendingCount).toBe(1);
+  expect(hook.current.failedCount).toBe(0);
+  expect(hook.current.statuses.get('doi:10.1000/second')?.state).toBe('pending');
+
+  await settle();
+  expect(resolver.resolve).toHaveBeenCalledTimes(3);
+  await act(async () => {
+    pendingResolvers.get('doi:10.1000/second')!({ bibtex: '@article{b, title={Second}, year={2022}}' });
+  });
+  await settle();
+  expect(hook.current.citations.map((c) => c.key)).toEqual(['doi:10.1000/first', 'doi:10.1000/second']);
+  expect(hook.current.statuses.size).toBe(0);
+  expect(hook.current.pendingCount).toBe(0);
+  expect(hook.current.failedCount).toBe(0);
+});
+
+it('loads cached citations immediately without waiting for the network debounce', async () => {
+  const resolver = {
+    id: 'cached',
+    cached: vi.fn(async (request: CitationRequest) =>
+      request.value === '10.1000/cached' ? '@article{c, title={Cached}, year={2020}}' : undefined,
+    ),
+    resolve: vi.fn(async (request: CitationRequest) => ({
+      request,
+      bibtex: '@article{n, title={Net}, year={2023}}',
+    })),
+  } satisfies CitationResolver;
+
+  const hook = mountHook(useResolvedCitations, {
+    source: '[@doi:10.1000/cached]',
+    local: [],
+    enabled: true,
+    setNotice: vi.fn(),
+    resolver,
+    debounceMs: 60_000,
+  });
+  unmount = hook.unmount;
+  await settle();
+  expect(hook.current.citations.map((c) => c.key)).toEqual(['doi:10.1000/cached']);
+  expect(hook.current.statuses.size).toBe(0);
+  expect(resolver.resolve).not.toHaveBeenCalled();
 });
