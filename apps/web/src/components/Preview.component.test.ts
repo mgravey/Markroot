@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSelector, locateComments, type CommentThread } from '@markroot/comments';
 import { workspacePath } from '@markroot/core';
 import { DocumentSession, type DocumentBlock } from '@markroot/document';
+import { PairedPointerStore } from '../hooks/pointer-store.js';
 import { Preview } from './Preview.js';
 
 type Props = ComponentProps<typeof Preview>;
@@ -350,5 +351,93 @@ describe('Preview', () => {
     scroll();
     advance(16);
     expect(onScroll).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws mirror caret, mirror selection, and ghost pointer from PairedPointerStore and publishes click/hover', () => {
+    const pointerStore = new PairedPointerStore();
+    const from = source.indexOf('careful');
+    const to = from + 'careful'.length;
+    const { shadow } = mount({
+      html: paragraph(
+        result,
+        `A <strong data-source-offset="${from}" data-source-end="${to}">careful</strong> result.`,
+      ),
+      pointerStore,
+      pairedPointerEnabled: true,
+    });
+    const word = shadow.querySelector<HTMLElement>('strong')!;
+    stubRangeGeometry(new DOMRect(24, 42, 48, 16));
+    vi.spyOn(word, 'getClientRects').mockReturnValue([new DOMRect(24, 42, 48, 16)] as unknown as DOMRectList);
+    vi.spyOn(word, 'getBoundingClientRect').mockReturnValue(new DOMRect(24, 42, 48, 16));
+
+    act(() => {
+      pointerStore.setSelection({ origin: 'source', range: { from, to: from } });
+    });
+    expect(shadow.querySelector('.paired-caret-bar')).not.toBeNull();
+
+    act(() => {
+      pointerStore.setSelection({ origin: 'source', range: { from, to } });
+    });
+    expect(shadow.querySelectorAll('.paired-selection-highlight').length).toBeGreaterThan(0);
+
+    act(() => {
+      pointerStore.setHover({ origin: 'source', offset: from, range: { from, to } });
+    });
+    const ghost = shadow.querySelector<HTMLElement>('.paired-ghost-pointer');
+    expect(ghost?.dataset.visible).toBe('true');
+
+    act(() => {
+      pointerStore.clearHover('source');
+    });
+    expect(ghost?.dataset.visible).toBe('false');
+
+    // Single click publishes immediate preview selection + click pulse to PairedPointerStore before focus delay
+    click(word);
+    expect(pointerStore.get().selection).toEqual({ origin: 'preview', range: { from, to }, pulse: 1 });
+  });
+
+  it('patches only the edited section in place and maps words inside figure captions', () => {
+    const docSource = 'First paragraph.\n\n![A detailed caption here.](fig.png)\n';
+    const docBlocks = new DocumentSession(path, docSource).snapshot().blocks;
+    const [pBlock, figBlock] = [docBlocks[0]!, docBlocks[1]!];
+    const capFrom = docSource.indexOf('A detailed caption here.');
+    const capTo = capFrom + 'A detailed caption here.'.length;
+    const pointerStore = new PairedPointerStore();
+    const section = (block: DocumentBlock, body: string) =>
+      `<section class="mr-block mr-${block.kind}" data-block-id="${block.id}" data-source-from="${block.from}" data-source-to="${block.to}">${body}</section>`;
+    const figureHtml = (offsetShift: number) =>
+      `<figure id="fig-1" data-source-offset="${figBlock.from + offsetShift}"><img src="fig.png" alt="A detailed caption here." data-source-offset="${figBlock.from + offsetShift}" data-source-end="${figBlock.to + offsetShift}"><figcaption data-caption-from="${capFrom + offsetShift}" data-caption-to="${capTo + offsetShift}"><span class="figure-label">Figure 1.</span> A detailed caption here.</figcaption></figure>`;
+
+    const { shadow, render } = mount({
+      blocks: docBlocks,
+      html: `${section(pBlock, '<p>First paragraph.</p>')}\n${section(figBlock, figureHtml(0))}`,
+      pointerStore,
+      pairedPointerEnabled: true,
+    });
+    const originalFigSection = shadow.querySelector(`[data-block-id="${figBlock.id}"]`)!;
+
+    // Edit only the first paragraph (adds 5 chars) -> second section DOM node is reused in place with shifted offsets.
+    const editedSource = 'First extra paragraph.\n\n![A detailed caption here.](fig.png)\n';
+    const editedBlocks = new DocumentSession(path, editedSource).snapshot().blocks;
+    const [pEdited, figEdited] = [editedBlocks[0]!, editedBlocks[1]!];
+    const delta = figEdited.from - figBlock.from;
+    render({
+      blocks: editedBlocks,
+      html: `${section(pEdited, '<p>First extra paragraph.</p>')}\n${section(figEdited, figureHtml(delta))}`,
+    });
+    const patchedFigSection = shadow.querySelector(`[data-block-id="${figEdited.id}"]`)!;
+    expect(patchedFigSection).toBe(originalFigSection);
+    expect(Number(patchedFigSection.getAttribute('data-source-from'))).toBe(figEdited.from);
+    expect(Number(patchedFigSection.querySelector('figcaption')?.getAttribute('data-caption-from'))).toBe(
+      capFrom + delta,
+    );
+
+    // Source cursor inside the caption maps directly to the mirrored caret inside <figcaption>.
+    stubRangeGeometry(new DOMRect(12, 64, 42, 16));
+    const captionWordOffset = editedSource.indexOf('detailed');
+    act(() => {
+      pointerStore.setSelection({ origin: 'source', range: { from: captionWordOffset, to: captionWordOffset } });
+    });
+    expect(shadow.querySelector('.paired-caret-bar')).not.toBeNull();
   });
 });

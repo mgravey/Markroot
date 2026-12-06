@@ -3,6 +3,7 @@ import type { SourceRange } from '@markroot/core';
 import type { DocumentOutlineItem } from '@markroot/rendering';
 import { mapReviewCompareOffset, mapReviewCurrentOffset, type ReviewDraft } from '@markroot/review';
 import { blockProgress } from '../components/scroll-sync.js';
+import type { PairedPointerStore } from './pointer-store.js';
 import type { ScrollStore } from './scroll-store.js';
 import { useEvent } from './useEvent.js';
 
@@ -11,6 +12,7 @@ interface Options {
   review: ReviewDraft | undefined;
   reviewPreviewSnapshot: DocumentSnapshot | undefined;
   scroll: ScrollStore;
+  pointerStore?: PairedPointerStore | undefined;
   setSelection(range: SourceRange): void;
   setSourceCursorTarget(offset: number | undefined): void;
   setRightMode(mode: 'preview'): void;
@@ -27,6 +29,7 @@ export function usePaneNavigation({
   review,
   reviewPreviewSnapshot,
   scroll,
+  pointerStore,
   setSelection,
   setSourceCursorTarget,
   setRightMode,
@@ -34,6 +37,7 @@ export function usePaneNavigation({
 }: Options) {
   const selectSource = useEvent((range: SourceRange) => {
     setSelection(range);
+    pointerStore?.setSelection({ origin: 'source', range });
     setSourceCursorTarget(undefined);
     const draft = review;
     const navigationSnapshot = draft ? reviewPreviewSnapshot : snapshot;
@@ -71,6 +75,7 @@ export function usePaneNavigation({
       ? { from: mapReviewCompareOffset(draft, range.from), to: mapReviewCompareOffset(draft, range.to) }
       : range;
     setSelection(currentRange);
+    pointerStore?.setSelection({ origin: 'preview', range: currentRange });
     setSourceCursorTarget(undefined);
     const navigationSnapshot = draft ? reviewPreviewSnapshot : snapshot;
     const block = navigationSnapshot ? documentBlockAt(navigationSnapshot.blocks, range.from) : undefined;

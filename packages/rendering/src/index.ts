@@ -269,8 +269,8 @@ function identifiersStillResolve(ids: BlockRender['ids'], used: ReadonlySet<stri
 function shiftSourceOffsets(html: string, from: number): string {
   return from
     ? html.replace(
-        / data-source-offset="(\d+)"/g,
-        (_whole, offset: string) => ` data-source-offset="${Number(offset) + from}"`,
+        / (data-(?:source-offset|source-end|caption-from|caption-to))="(\d+)"/g,
+        (_whole, attribute: string, offset: string) => ` ${attribute}="${Number(offset) + from}"`,
       )
     : html;
 }
@@ -303,12 +303,13 @@ function resolveLegacyHeadingAliases(
 /** Cross-references are resolved after all blocks render, from the numbers the renderer actually assigned. */
 function resolveCrossReferences(html: string, labels: ReadonlyMap<string, string>): string {
   return html.replace(
-    /<a class="crossref" data-xref="([^"]*)" data-source-offset="(\d+)"><\/a>/g,
-    (_whole, encoded: string, offset: string) => {
+    /<a class="crossref" data-xref="([^"]*)" data-source-offset="(\d+)"(?: data-source-end="(\d+)")?><\/a>/g,
+    (_whole, encoded: string, offset: string, end?: string) => {
       const key = decodeURIComponent(encoded);
       const label = labels.get(key);
+      const endAttr = end ? ` data-source-end="${end}"` : '';
       return label
-        ? `<a class="crossref" href="#${escapeAttribute(key)}" data-source-offset="${offset}">${escapeHtml(label)}</a>`
+        ? `<a class="crossref" href="#${escapeAttribute(key)}" data-source-offset="${offset}"${endAttr}>${escapeHtml(label)}</a>`
         : escapeHtml(`@${key}`);
     },
   );
@@ -378,11 +379,18 @@ function renderChunk(source: string, from: number, context: RenderContext): stri
     state.figure += 1;
     const id = uniqueIdentifier(label, state);
     state.labels.push([id, `Figure ${state.figure}`]);
+    const captionIndex = chunk.caption ? source.indexOf(chunk.caption) : -1;
+    const captionBase = captionIndex >= 0 ? from + captionIndex : from;
+    const captionRangeAttr =
+      chunk.caption && captionIndex >= 0
+        ? ` data-caption-from="${captionBase}" data-caption-to="${captionBase + chunk.caption.length}"`
+        : '';
     const caption = chunk.caption
-      ? renderCaptionInline(chunk.caption, from, context).replace(
-          / data-source-offset="\d+"/g,
-          ` data-source-offset="${from}"`,
-        )
+      ? captionIndex >= 0
+        ? renderCaptionInline(chunk.caption, captionBase, context)
+        : renderCaptionInline(chunk.caption, from, context)
+            .replace(/ data-source-offset="\d+"/g, ` data-source-offset="${from}"`)
+            .replace(/ data-source-end="\d+"/g, '')
       : chunk.computedCaption
         ? '<span class="computed-caption">Caption computed by code (not executed)</span>'
         : '';
@@ -398,9 +406,9 @@ function renderChunk(source: string, from: number, context: RenderContext): stri
         ? ` data-figure-width="${options['out-width']}"`
         : '';
     const image = chunk.image
-      ? `<img src="${escapeHtml(chunk.image.reference)}" alt="${escapeHtml(stripInlineMarkup(chunk.caption ?? label))}"${width}>`
+      ? `<img src="${escapeHtml(chunk.image.reference)}" alt="${escapeHtml(stripInlineMarkup(chunk.caption ?? label))}" data-source-offset="${from}"${width}>`
       : '<div class="chunk-figure-placeholder">Figure produced by code (not executed)</div>';
-    return `${sourceHtml}<figure id="${escapeAttribute(id)}" data-source-offset="${from}">${image}<figcaption><span class="figure-label">Figure ${state.figure}.</span>${caption ? ` ${caption}` : ''}</figcaption></figure>`;
+    return `${sourceHtml}<figure id="${escapeAttribute(id)}" data-source-offset="${from}">${image}<figcaption${captionRangeAttr}><span class="figure-label">Figure ${state.figure}.</span>${caption ? ` ${caption}` : ''}</figcaption></figure>`;
   }
   // Labels signal intentional output, except conventional setup/configuration chunks.
   const outputIntent =
@@ -412,14 +420,14 @@ function renderChunk(source: string, from: number, context: RenderContext): stri
     : `<p class="chunk-output-placeholder">Output of chunk${label ? ` ‘${escapeHtml(label)}’` : ''} is not available — code is not executed</p>`;
 }
 
-function renderCaptionReference(key: string, offset: number, context: RenderContext): string | undefined {
+function renderCaptionReference(key: string, offset: number, end: number, context: RenderContext): string | undefined {
   const citation = context.citations.get(key);
   if (citation) {
     context.state.citations.push(key);
-    return `<span class="citation citation-text" data-source-offset="${offset}">${citationAnchor(citation, key, citationLabel(citation, key, true))}</span>`;
+    return `<span class="citation citation-text" data-source-offset="${offset}" data-source-end="${end}">${citationAnchor(citation, key, citationLabel(citation, key, true))}</span>`;
   }
   return CROSSREF_PREFIX.test(key)
-    ? `<a class="crossref" data-xref="${encodeURIComponent(key)}" data-source-offset="${offset}"></a>`
+    ? `<a class="crossref" data-xref="${encodeURIComponent(key)}" data-source-offset="${offset}" data-source-end="${end}"></a>`
     : undefined;
 }
 
@@ -458,8 +466,16 @@ function renderDiv(source: string, from: number, context: RenderContext): string
         }),
       )
       .join('');
-    const caption = renderCaptionInline(captionSource, from + opening.length + (captionBlock?.from ?? 0), context);
-    return `<figure id="${escapeAttribute(id)}" data-source-offset="${from}">${content}<figcaption><span class="figure-label">Figure ${number}.</span>${caption ? ` ${caption}` : ''}</figcaption></figure>`;
+    const attrCaption = attributes.values.get('fig-cap');
+    const captionFrom =
+      attrCaption !== undefined
+        ? from + Math.max(0, opening.indexOf(attrCaption))
+        : from + opening.length + (captionBlock?.from ?? 0);
+    const captionTo = captionFrom + captionSource.length;
+    const captionRangeAttr =
+      captionSource.length > 0 ? ` data-caption-from="${captionFrom}" data-caption-to="${captionTo}"` : '';
+    const caption = renderCaptionInline(captionSource, captionFrom, context);
+    return `<figure id="${escapeAttribute(id)}" data-source-offset="${from}">${content}<figcaption${captionRangeAttr}><span class="figure-label">Figure ${number}.</span>${caption ? ` ${caption}` : ''}</figcaption></figure>`;
   }
   const content = blocks
     .map((block) =>
@@ -486,6 +502,7 @@ function renderScholarlyMarkdown(source: string, blockFrom: number, context: Ren
     cursor = match.index + match[0].length;
     const groups = match.groups!;
     const offset = blockFrom + match.index;
+    const end = offset + match[0].length;
     if (groups.alt !== undefined) {
       if (context.figureBody && !parsePandocAttributes(groups.attrs).id) {
         const attrs = parsePandocAttributes(groups.attrs);
@@ -494,7 +511,7 @@ function renderScholarlyMarkdown(source: string, blockFrom: number, context: Ren
           ? ` data-figure-width="${escapeHtml(attrs.values.get('width')!)}"`
           : '';
         prepared += token(
-          `<img src="${escapeHtml(unwrapReference(groups.src!))}" alt="${escapeHtml(attrs.values.get('fig-alt') ?? stripInlineMarkup(groups.alt))}" data-source-offset="${offset}"${width}${title}>`,
+          `<img src="${escapeHtml(unwrapReference(groups.src!))}" alt="${escapeHtml(attrs.values.get('fig-alt') ?? stripInlineMarkup(groups.alt))}" data-source-offset="${offset}" data-source-end="${end}"${width}${title}>`,
           match[0],
         );
         continue;
@@ -515,7 +532,9 @@ function renderScholarlyMarkdown(source: string, blockFrom: number, context: Ren
         label: figureLabel,
         number: String(state.figure),
       });
-      const caption = renderCaptionInline(groups.alt, offset + 2, context);
+      const captionFrom = offset + 2;
+      const captionTo = captionFrom + groups.alt.length;
+      const caption = renderCaptionInline(groups.alt, captionFrom, context);
       const title = groups.title ? `title="${escapeHtml(groups.title)}"` : '';
       const alignment = figureAlignment(attributes.values.get('fig-align'));
       const captionLocation = attributes.values.get('fig-cap-location') === 'top' ? 'top' : 'bottom';
@@ -523,6 +542,8 @@ function renderScholarlyMarkdown(source: string, blockFrom: number, context: Ren
       const imageAttributes = [
         `src="${escapeHtml(unwrapReference(groups.src!))}"`,
         `alt="${escapeHtml(attributes.values.get('fig-alt') ?? stripInlineMarkup(groups.alt))}"`,
+        `data-source-offset="${offset}"`,
+        `data-source-end="${end}"`,
         title,
         safeCssLength(attributes.values.get('width'))
           ? `data-figure-width="${escapeHtml(attributes.values.get('width')!)}"`
@@ -534,7 +555,9 @@ function renderScholarlyMarkdown(source: string, blockFrom: number, context: Ren
         .filter(Boolean)
         .join(' ');
       const image = `<img ${imageAttributes}>`;
-      const figureCaption = `<figcaption><span class="figure-label">Figure ${state.figure}.</span>${caption ? ` ${caption}` : ''}</figcaption>`;
+      const captionRangeAttr =
+        groups.alt.length > 0 ? ` data-caption-from="${captionFrom}" data-caption-to="${captionTo}"` : '';
+      const figureCaption = `<figcaption${captionRangeAttr}><span class="figure-label">Figure ${state.figure}.</span>${caption ? ` ${caption}` : ''}</figcaption>`;
       const content = captionLocation === 'top' ? `${figureCaption}${image}` : `${image}${figureCaption}`;
       prepared += token(
         `<figure id="${escapeAttribute(figureId)}"${figureClass} data-source-offset="${offset}" data-caption-location="${captionLocation}">${content}</figure>`,
@@ -545,28 +568,28 @@ function renderScholarlyMarkdown(source: string, blockFrom: number, context: Ren
       const id = groups.eqid ? uniqueIdentifier(groups.eqid, state) : undefined;
       if (id && CROSSREF_PREFIX.test(groups.eqid!)) state.labels.push([id, `Equation ${state.equation}`]);
       prepared += token(
-        `<span class="math-display"${id ? ` id="${escapeAttribute(id)}"` : ''} data-source-offset="${offset}">${renderMath(groups.display.trim(), true)}<span class="equation-number">(${state.equation})</span></span>`,
+        `<span class="math-display"${id ? ` id="${escapeAttribute(id)}"` : ''} data-source-offset="${offset}" data-source-end="${end}">${renderMath(groups.display.trim(), true)}<span class="equation-number">(${state.equation})</span></span>`,
         match[0],
       );
     } else if (groups.math !== undefined) {
       prepared += token(
-        `<span class="math-inline" data-source-offset="${offset}">${renderMath(groups.math, false)}</span>`,
+        `<span class="math-inline" data-source-offset="${offset}" data-source-end="${end}">${renderMath(groups.math, false)}</span>`,
         match[0],
       );
     } else if (groups.cites !== undefined) {
-      prepared += token(renderBracketCitation(groups.cites, offset, context, true), match[0]);
+      prepared += token(renderBracketCitation(groups.cites, offset, end, context, true), match[0]);
     } else if (groups.key !== undefined) {
       const key = groups.key;
       const citation = citations.get(key);
       if (citation) {
         state.citations.push(key);
         prepared += token(
-          `<span class="citation citation-text" data-source-offset="${offset}" title="${escapeHtml(displayText(citation.title ?? key))}">${citationAnchor(citation, key, citationLabel(citation, key, true))}</span>`,
+          `<span class="citation citation-text" data-source-offset="${offset}" data-source-end="${end}" title="${escapeHtml(displayText(citation.title ?? key))}">${citationAnchor(citation, key, citationLabel(citation, key, true))}</span>`,
           match[0],
         );
       } else if (CROSSREF_PREFIX.test(key))
         prepared += token(
-          `<a class="crossref" data-xref="${encodeURIComponent(key)}" data-source-offset="${offset}"></a>`,
+          `<a class="crossref" data-xref="${encodeURIComponent(key)}" data-source-offset="${offset}" data-source-end="${end}"></a>`,
           match[0],
         );
       else prepared += match[0];
@@ -582,7 +605,13 @@ function renderScholarlyMarkdown(source: string, blockFrom: number, context: Ren
     : renderFigures(renderHeadingIdentifiers(html), blockFrom, state);
 }
 
-function renderBracketCitation(body: string, offset: number, context: RenderContext, withTitle: boolean): string {
+function renderBracketCitation(
+  body: string,
+  offset: number,
+  end: number,
+  context: RenderContext,
+  withTitle: boolean,
+): string {
   const { citations, state } = context;
   const keys = [...body.matchAll(CITATION_KEYS)].map((item) => item[1]!);
   state.citations.push(...keys);
@@ -595,7 +624,7 @@ function renderBracketCitation(body: string, offset: number, context: RenderCont
         .filter(Boolean)
         .join('; ')
     : '';
-  return `<span class="citation" data-source-offset="${offset}"${title ? ` title="${escapeHtml(title)}"` : ''}>(${labels.join('; ')})</span>`;
+  return `<span class="citation" data-source-offset="${offset}" data-source-end="${end}"${title ? ` title="${escapeHtml(title)}"` : ''}>(${labels.join('; ')})</span>`;
 }
 
 function renderCaptionInline(source: string, sourceFrom: number, context: RenderContext): string {
@@ -603,13 +632,15 @@ function renderCaptionInline(source: string, sourceFrom: number, context: Render
   const prepared = source.replace(CAPTION_PATTERN, (whole: string, ...args: unknown[]) => {
     const groups = args.at(-1) as Record<string, string | undefined>;
     const offset = args.at(-3) as number;
+    const from = sourceFrom + offset;
+    const end = from + whole.length;
     const html =
       groups.math !== undefined
-        ? `<span class="math-inline" data-source-offset="${sourceFrom + offset}">${renderMath(groups.math, false)}</span>`
+        ? `<span class="math-inline" data-source-offset="${from}" data-source-end="${end}">${renderMath(groups.math, false)}</span>`
         : groups.cites !== undefined
-          ? renderBracketCitation(groups.cites, sourceFrom + offset, context, false)
+          ? renderBracketCitation(groups.cites, from, end, context, false)
           : groups.key !== undefined
-            ? renderCaptionReference(groups.key, sourceFrom + offset, context)
+            ? renderCaptionReference(groups.key, from, end, context)
             : undefined;
     return html === undefined ? whole : `\ue000${tokens.push({ html, raw: whole }) - 1}\ue001`;
   });
@@ -718,11 +749,15 @@ function renderTableBlock(source: string, blockFrom: number, context: RenderCont
   const fallbackLabel = tableHeaderLabel(lines[0] ?? '') || `Table ${state.table}`;
   const label = stripInlineMarkup(captionSource) || fallbackLabel;
   state.outline.push({ id: tableId, from: blockFrom, kind: 'table', label, number: String(state.table) });
-  const caption = captionSource
-    ? ` ${renderCaptionInline(captionSource, blockFrom + source.lastIndexOf(captionSource), context)}`
-    : '';
+  const captionIndex = captionSource ? source.lastIndexOf(captionSource) : -1;
+  const captionFrom = captionIndex >= 0 ? blockFrom + captionIndex : blockFrom;
+  const captionRangeAttr =
+    captionSource && captionIndex >= 0
+      ? ` data-caption-from="${captionFrom}" data-caption-to="${captionFrom + captionSource.length}"`
+      : '';
+  const caption = captionSource ? ` ${renderCaptionInline(captionSource, captionFrom, context)}` : '';
   tableHtml = tableHtml.trim();
-  return `<figure class="table-figure" id="${escapeAttribute(tableId)}" data-source-offset="${blockFrom}"><figcaption><span class="table-label">Table ${state.table}.</span>${caption}</figcaption><div class="table-scroll">${tableHtml}</div></figure>`;
+  return `<figure class="table-figure" id="${escapeAttribute(tableId)}" data-source-offset="${blockFrom}"><figcaption${captionRangeAttr}><span class="table-label">Table ${state.table}.</span>${caption}</figcaption><div class="table-scroll">${tableHtml}</div></figure>`;
 }
 
 function renderFigures(html: string, blockFrom: number, state: ScholarlyState): string {

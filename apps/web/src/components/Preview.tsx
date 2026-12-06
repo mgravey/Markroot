@@ -4,15 +4,15 @@ import type { SourceRange } from '@markroot/core';
 import { documentBlockAt, type DocumentBlock } from '@markroot/document';
 import { blockProgress, isScrollKey, ScrollIntentGate, viewportCenter } from './scroll-sync.js';
 import { centerPoint, fontStack, isHtmlElement, revealPoint, type ViewerFont } from './dom-utils.js';
+import { alignedRenderedToSource, alignedSourceToRendered, wordRangeAtOffset } from './inline-source-map.js';
 import {
   decodeFragment,
-  mapRenderedOffset,
-  mapSourceOffset,
   opensExternalPage,
   protectLocalObjectUrls,
   resolveWorkspaceLink,
   trustedDoiUrl,
 } from './preview-utils.js';
+import type { PairedPointerStore } from '../hooks/pointer-store.js';
 import { replaceBlockedImages, sanitizePreviewHtml } from './preview-sanitize.js';
 import { applyRenderedTrackChanges, type RenderedReviewChange } from '../rendered-track-changes.js';
 
@@ -44,6 +44,10 @@ interface Props {
   onScroll(id: string, progress: number): void;
   documentPath?: string | undefined;
   onOpenWorkspaceLink?(path: string, fragment?: string): void;
+  pointerStore?: PairedPointerStore | undefined;
+  pairedPointerEnabled?: boolean | undefined;
+  mapSourceToPreviewOffset?: ((offset: number) => number) | undefined;
+  mapPreviewToSourceOffset?: ((offset: number) => number) | undefined;
 }
 
 export function Preview({
@@ -74,6 +78,10 @@ export function Preview({
   onScroll,
   documentPath,
   onOpenWorkspaceLink,
+  pointerStore,
+  pairedPointerEnabled = false,
+  mapSourceToPreviewOffset,
+  mapPreviewToSourceOffset,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const preservedSelection = useRef<Range | undefined>(undefined);
@@ -82,6 +90,18 @@ export function Preview({
     undefined,
   );
   const pendingNavigation = useRef<(() => void) | undefined>(undefined);
+  const hoverFrame = useRef(0);
+  const pendingHover = useRef<{ x: number; y: number } | undefined>(undefined);
+  const clickPulse = useRef(0);
+  const renderedSections = useRef<
+    | {
+        article: HTMLElement;
+        allowRemoteResources: boolean;
+        warningsKey: string;
+        sections: RenderedSectionRecord[];
+      }
+    | undefined
+  >(undefined);
   const appliedReviewDecisions = useRef<{ article?: HTMLElement; decisions: Map<string, string> }>({
     decisions: new Map(),
   });
@@ -89,25 +109,84 @@ export function Preview({
   const latestOnScroll = useRef(onScroll);
   const latestOnNavigate = useRef(onNavigate);
   const latestOnCommentActivate = useRef(onCommentActivate);
+  const latestBlocks = useRef(blocks);
+  const latestPointerStore = useRef(pointerStore);
+  const latestPairedPointerEnabled = useRef(pairedPointerEnabled);
+  const latestMapToPreview = useRef(mapSourceToPreviewOffset);
+  const latestMapToSource = useRef(mapPreviewToSourceOffset);
   latestOnScroll.current = onScroll;
   latestOnNavigate.current = onNavigate;
   latestOnCommentActivate.current = onCommentActivate;
+  latestBlocks.current = blocks;
+  latestPointerStore.current = pointerStore;
+  latestPairedPointerEnabled.current = pairedPointerEnabled;
+  latestMapToPreview.current = mapSourceToPreviewOffset;
+  latestMapToSource.current = mapPreviewToSourceOffset;
+  const toCanonicalOffset = (offset: number) => latestMapToSource.current?.(offset) ?? offset;
+  const toCanonicalRange = (range: SourceRange): SourceRange => {
+    const from = toCanonicalOffset(range.from);
+    const to = toCanonicalOffset(range.to);
+    return { from: Math.min(from, to), to: Math.max(from, to) };
+  };
   useEffect(() => {
+    const hostElement = host.current;
     return () => {
       pendingNavigation.current?.();
       pendingNavigation.current = undefined;
+      if (hoverFrame.current) {
+        const eventWindow = hostElement?.ownerDocument.defaultView ?? window;
+        eventWindow.cancelAnimationFrame(hoverFrame.current);
+        hoverFrame.current = 0;
+      }
     };
   }, []);
   useEffect(() => {
     if (!host.current) return;
     const ownerDocument = host.current.ownerDocument;
     const shadow = host.current.shadowRoot ?? host.current.attachShadow({ mode: 'open' });
+    const sanitizeOptions = { allowRemoteResources, baseUrl: ownerDocument.baseURI };
+    const warningsKey = warnings.join('\0');
+
+    if (isHtmlElement(shadow.host)) {
+      shadow.host.style.setProperty('--viewer-font', fontStack(fontFamily));
+      shadow.host.style.setProperty('--viewer-size', `${fontSize}px`);
+    }
+
+    const previous = renderedSections.current;
+    const nextSections = !trackChangesBaseHtml && !search ? splitTopLevelSections(html) : undefined;
+    if (
+      previous &&
+      previous.article.isConnected &&
+      shadow.contains(previous.article) &&
+      previous.allowRemoteResources === allowRemoteResources &&
+      previous.warningsKey === warningsKey &&
+      nextSections
+    ) {
+      previous.article.classList.toggle('justified', justified);
+      const patched = patchArticleSections(
+        previous.article,
+        previous.sections,
+        nextSections,
+        objectUrls,
+        sanitizeOptions,
+        activeBlock,
+      );
+      if (patched) {
+        renderedSections.current = {
+          article: previous.article,
+          allowRemoteResources,
+          warningsKey,
+          sections: patched,
+        };
+        return;
+      }
+    }
+
     const style = ownerDocument.createElement('style');
     style.textContent = previewStyle;
     const article = ownerDocument.createElement('article');
     article.classList.toggle('justified', justified);
     // Remote references are stripped during sanitization so no fetch can start before a post-pass sees the element.
-    const sanitizeOptions = { allowRemoteResources, baseUrl: ownerDocument.baseURI };
     article.innerHTML = sanitizePreviewHtml(protectLocalObjectUrls(html, objectUrls), sanitizeOptions);
     restoreLocalObjectUrls(article, objectUrls);
     secureLinks(article);
@@ -123,11 +202,24 @@ export function Preview({
     if (search) highlight(article, search, regularExpression);
     if (activeBlock)
       article.querySelector(`[data-block-id="${CSS.escape(activeBlock)}"]`)?.classList.add('active-block');
-    if (isHtmlElement(shadow.host)) {
-      shadow.host.style.setProperty('--viewer-font', fontStack(fontFamily));
-      shadow.host.style.setProperty('--viewer-size', `${fontSize}px`);
-    }
     shadow.replaceChildren(style, article);
+
+    if (nextSections) {
+      const domSections = [...article.children].filter(
+        (child): child is HTMLElement => isHtmlElement(child) && child.localName === 'section',
+      );
+      renderedSections.current =
+        domSections.length === nextSections.length
+          ? {
+              article,
+              allowRemoteResources,
+              warningsKey,
+              sections: nextSections.map((section, index) => ({ ...section, element: domSections[index]! })),
+            }
+          : undefined;
+    } else {
+      renderedSections.current = undefined;
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- The active-block effect updates selection separately; rebuilding HTML on navigation destroys native selections.
   }, [
     html,
@@ -142,6 +234,70 @@ export function Preview({
     trackChangesBaseHtml,
     reviewChanges,
   ]);
+  useEffect(() => {
+    const hostElement = host.current;
+    const shadow = hostElement?.shadowRoot;
+    const store = pointerStore;
+    if (!hostElement || !shadow || !store) return;
+    const mapOffset = (offset: number) => latestMapToPreview.current?.(offset) ?? offset;
+    const mapRange = (range: SourceRange): SourceRange => {
+      const from = mapOffset(range.from);
+      const to = mapOffset(range.to);
+      return { from: Math.min(from, to), to: Math.max(from, to) };
+    };
+    const draw = () => {
+      const state = store.get();
+      const currentBlocks = latestBlocks.current;
+      const sourceSel = state.selection?.origin === 'source' ? mapRange(state.selection.range) : undefined;
+      drawPairedCaretLayer(shadow, currentBlocks, sourceSel);
+      const sourceHover =
+        latestPairedPointerEnabled.current && state.hover?.origin === 'source'
+          ? {
+              offset: mapOffset(state.hover.offset),
+              range: state.hover.range ? mapRange(state.hover.range) : undefined,
+            }
+          : undefined;
+      drawPairedHoverLayer(shadow, currentBlocks, sourceHover);
+    };
+    draw();
+    const unsubscribe = store.subscribe(draw);
+    const eventWindow = hostElement.ownerDocument.defaultView;
+    const ResizeObserverClass = eventWindow?.ResizeObserver;
+    const observer = ResizeObserverClass ? new ResizeObserverClass(draw) : undefined;
+    observer?.observe(hostElement);
+    return () => {
+      unsubscribe();
+      observer?.disconnect();
+      shadow.querySelector('.paired-caret-layer')?.remove();
+      shadow.querySelector('.paired-hover-layer')?.remove();
+    };
+  }, [pointerStore, pairedPointerEnabled, html, blocks, fontFamily, fontSize, justified, trackChangesBaseHtml]);
+  useEffect(() => {
+    const hostElement = host.current;
+    const store = pointerStore;
+    if (!hostElement || !store) return;
+    const ownerDocument = hostElement.ownerDocument;
+    const eventWindow = ownerDocument.defaultView ?? window;
+    let selectionFrame = 0;
+    const onSelectionChange = () => {
+      if (selectionFrame) return;
+      selectionFrame = eventWindow.requestAnimationFrame(() => {
+        selectionFrame = 0;
+        const domRange = renderedSelectionRange(hostElement);
+        if (!domRange) return;
+        const sourceRange = renderedSourceRange(hostElement, latestBlocks.current, domRange);
+        if (!sourceRange) return;
+        const from = latestMapToSource.current?.(sourceRange.from) ?? sourceRange.from;
+        const to = latestMapToSource.current?.(sourceRange.to) ?? sourceRange.to;
+        store.setSelection({ origin: 'preview', range: { from: Math.min(from, to), to: Math.max(from, to) } });
+      });
+    };
+    ownerDocument.addEventListener('selectionchange', onSelectionChange);
+    return () => {
+      eventWindow.cancelAnimationFrame(selectionFrame);
+      ownerDocument.removeEventListener('selectionchange', onSelectionChange);
+    };
+  }, [pointerStore]);
   useEffect(() => {
     const article = host.current?.shadowRoot?.querySelector<HTMLElement>('article');
     if (!article || !reviewDecisions || !reviewChanges) return;
@@ -285,6 +441,7 @@ export function Preview({
     preservedSourceSelection.current = sourceRange;
     if (domRange) preservedSelection.current = domRange.cloneRange();
     if (host.current?.shadowRoot) drawPreservedSelection(host.current.shadowRoot, blocks, sourceRange);
+    latestPointerStore.current?.setSelection({ origin: 'preview', range: toCanonicalRange(sourceRange) });
     onSelect(sourceRange);
     if (domRange)
       host.current?.ownerDocument.defaultView?.requestAnimationFrame(() =>
@@ -302,6 +459,38 @@ export function Preview({
     <div
       className={`preview${comments?.threads.length ? ' has-comments' : ''}`}
       ref={host}
+      onPointerMove={(event) => {
+        if (!latestPairedPointerEnabled.current || !latestPointerStore.current || event.buttons !== 0) return;
+        pendingHover.current = { x: event.clientX, y: event.clientY };
+        if (hoverFrame.current) return;
+        const eventWindow = host.current?.ownerDocument.defaultView ?? window;
+        hoverFrame.current = eventWindow.requestAnimationFrame(() => {
+          hoverFrame.current = 0;
+          const point = pendingHover.current;
+          pendingHover.current = undefined;
+          const store = latestPointerStore.current;
+          if (!point || !store || !latestPairedPointerEnabled.current) return;
+          const hovered = fastHoverSourceAtPoint(host.current?.shadowRoot, latestBlocks.current, point.x, point.y);
+          if (!hovered) {
+            store.clearHover('preview');
+            return;
+          }
+          store.setHover({
+            origin: 'preview',
+            offset: toCanonicalOffset(hovered.offset),
+            range: hovered.range ? toCanonicalRange(hovered.range) : undefined,
+          });
+        });
+      }}
+      onPointerLeave={() => {
+        pendingHover.current = undefined;
+        if (hoverFrame.current) {
+          const eventWindow = host.current?.ownerDocument.defaultView ?? window;
+          eventWindow.cancelAnimationFrame(hoverFrame.current);
+          hoverFrame.current = 0;
+        }
+        latestPointerStore.current?.clearHover('preview');
+      }}
       onPointerDown={(event) => {
         cancelPendingNavigation();
         preservedSelection.current = undefined;
@@ -388,10 +577,9 @@ export function Preview({
           finishSelectionAfterBrowserDefault();
           return;
         }
-        const mapped = path.find(
-          (item): item is HTMLElement => isHtmlElement(item) && item.hasAttribute('data-source-offset'),
-        );
+        const mapped = path.find((item): item is HTMLElement => isHtmlElement(item) && isAtomicSourceElement(item));
         const exact = mapped?.dataset.sourceOffset ? Number(mapped.dataset.sourceOffset) : undefined;
+        const exactEnd = mapped?.dataset.sourceEnd ? Number(mapped.dataset.sourceEnd) : undefined;
         const sourceBlock = blocks.find((candidate) => candidate.id === block.dataset.blockId);
         const sourceOffset = Number.isFinite(exact)
           ? exact
@@ -399,6 +587,17 @@ export function Preview({
             ? sourceOffsetAtPoint(host.current?.shadowRoot, block, sourceBlock, event.clientX, event.clientY)
             : undefined;
         const blockId = block.dataset.blockId;
+        if (sourceOffset !== undefined && latestPointerStore.current) {
+          const canonicalFrom = toCanonicalOffset(sourceOffset);
+          const canonicalTo =
+            Number.isFinite(exactEnd) && exactEnd! > sourceOffset ? toCanonicalOffset(exactEnd!) : canonicalFrom;
+          clickPulse.current += 1;
+          latestPointerStore.current.setSelection({
+            origin: 'preview',
+            range: { from: Math.min(canonicalFrom, canonicalTo), to: Math.max(canonicalFrom, canonicalTo) },
+            pulse: clickPulse.current,
+          });
+        }
         const eventWindow = block.ownerDocument.defaultView ?? window;
         const timer = eventWindow.setTimeout(() => {
           pendingNavigation.current = undefined;
@@ -421,6 +620,17 @@ const previewStyle = `
   .comment-gutter { position: absolute; inset: 0 0 auto 0; pointer-events: none; font-family: 'Manrope', sans-serif; font-size: max(11px, .68em); line-height: 1.4; }
   .preserved-selection-layer { position: absolute; inset: 0 0 auto 0; pointer-events: none; }
   .preserved-selection-highlight { position: absolute; z-index: 1; border-radius: .18em; background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: inset 0 -.12em 0 color-mix(in srgb, var(--accent) 62%, transparent); }
+  .paired-caret-layer { position: absolute; inset: 0 0 auto 0; pointer-events: none; z-index: 4; }
+  .paired-selection-highlight { position: absolute; border-radius: .18em; background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: inset 0 -.12em 0 color-mix(in srgb, var(--accent) 70%, transparent); }
+  .paired-caret-word { position: absolute; border-radius: .16em; background: color-mix(in srgb, var(--accent) 11%, transparent); }
+  .paired-caret-bar { position: absolute; width: 2px; border-radius: 1px; background: var(--accent); box-shadow: 0 0 0 1px var(--surface-strong); }
+  .paired-caret-bar::before { content: ''; position: absolute; top: -3px; left: -2px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px var(--surface-strong); }
+  .paired-hover-layer { position: absolute; inset: 0 0 auto 0; pointer-events: none; z-index: 5; }
+  .paired-hover-highlight { position: absolute; border-radius: .16em; background: color-mix(in srgb, var(--orange) 15%, transparent); box-shadow: inset 0 -.1em 0 color-mix(in srgb, var(--orange) 80%, transparent); }
+  .paired-ghost-pointer { position: absolute; top: 0; left: 0; pointer-events: none; opacity: 0; transform: translate3d(var(--pointer-x, 0px), var(--pointer-y, 0px), 0); transition: transform 45ms linear, opacity 120ms ease; }
+  .paired-ghost-pointer[data-visible="true"] { opacity: 1; }
+  .paired-ghost-caret { display: block; width: 2px; height: var(--pointer-h, 18px); border-radius: 1px; background: var(--orange); box-shadow: 0 0 0 1px var(--surface-strong); }
+  .paired-ghost-arrow { position: absolute; top: calc(var(--pointer-h, 18px) - 2px); left: -1px; fill: var(--orange); stroke: var(--surface-strong); stroke-width: 1.5; stroke-linejoin: round; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .22)); }
   .comment-highlight { position: absolute; z-index: 1; border-radius: .18em; background: color-mix(in srgb, var(--accent) 13%, transparent); box-shadow: inset 0 -.1em 0 color-mix(in srgb, var(--accent) 48%, transparent); transition: background-color 120ms ease, box-shadow 120ms ease; }
   .comment-highlight.active, .comment-highlight.hovered { background: color-mix(in srgb, var(--accent) 30%, transparent); box-shadow: inset 0 -.14em 0 var(--accent); }
   .comment-card { position: absolute; z-index: 2; left: calc(100% + .65em); width: min(11em, 34%); padding: .7em .75em; pointer-events: auto; color: var(--ink); background: color-mix(in srgb, var(--surface-strong) 96%, transparent); border: max(1px, .07em) solid var(--line); border-left: .22em solid var(--accent); border-radius: .45em; box-shadow: 0 .3em 1.1em color-mix(in srgb, #000 12%, transparent); text-align: left; cursor: pointer; transition: border-color 120ms ease, box-shadow 120ms ease, transform 120ms ease; }
@@ -516,15 +726,274 @@ const previewStyle = `
   @media (max-width: 640px) { .figure-layout { grid-template-columns: 1fr !important; } }
 `;
 
-function sourceOffsetAtPoint(
-  shadow: ShadowRoot | null | undefined,
+const GENERATED_TEXT_SELECTOR =
+  'del.render-track-delete, .section-number, .figure-label, .table-label, .equation-number';
+const NON_ATOMIC_SOURCE_TAGS = new Set(['section', 'figure', 'figcaption', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
+
+interface ParsedSection {
+  readonly raw: string;
+  readonly key: string;
+  readonly baseFrom: number;
+  readonly normalized: string;
+}
+
+interface RenderedSectionRecord extends ParsedSection {
+  readonly element: HTMLElement;
+}
+
+interface TextMappingScope {
+  readonly root: HTMLElement;
+  readonly sourceFrom: number;
+  readonly sourceText: string;
+}
+
+function isAtomicSourceElement(element: HTMLElement): boolean {
+  return element.hasAttribute('data-source-offset') && !NON_ATOMIC_SOURCE_TAGS.has(element.localName);
+}
+
+function isIgnoredRenderedText(node: Text, ignoreDeleted = true): boolean {
+  const parent = node.parentElement;
+  if (!parent) return false;
+  if (ignoreDeleted && parent.closest(GENERATED_TEXT_SELECTOR)) return true;
+  return false;
+}
+
+function atomicSourceRange(element: Element | null, scopeRoot: HTMLElement): SourceRange | undefined {
+  let current = element?.closest<HTMLElement>('[data-source-offset][data-source-end]') ?? null;
+  while (current && current !== scopeRoot && scopeRoot.contains(current)) {
+    if (isAtomicSourceElement(current)) {
+      const from = Number(current.dataset.sourceOffset);
+      const to = Number(current.dataset.sourceEnd);
+      if (Number.isFinite(from) && Number.isFinite(to) && to > from) return { from, to };
+    }
+    current = current.parentElement?.closest<HTMLElement>('[data-source-offset][data-source-end]') ?? null;
+  }
+  return undefined;
+}
+
+function findAtomicElementForOffset(scopeRoot: HTMLElement, sourceOffset: number): HTMLElement | undefined {
+  let best: { element: HTMLElement; span: number } | undefined;
+  for (const element of scopeRoot.querySelectorAll<HTMLElement>('[data-source-offset][data-source-end]')) {
+    if (!isAtomicSourceElement(element)) continue;
+    const from = Number(element.dataset.sourceOffset);
+    const to = Number(element.dataset.sourceEnd);
+    if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) continue;
+    if (sourceOffset < from || sourceOffset > to) continue;
+    const span = to - from;
+    if (!best || span < best.span) best = { element, span };
+  }
+  return best?.element;
+}
+
+function mappingScopeFor(element: Element | null, blockElement: HTMLElement, block: DocumentBlock): TextMappingScope {
+  const caption = element?.closest<HTMLElement>('figcaption[data-caption-from][data-caption-to]');
+  if (caption && blockElement.contains(caption)) {
+    const from = Number(caption.dataset.captionFrom);
+    const to = Number(caption.dataset.captionTo);
+    if (Number.isFinite(from) && Number.isFinite(to) && to > from && from >= block.from && to <= block.to) {
+      return { root: caption, sourceFrom: from, sourceText: block.text.slice(from - block.from, to - block.from) };
+    }
+  }
+  return { root: blockElement, sourceFrom: block.from, sourceText: block.text };
+}
+
+function findCaptionScopeForOffset(
   blockElement: HTMLElement,
   block: DocumentBlock,
+  sourceOffset: number,
+): TextMappingScope | undefined {
+  for (const caption of blockElement.querySelectorAll<HTMLElement>('figcaption[data-caption-from][data-caption-to]')) {
+    const from = Number(caption.dataset.captionFrom);
+    const to = Number(caption.dataset.captionTo);
+    if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) continue;
+    if (sourceOffset >= from && sourceOffset <= to && from >= block.from && to <= block.to) {
+      return { root: caption, sourceFrom: from, sourceText: block.text.slice(from - block.from, to - block.from) };
+    }
+  }
+  return undefined;
+}
+
+function splitTopLevelSections(html: string): ParsedSection[] | undefined {
+  const trimmed = html.trim();
+  if (!trimmed.startsWith('<section')) return undefined;
+  const sections: ParsedSection[] = [];
+  let cursor = 0;
+  let refCount = 0;
+  while (cursor < trimmed.length) {
+    while (cursor < trimmed.length && /\s/.test(trimmed[cursor]!)) cursor += 1;
+    if (cursor >= trimmed.length) break;
+    if (!trimmed.startsWith('<section', cursor)) return undefined;
+    let depth = 0;
+    let scan = cursor;
+    let end = -1;
+    while (scan < trimmed.length) {
+      const nextOpen = trimmed.indexOf('<section', scan);
+      const nextClose = trimmed.indexOf('</section>', scan);
+      if (nextClose < 0) return undefined;
+      if (nextOpen >= 0 && nextOpen < nextClose && /[\s>]/.test(trimmed[nextOpen + 8] ?? '')) {
+        depth += 1;
+        scan = nextOpen + 8;
+      } else {
+        depth -= 1;
+        scan = nextClose + 10;
+        if (depth === 0) {
+          end = scan;
+          break;
+        }
+      }
+    }
+    if (end < 0) return undefined;
+    const raw = trimmed.slice(cursor, end);
+    const tagEnd = raw.indexOf('>');
+    const openTag = tagEnd >= 0 ? raw.slice(0, tagEnd + 1) : '';
+    const blockId = /data-block-id="([^"]+)"/.exec(openTag)?.[1];
+    const baseFromMatch = /data-source-from="(\d+)"/.exec(openTag)?.[1];
+    const baseFrom = baseFromMatch ? Number(baseFromMatch) : 0;
+    const key = blockId ?? `__section_${refCount++}`;
+    const normalized =
+      baseFrom === 0
+        ? raw
+        : raw.replace(
+            / (data-(?:source-from|source-to|source-offset|source-end|caption-from|caption-to))="(\d+)"/g,
+            (_whole, attr: string, value: string) => ` ${attr}="${Number(value) - baseFrom}"`,
+          );
+    sections.push({ raw, key, baseFrom, normalized });
+    cursor = end;
+  }
+  return sections.length ? sections : undefined;
+}
+
+function shiftElementSourceAttributes(element: HTMLElement, delta: number): void {
+  if (!delta) return;
+  const attrs = [
+    'data-source-from',
+    'data-source-to',
+    'data-source-offset',
+    'data-source-end',
+    'data-caption-from',
+    'data-caption-to',
+  ];
+  const shiftOne = (target: Element) => {
+    for (const attr of attrs) {
+      const value = target.getAttribute(attr);
+      if (value === null) continue;
+      const numeric = Number(value);
+      if (Number.isFinite(numeric)) target.setAttribute(attr, String(numeric + delta));
+    }
+  };
+  shiftOne(element);
+  for (const descendant of element.querySelectorAll(
+    '[data-source-offset], [data-source-end], [data-caption-from], [data-caption-to]',
+  )) {
+    shiftOne(descendant);
+  }
+}
+
+function buildSectionElement(
+  ownerDocument: Document,
+  sectionHtml: string,
+  objectUrls: readonly string[],
+  sanitizeOptions: { allowRemoteResources: boolean; baseUrl: string },
+  activeBlock: string | undefined,
+): HTMLElement | undefined {
+  const wrapper = ownerDocument.createElement('div');
+  wrapper.innerHTML = sanitizePreviewHtml(protectLocalObjectUrls(sectionHtml, objectUrls), sanitizeOptions);
+  const element = wrapper.firstElementChild;
+  if (!isHtmlElement(element) || element.localName !== 'section') return undefined;
+  restoreLocalObjectUrls(element, objectUrls);
+  secureLinks(element);
+  replaceBlockedImages(element);
+  prepareFigureImages(element);
+  if (activeBlock && element.dataset.blockId === activeBlock) element.classList.add('active-block');
+  return element;
+}
+
+function patchArticleSections(
+  article: HTMLElement,
+  previous: readonly RenderedSectionRecord[],
+  next: readonly ParsedSection[],
+  objectUrls: readonly string[],
+  sanitizeOptions: { allowRemoteResources: boolean; baseUrl: string },
+  activeBlock: string | undefined,
+): RenderedSectionRecord[] | undefined {
+  const ownerDocument = article.ownerDocument;
+  // Fast path: identical section sequence (typical typing inside one paragraph/caption/heading).
+  if (previous.length === next.length && previous.every((item, index) => item.key === next[index]!.key)) {
+    const updated: RenderedSectionRecord[] = [];
+    for (let i = 0; i < next.length; i += 1) {
+      const prevItem = previous[i]!;
+      const nextItem = next[i]!;
+      if (prevItem.normalized === nextItem.normalized) {
+        if (prevItem.baseFrom !== nextItem.baseFrom) {
+          shiftElementSourceAttributes(prevItem.element, nextItem.baseFrom - prevItem.baseFrom);
+        }
+        updated.push({ ...nextItem, element: prevItem.element });
+      } else {
+        const replacement = buildSectionElement(ownerDocument, nextItem.raw, objectUrls, sanitizeOptions, activeBlock);
+        if (!replacement) return undefined;
+        prevItem.element.replaceWith(replacement);
+        updated.push({ ...nextItem, element: replacement });
+      }
+    }
+    return updated;
+  }
+
+  // Structural change (block split/inserted/deleted): reuse unchanged sections by normalized HTML.
+  const reusable = new Map<string, RenderedSectionRecord[]>();
+  for (const item of previous) {
+    const bucket = reusable.get(item.normalized);
+    if (bucket) bucket.push(item);
+    else reusable.set(item.normalized, [item]);
+  }
+  const used = new Set<HTMLElement>();
+  const updated: RenderedSectionRecord[] = [];
+  for (const nextItem of next) {
+    const bucket = reusable.get(nextItem.normalized);
+    const reused = bucket?.shift();
+    if (reused) {
+      used.add(reused.element);
+      if (reused.baseFrom !== nextItem.baseFrom) {
+        shiftElementSourceAttributes(reused.element, nextItem.baseFrom - reused.baseFrom);
+      }
+      if (reused.key !== nextItem.key && !nextItem.key.startsWith('__section_')) {
+        reused.element.dataset.blockId = nextItem.key;
+      }
+      reused.element.classList.toggle(
+        'active-block',
+        Boolean(activeBlock && reused.element.dataset.blockId === activeBlock),
+      );
+      updated.push({ ...nextItem, element: reused.element });
+    } else {
+      const created = buildSectionElement(ownerDocument, nextItem.raw, objectUrls, sanitizeOptions, activeBlock);
+      if (!created) return undefined;
+      updated.push({ ...nextItem, element: created });
+    }
+  }
+  for (const item of previous) {
+    if (!used.has(item.element)) item.element.remove();
+  }
+  // Keep overlays (comment-gutter, paired layers) after all sections, inserting only moved/new nodes.
+  const firstOverlay = [...article.children].find(
+    (child) => isHtmlElement(child) && child.localName !== 'section' && !child.classList.contains('viewer-warnings'),
+  );
+  let anchor: Element | null = article.querySelector(':scope > .viewer-warnings');
+  for (const record of updated) {
+    const expectedNext = anchor ? anchor.nextElementSibling : article.firstElementChild;
+    if (record.element !== expectedNext) {
+      if (anchor) anchor.after(record.element);
+      else article.insertBefore(record.element, firstOverlay ?? article.firstChild);
+    }
+    anchor = record.element;
+  }
+  return updated;
+}
+
+function caretAtPoint(
+  ownerDocument: Document,
+  shadow: ShadowRoot,
   x: number,
   y: number,
-): number {
-  if (!shadow) return block.from;
-  const ownerDocument = blockElement.ownerDocument;
+): { node: Node; offset: number } | undefined {
   const documentWithCaret = ownerDocument as Document & {
     caretPositionFromPoint?(
       x: number,
@@ -534,23 +1003,101 @@ function sourceOffsetAtPoint(
     caretRangeFromPoint?(x: number, y: number): Range | null;
   };
   const caret = documentWithCaret.caretPositionFromPoint?.(x, y, { shadowRoots: [shadow] });
-  const legacy = !caret ? documentWithCaret.caretRangeFromPoint?.(x, y) : undefined;
-  let node = caret?.offsetNode ?? legacy?.startContainer;
-  let offset = caret?.offset ?? legacy?.startOffset;
+  if (caret) return { node: caret.offsetNode, offset: caret.offset };
+  const legacy = documentWithCaret.caretRangeFromPoint?.(x, y);
+  return legacy ? { node: legacy.startContainer, offset: legacy.startOffset } : undefined;
+}
+
+function visibleTextOffsetAtDomPosition(blockElement: HTMLElement, node: Node, offset: number): number {
+  const ownerDocument = blockElement.ownerDocument;
+  const range = ownerDocument.createRange();
+  range.selectNodeContents(blockElement);
+  try {
+    range.setEnd(node, offset);
+  } catch {
+    return 0;
+  }
+  const showText = ownerDocument.defaultView?.NodeFilter.SHOW_TEXT ?? 4;
+  const walker = ownerDocument.createTreeWalker(blockElement, showText);
+  let consumed = 0;
+  while (walker.nextNode()) {
+    const textNode = walker.currentNode as Text;
+    if (isIgnoredRenderedText(textNode, true)) continue;
+    if (textNode === node) return consumed + Math.max(0, Math.min(offset, textNode.length));
+    if (range.comparePoint(textNode, textNode.length) === 0) {
+      consumed += textNode.length;
+    } else if (range.comparePoint(textNode, 0) > 0) {
+      break;
+    }
+  }
+  return consumed;
+}
+
+function fastHoverSourceAtPoint(
+  shadow: ShadowRoot | null | undefined,
+  blocks: readonly DocumentBlock[],
+  x: number,
+  y: number,
+): { offset: number; range?: SourceRange | undefined } | undefined {
+  if (!shadow) return undefined;
+  const ownerDocument = shadow.host.ownerDocument;
+  const hitElement =
+    typeof shadow.elementFromPoint === 'function'
+      ? shadow.elementFromPoint(x, y)
+      : ownerDocument.elementFromPoint(x, y);
+  const blockElement = hitElement?.closest<HTMLElement>('[data-block-id]');
+  if (!blockElement?.dataset.blockId) return undefined;
+  const block = blocks.find((candidate) => candidate.id === blockElement.dataset.blockId);
+  if (!block) return undefined;
+
+  const atomic = atomicSourceRange(hitElement, blockElement);
+  if (atomic) return { offset: atomic.from, range: atomic };
+
+  const caret = caretAtPoint(ownerDocument, shadow, x, y);
+  if (!caret || !blockElement.contains(caret.node)) return undefined;
+  const caretElement = elementForNode(caret.node);
+  const caretAtomic = atomicSourceRange(caretElement, blockElement);
+  if (caretAtomic) return { offset: caretAtomic.from, range: caretAtomic };
+
+  const scope = mappingScopeFor(caretElement ?? hitElement, blockElement, block);
+  const rendered = currentRenderedText(scope.root);
+  if (!rendered) return { offset: scope.sourceFrom };
+  const visibleOffset = visibleTextOffsetAtDomPosition(scope.root, caret.node, caret.offset);
+  const localSource = alignedRenderedToSource(scope.sourceText, rendered, visibleOffset);
+  const word = wordRangeAtOffset(rendered, visibleOffset);
+  const rangeFrom = scope.sourceFrom + alignedRenderedToSource(scope.sourceText, rendered, word.from);
+  const rangeTo = scope.sourceFrom + alignedRenderedToSource(scope.sourceText, rendered, word.to);
+  return {
+    offset: scope.sourceFrom + localSource,
+    range: rangeTo > rangeFrom ? { from: rangeFrom, to: rangeTo } : undefined,
+  };
+}
+
+function sourceOffsetAtPoint(
+  shadow: ShadowRoot | null | undefined,
+  blockElement: HTMLElement,
+  block: DocumentBlock,
+  x: number,
+  y: number,
+): number {
+  if (!shadow) return block.from;
+  const ownerDocument = blockElement.ownerDocument;
+  const caret = caretAtPoint(ownerDocument, shadow, x, y);
+  let node = caret?.node;
+  let offset = caret?.offset;
   if (!node || offset === undefined || !blockElement.contains(node)) {
     const nearest = nearestTextCaret(blockElement, x, y);
     node = nearest?.node;
     offset = nearest?.offset;
   }
   if (!node || offset === undefined) return block.from;
-  const range = ownerDocument.createRange();
-  range.selectNodeContents(blockElement);
-  try {
-    range.setEnd(node, offset);
-  } catch {
-    return block.from;
-  }
-  return block.from + mapRenderedOffset(block.text, blockElement.textContent ?? '', range.toString().length);
+  const nodeElement = elementForNode(node);
+  const atomic = atomicSourceRange(nodeElement, blockElement);
+  if (atomic) return atomic.from;
+  const scope = mappingScopeFor(nodeElement, blockElement, block);
+  const rendered = currentRenderedText(scope.root);
+  const visibleOffset = visibleTextOffsetAtDomPosition(scope.root, node, offset);
+  return scope.sourceFrom + alignedRenderedToSource(scope.sourceText, rendered, visibleOffset);
 }
 
 function sourcePointFromEvent(
@@ -628,8 +1175,14 @@ function renderedSourceRange(
   const startBlock = blocks.find((block) => block.id === startBlockElement?.dataset.blockId);
   const endBlock = blocks.find((block) => block.id === endBlockElement?.dataset.blockId);
   if (!startBlockElement || !endBlockElement || !startBlock || !endBlock) return undefined;
-  const from = sourceOffsetAtDomPosition(startBlockElement, startBlock, range.startContainer, range.startOffset);
-  const to = sourceOffsetAtDomPosition(endBlockElement, endBlock, range.endContainer, range.endOffset);
+  const from = sourceOffsetAtDomPosition(
+    startBlockElement,
+    startBlock,
+    range.startContainer,
+    range.startOffset,
+    'start',
+  );
+  const to = sourceOffsetAtDomPosition(endBlockElement, endBlock, range.endContainer, range.endOffset, 'end');
   const normalized = { from: Math.min(from, to), to: Math.max(from, to) };
   return normalized.to > normalized.from ? normalized : undefined;
 }
@@ -671,15 +1224,214 @@ function sourceOffsetAtDomPosition(
   block: DocumentBlock,
   node: Node,
   offset: number,
+  edge: 'start' | 'end' = 'start',
 ): number {
-  const range = blockElement.ownerDocument.createRange();
-  range.selectNodeContents(blockElement);
-  try {
-    range.setEnd(node, offset);
-  } catch {
-    return block.from;
+  const nodeElement = elementForNode(node);
+  const atomic = atomicSourceRange(nodeElement, blockElement);
+  if (atomic) return edge === 'end' ? atomic.to : atomic.from;
+  const scope = mappingScopeFor(nodeElement, blockElement, block);
+  const rendered = currentRenderedText(scope.root);
+  const visibleOffset = visibleTextOffsetAtDomPosition(scope.root, node, offset);
+  return scope.sourceFrom + alignedRenderedToSource(scope.sourceText, rendered, visibleOffset);
+}
+
+function rangeClientRects(range: Range): DOMRect[] {
+  if (typeof range.getClientRects !== 'function') return [];
+  return [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0);
+}
+
+function rangeBoundingRect(range: Range): DOMRect | undefined {
+  return typeof range.getBoundingClientRect === 'function' ? range.getBoundingClientRect() : undefined;
+}
+
+function drawPairedCaretLayer(
+  shadow: ShadowRoot,
+  blocks: readonly DocumentBlock[],
+  sourceRange: SourceRange | undefined,
+): void {
+  shadow.querySelector('.paired-caret-layer')?.remove();
+  const article = shadow.querySelector<HTMLElement>('article');
+  if (!article || !sourceRange) return;
+  const articleRect = article.getBoundingClientRect();
+  const ownerDocument = article.ownerDocument;
+  const layer = ownerDocument.createElement('span');
+  layer.className = 'paired-caret-layer';
+  layer.setAttribute('aria-hidden', 'true');
+
+  if (sourceRange.to > sourceRange.from) {
+    const rects = renderedDomRanges(shadow, blocks, sourceRange).flatMap(rangeClientRects);
+    for (const rect of rects) {
+      const mark = ownerDocument.createElement('span');
+      mark.className = 'paired-selection-highlight';
+      mark.style.left = `${rect.left - articleRect.left}px`;
+      mark.style.top = `${rect.top - articleRect.top}px`;
+      mark.style.width = `${rect.width}px`;
+      mark.style.height = `${rect.height}px`;
+      layer.append(mark);
+    }
+  } else {
+    const point = renderedPointGeometry(shadow, blocks, sourceRange.from);
+    if (point) {
+      for (const wordRect of point.wordRects) {
+        const tint = ownerDocument.createElement('span');
+        tint.className = 'paired-caret-word';
+        tint.style.left = `${wordRect.left - articleRect.left}px`;
+        tint.style.top = `${wordRect.top - articleRect.top}px`;
+        tint.style.width = `${wordRect.width}px`;
+        tint.style.height = `${wordRect.height}px`;
+        layer.append(tint);
+      }
+      const bar = ownerDocument.createElement('span');
+      bar.className = 'paired-caret-bar';
+      bar.style.left = `${point.caretRect.left - articleRect.left}px`;
+      bar.style.top = `${point.caretRect.top - articleRect.top}px`;
+      bar.style.height = `${Math.max(14, point.caretRect.height)}px`;
+      layer.append(bar);
+    }
   }
-  return block.from + mapRenderedOffset(block.text, blockElement.textContent ?? '', range.toString().length);
+
+  if (layer.childElementCount) article.append(layer);
+}
+
+function drawPairedHoverLayer(
+  shadow: ShadowRoot,
+  blocks: readonly DocumentBlock[],
+  hover: { readonly offset: number; readonly range?: SourceRange | undefined } | undefined,
+): void {
+  const article = shadow.querySelector<HTMLElement>('article');
+  if (!article) return;
+  const ownerDocument = article.ownerDocument;
+  let layer = shadow.querySelector<HTMLElement>('.paired-hover-layer');
+  if (!hover) {
+    if (layer) {
+      layer.querySelectorAll('.paired-hover-highlight').forEach((element) => element.remove());
+      const pointer = layer.querySelector<HTMLElement>('.paired-ghost-pointer');
+      if (pointer) pointer.dataset.visible = 'false';
+    }
+    return;
+  }
+
+  if (!layer) {
+    layer = ownerDocument.createElement('span');
+    layer.className = 'paired-hover-layer';
+    layer.setAttribute('aria-hidden', 'true');
+    const pointer = ownerDocument.createElement('span');
+    pointer.className = 'paired-ghost-pointer';
+    pointer.dataset.visible = 'false';
+    const caret = ownerDocument.createElement('span');
+    caret.className = 'paired-ghost-caret';
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = ownerDocument.createElementNS(svgNS, 'svg');
+    svg.setAttribute('class', 'paired-ghost-arrow');
+    svg.setAttribute('viewBox', '0 0 18 20');
+    svg.setAttribute('width', '16');
+    svg.setAttribute('height', '18');
+    const path = ownerDocument.createElementNS(svgNS, 'path');
+    path.setAttribute('d', 'M2 1.5L15.5 11.2L9.4 11.9L12.1 17.6L9.5 18.8L6.8 13.1L2.6 16.8Z');
+    svg.append(path);
+    pointer.append(caret, svg);
+    layer.append(pointer);
+    article.append(layer);
+  }
+
+  layer.querySelectorAll('.paired-hover-highlight').forEach((element) => element.remove());
+  const pointer = layer.querySelector<HTMLElement>('.paired-ghost-pointer')!;
+  const point = renderedPointGeometry(shadow, blocks, hover.offset, hover.range);
+  if (!point) {
+    pointer.dataset.visible = 'false';
+    return;
+  }
+
+  const articleRect = article.getBoundingClientRect();
+  for (const rect of point.wordRects) {
+    const highlight = ownerDocument.createElement('span');
+    highlight.className = 'paired-hover-highlight';
+    highlight.style.left = `${rect.left - articleRect.left}px`;
+    highlight.style.top = `${rect.top - articleRect.top}px`;
+    highlight.style.width = `${rect.width}px`;
+    highlight.style.height = `${rect.height}px`;
+    layer.insertBefore(highlight, pointer);
+  }
+
+  const x = Math.round(point.caretRect.left - articleRect.left);
+  const y = Math.round(point.caretRect.top - articleRect.top);
+  const height = Math.max(14, Math.round(point.caretRect.height));
+  pointer.style.setProperty('--pointer-x', `${x}px`);
+  pointer.style.setProperty('--pointer-y', `${y}px`);
+  pointer.style.setProperty('--pointer-h', `${height}px`);
+  pointer.dataset.visible = 'true';
+}
+
+function renderedPointGeometry(
+  root: ParentNode,
+  blocks: readonly DocumentBlock[],
+  sourceOffset: number,
+  highlightRange?: SourceRange,
+): { caretRect: DOMRect; wordRects: DOMRect[] } | undefined {
+  const block = documentBlockAt(blocks, sourceOffset);
+  if (!block) return undefined;
+  const blockElement = root.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(block.id)}"]`);
+  if (!blockElement || blockElement.classList.contains('mr-hidden')) return undefined;
+
+  const captionScope = findCaptionScopeForOffset(blockElement, block, sourceOffset);
+  const scopeRoot = captionScope?.root ?? blockElement;
+  const scopeFrom = captionScope?.sourceFrom ?? block.from;
+  const scopeText = captionScope?.sourceText ?? block.text;
+
+  const atomic = findAtomicElementForOffset(scopeRoot, sourceOffset);
+  if (atomic) {
+    const rects = [...atomic.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0);
+    const first = rects[0] ?? atomic.getBoundingClientRect();
+    if (first.width <= 0 && first.height <= 0) return undefined;
+    return { caretRect: first, wordRects: rects.length ? rects : [first] };
+  }
+
+  const rendered = currentRenderedText(scopeRoot);
+  if (!rendered) {
+    const rect = scopeRoot.getBoundingClientRect();
+    return rect.height > 0 ? { caretRect: rect, wordRects: [] } : undefined;
+  }
+  const localSource = Math.max(0, Math.min(scopeText.length, sourceOffset - scopeFrom));
+  const renderedOffset = alignedSourceToRendered(scopeText, rendered, localSource);
+  const position = textPositionAt(scopeRoot, renderedOffset, true);
+  if (!position) return undefined;
+
+  const ownerDocument = scopeRoot.ownerDocument;
+  const caretRange = ownerDocument.createRange();
+  try {
+    caretRange.setStart(position.node, position.offset);
+    caretRange.collapse(true);
+  } catch {
+    return undefined;
+  }
+  let caretRect = rangeBoundingRect(caretRange);
+  if (!caretRect || caretRect.height <= 0) {
+    const probeRange = ownerDocument.createRange();
+    const start = Math.max(0, Math.min(position.offset, Math.max(0, position.node.length - 1)));
+    const end = Math.min(position.node.length, start + 1);
+    if (end > start) {
+      probeRange.setStart(position.node, start);
+      probeRange.setEnd(position.node, end);
+      const probed = rangeBoundingRect(probeRange);
+      if (probed && probed.height > 0) caretRect = probed;
+    }
+  }
+  if (!caretRect || caretRect.height <= 0) return undefined;
+
+  const targetRange =
+    highlightRange && highlightRange.to > highlightRange.from
+      ? highlightRange
+      : (() => {
+          const word = wordRangeAtOffset(rendered, renderedOffset);
+          return word.to > word.from
+            ? {
+                from: scopeFrom + alignedRenderedToSource(scopeText, rendered, word.from),
+                to: scopeFrom + alignedRenderedToSource(scopeText, rendered, word.to),
+              }
+            : undefined;
+        })();
+  const wordRects = targetRange ? renderedDomRanges(root, [block], targetRange).flatMap(rangeClientRects) : [];
+  return { caretRect, wordRects };
 }
 
 function elementForNode(node: Node): Element | null {
@@ -965,7 +1717,7 @@ function nearestRenderedDeletions(
 ): HTMLElement[] {
   if (!candidates.length) return [];
   const rendered = currentRenderedText(blockElement);
-  const target = mapSourceOffset(
+  const target = alignedSourceToRendered(
     block.text,
     rendered,
     Math.max(0, Math.min(block.text.length, sourceOffset - block.from)),
@@ -1007,14 +1759,34 @@ function renderedDomRanges(root: ParentNode, blocks: readonly DocumentBlock[], s
     if (sourceRange.to <= block.from || sourceRange.from >= block.to) continue;
     const element = root.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(block.id)}"]`);
     if (!element) continue;
-    const rendered = currentRenderedText(element);
+    const clampedFrom = Math.max(block.from, sourceRange.from);
+    const clampedTo = Math.min(block.to, sourceRange.to);
+    const captionStart = findCaptionScopeForOffset(element, block, clampedFrom);
+    const captionEnd = findCaptionScopeForOffset(element, block, Math.max(clampedFrom, clampedTo - 1));
+    const scope = captionStart && captionStart.root === captionEnd?.root ? captionStart : undefined;
+    const scopeRoot = scope?.root ?? element;
+    const scopeFrom = scope?.sourceFrom ?? block.from;
+    const scopeText = scope?.sourceText ?? block.text;
+    const atomicStart = findAtomicElementForOffset(scopeRoot, clampedFrom);
+    const atomicEnd = findAtomicElementForOffset(scopeRoot, Math.max(clampedFrom, clampedTo - 1));
+    if (atomicStart && atomicStart === atomicEnd) {
+      const range = scopeRoot.ownerDocument.createRange();
+      try {
+        range.selectNode(atomicStart);
+        ranges.push(range);
+        continue;
+      } catch {
+        /* Fallback to text alignment below. */
+      }
+    }
+    const rendered = currentRenderedText(scopeRoot);
     if (!rendered) continue;
-    const from = mapSourceOffset(block.text, rendered, Math.max(0, sourceRange.from - block.from));
-    const to = mapSourceOffset(block.text, rendered, Math.min(block.text.length, sourceRange.to - block.from));
-    const start = textPositionAt(element, Math.min(from, to), true);
-    const end = textPositionAt(element, Math.max(from, to), true);
+    const from = alignedSourceToRendered(scopeText, rendered, Math.max(0, sourceRange.from - scopeFrom));
+    const to = alignedSourceToRendered(scopeText, rendered, Math.min(scopeText.length, sourceRange.to - scopeFrom));
+    const start = textPositionAt(scopeRoot, Math.min(from, to), true);
+    const end = textPositionAt(scopeRoot, Math.max(from, to), true);
     if (!start || !end || from === to) continue;
-    const range = element.ownerDocument.createRange();
+    const range = scopeRoot.ownerDocument.createRange();
     try {
       range.setStart(start.node, start.offset);
       range.setEnd(end.node, end.offset);
@@ -1033,7 +1805,7 @@ function currentRenderedText(root: HTMLElement): string {
   let value = '';
   while (walker.nextNode()) {
     const node = walker.currentNode as Text;
-    if (!node.parentElement?.closest('del.render-track-delete')) value += node.data;
+    if (!isIgnoredRenderedText(node, true)) value += node.data;
   }
   return value;
 }
@@ -1050,7 +1822,7 @@ function textPositionAt(
   let last: Text | undefined;
   while (walker.nextNode()) {
     const node = walker.currentNode as Text;
-    if (ignoreDeleted && node.parentElement?.closest('del.render-track-delete')) continue;
+    if (ignoreDeleted && isIgnoredRenderedText(node, true)) continue;
     last = node;
     if (targetOffset <= consumed + node.length) return { node, offset: Math.max(0, targetOffset - consumed) };
     consumed += node.length;

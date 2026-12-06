@@ -20,6 +20,8 @@ import { documentBlockAt, type DocumentBlock } from '@markroot/document';
 import { relativeWorkspaceReference, type SourceRange, type WorkspacePath } from '@markroot/core';
 import { blockProgress, isScrollKey, ScrollIntentGate, viewportCenter } from './scroll-sync.js';
 import { fontStack, type ViewerFont } from './dom-utils.js';
+import { wordRangeAtOffset } from './inline-source-map.js';
+import type { PairedPointerStore } from '../hooks/pointer-store.js';
 import { editorLineChanges, type EditorLineChange, type EditorLineChangeKind } from '../editor-line-changes.js';
 import { editorTrackChanges, type EditorTrackChange } from '../editor-track-changes.js';
 
@@ -45,6 +47,8 @@ interface Props {
   cursorTarget?: number | undefined;
   goToLine?: number | undefined;
   selectionTarget?: SourceRange | undefined;
+  pointerStore?: PairedPointerStore | undefined;
+  pairedPointerEnabled?: boolean | undefined;
   onChange(value: string): void;
   onSelection(range: SourceRange): void;
   onTrackChangeActivate?(changeId: string): void;
@@ -55,6 +59,8 @@ interface Props {
 
 export function SourceEditor(props: Props) {
   const host = useRef<HTMLDivElement>(null);
+  const ghostPointer = useRef<HTMLDivElement>(null);
+  const clickBeacon = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | undefined>(undefined);
   const changing = useRef(false);
   const scrollIntent = useRef(new ScrollIntentGate());
@@ -130,6 +136,9 @@ export function SourceEditor(props: Props) {
         },
       }),
       activeBlockField,
+      pairedSelectionField,
+      pairedClickFlashField,
+      pairedHoverField,
       lineChangeGutter,
       trackChangesField,
       activeTrackChangeField,
@@ -153,7 +162,42 @@ export function SourceEditor(props: Props) {
       latest.current.onTrackChangeActivate(target.dataset.reviewChangeId);
     };
     let frame = 0;
+    let hoverFrame = 0;
+    let pendingHoverPoint: { x: number; y: number } | undefined;
+    const syncGhostPointer = () => {
+      const pointerElement = ghostPointer.current;
+      const store = latest.current.pointerStore;
+      if (!pointerElement) return;
+      const hover = latest.current.pairedPointerEnabled ? store?.get().hover : undefined;
+      if (!hover || hover.origin !== 'preview') {
+        pointerElement.dataset.visible = 'false';
+        return;
+      }
+      const cmPos = sourceToCmOffset(latest.current.value, editor.state.doc.length, hover.offset);
+      const coords = editor.coordsAtPos(cmPos);
+      const hostRect = host.current?.getBoundingClientRect();
+      const viewport = editor.scrollDOM.getBoundingClientRect();
+      if (
+        !coords ||
+        !hostRect ||
+        coords.bottom < viewport.top ||
+        coords.top > viewport.bottom ||
+        coords.right < viewport.left ||
+        coords.left > viewport.right
+      ) {
+        pointerElement.dataset.visible = 'false';
+        return;
+      }
+      const x = Math.round(coords.left - hostRect.left);
+      const y = Math.round(coords.top - hostRect.top);
+      const height = Math.max(14, Math.round(coords.bottom - coords.top));
+      pointerElement.style.setProperty('--pointer-x', `${x}px`);
+      pointerElement.style.setProperty('--pointer-y', `${y}px`);
+      pointerElement.style.setProperty('--pointer-h', `${height}px`);
+      pointerElement.dataset.visible = 'true';
+    };
     const onScroll = () => {
+      syncGhostPointer();
       if (!scrollIntent.current.shouldPublish()) return;
       scrollIntent.current.continueScroll();
       cancelAnimationFrame(frame);
@@ -167,6 +211,34 @@ export function SourceEditor(props: Props) {
         latest.current.onScroll(block.id, blockProgress(position, block));
       });
     };
+    const onPointerMove = (event: PointerEvent) => {
+      if (!latest.current.pairedPointerEnabled || !latest.current.pointerStore) return;
+      if (event.buttons !== 0) return;
+      pendingHoverPoint = { x: event.clientX, y: event.clientY };
+      if (hoverFrame) return;
+      hoverFrame = requestAnimationFrame(() => {
+        hoverFrame = 0;
+        const point = pendingHoverPoint;
+        pendingHoverPoint = undefined;
+        if (!point || !latest.current.pairedPointerEnabled || !latest.current.pointerStore) return;
+        const cmPos = editor.posAtCoords(point);
+        if (cmPos === null) {
+          latest.current.pointerStore.clearHover('source');
+          return;
+        }
+        const sourceOffset = cmToSourceOffset(latest.current.value, cmPos);
+        const range = wordRangeAtOffset(latest.current.value, sourceOffset);
+        latest.current.pointerStore.setHover({ origin: 'source', offset: sourceOffset, range });
+      });
+    };
+    const onPointerLeave = () => {
+      pendingHoverPoint = undefined;
+      if (hoverFrame) {
+        cancelAnimationFrame(hoverFrame);
+        hoverFrame = 0;
+      }
+      latest.current.pointerStore?.clearHover('source');
+    };
     const beginPointer = () => scrollIntent.current.beginPointer();
     const endPointer = () => scrollIntent.current.endPointer();
     const markWheel = () => scrollIntent.current.markIntent();
@@ -177,16 +249,21 @@ export function SourceEditor(props: Props) {
     editor.scrollDOM.addEventListener('wheel', markWheel, { passive: true });
     editor.scrollDOM.addEventListener('pointerdown', beginPointer, { passive: true });
     editor.scrollDOM.addEventListener('keydown', markKeyboard);
+    editor.contentDOM.addEventListener('pointermove', onPointerMove, { passive: true });
+    editor.dom.addEventListener('pointerleave', onPointerLeave, { passive: true });
     editor.dom.addEventListener('click', activateTrackChange, true);
     window.addEventListener('pointerup', endPointer, { passive: true });
     window.addEventListener('pointercancel', endPointer, { passive: true });
     view.current = editor;
     return () => {
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(hoverFrame);
       editor.scrollDOM.removeEventListener('scroll', onScroll);
       editor.scrollDOM.removeEventListener('wheel', markWheel);
       editor.scrollDOM.removeEventListener('pointerdown', beginPointer);
       editor.scrollDOM.removeEventListener('keydown', markKeyboard);
+      editor.contentDOM.removeEventListener('pointermove', onPointerMove);
+      editor.dom.removeEventListener('pointerleave', onPointerLeave);
       editor.dom.removeEventListener('click', activateTrackChange, true);
       window.removeEventListener('pointerup', endPointer);
       window.removeEventListener('pointercancel', endPointer);
@@ -345,7 +422,137 @@ export function SourceEditor(props: Props) {
     requestAnimationFrame(() => scrollIntent.current.endProgrammatic());
   }, [props.selectionTarget]);
 
-  return <div className="source-editor" ref={host} aria-label="Markdown source editor" />;
+  useEffect(() => {
+    const editor = view.current;
+    const store = props.pointerStore;
+    if (!editor || !store) {
+      if (ghostPointer.current) ghostPointer.current.dataset.visible = 'false';
+      return;
+    }
+    let lastPreviewSelection: SourceRange | undefined;
+    let lastPulse: number | undefined;
+    let flashTimer = 0;
+    const triggerClickBeacon = (cmPos: number, flashRange: SourceRange | undefined) => {
+      window.clearTimeout(flashTimer);
+      if (flashRange && flashRange.to > flashRange.from) {
+        editor.dispatch({ effects: setPairedClickFlash.of(flashRange) });
+        flashTimer = window.setTimeout(() => {
+          editor.dispatch({ effects: setPairedClickFlash.of(undefined) });
+        }, 760);
+      }
+      const beacon = clickBeacon.current;
+      const hostRect = host.current?.getBoundingClientRect();
+      if (!beacon || !hostRect) return;
+      const place = () => {
+        const coords = editor.coordsAtPos(cmPos);
+        const viewport = editor.scrollDOM.getBoundingClientRect();
+        if (!coords || coords.bottom < viewport.top || coords.top > viewport.bottom) return;
+        beacon.style.setProperty('--beacon-x', `${Math.round(coords.left - hostRect.left)}px`);
+        beacon.style.setProperty('--beacon-y', `${Math.round(coords.top - hostRect.top)}px`);
+        beacon.style.setProperty('--beacon-h', `${Math.max(16, Math.round(coords.bottom - coords.top))}px`);
+        beacon.classList.remove('pulsing');
+        // Force reflow so rapid consecutive clicks restart the CSS keyframe animation.
+        void beacon.offsetWidth;
+        beacon.classList.add('pulsing');
+      };
+      requestAnimationFrame(place);
+    };
+    const sync = () => {
+      const state = store.get();
+      const docLength = editor.state.doc.length;
+      const sourceText = latest.current.value;
+      const hover = latest.current.pairedPointerEnabled && state.hover?.origin === 'preview' ? state.hover : undefined;
+      const hoverRange = hover?.range
+        ? {
+            from: sourceToCmOffset(sourceText, docLength, hover.range.from),
+            to: sourceToCmOffset(sourceText, docLength, hover.range.to),
+          }
+        : undefined;
+      const previewSel = state.selection?.origin === 'preview' ? state.selection.range : undefined;
+      const cmSel = previewSel
+        ? {
+            from: sourceToCmOffset(sourceText, docLength, previewSel.from),
+            to: sourceToCmOffset(sourceText, docLength, previewSel.to),
+          }
+        : undefined;
+
+      const effects: StateEffect<unknown>[] = [setPairedHover.of(hoverRange), setPairedSelection.of(cmSel)];
+      const selectionChanged =
+        previewSel &&
+        (!lastPreviewSelection ||
+          lastPreviewSelection.from !== previewSel.from ||
+          lastPreviewSelection.to !== previewSel.to);
+      lastPreviewSelection = previewSel;
+
+      if (selectionChanged && cmSel && !positionVisible(editor, cmSel.from)) {
+        scrollIntent.current.beginProgrammatic();
+        effects.push(EditorView.scrollIntoView(cmSel.from, { y: 'center' }));
+        requestAnimationFrame(() => scrollIntent.current.endProgrammatic());
+      }
+      editor.dispatch({ effects });
+
+      const pulse = state.selection?.origin === 'preview' ? state.selection.pulse : undefined;
+      if (pulse !== undefined && pulse !== lastPulse && cmSel && previewSel) {
+        lastPulse = pulse;
+        const word = previewSel.to > previewSel.from ? previewSel : wordRangeAtOffset(sourceText, previewSel.from);
+        const cmFlash =
+          word.to > word.from
+            ? {
+                from: sourceToCmOffset(sourceText, docLength, word.from),
+                to: sourceToCmOffset(sourceText, docLength, word.to),
+              }
+            : undefined;
+        triggerClickBeacon(cmSel.from, cmFlash);
+      }
+
+      const pointerElement = ghostPointer.current;
+      if (!pointerElement) return;
+      if (!hover) {
+        pointerElement.dataset.visible = 'false';
+        return;
+      }
+      const cmPos = sourceToCmOffset(sourceText, docLength, hover.offset);
+      const coords = editor.coordsAtPos(cmPos);
+      const hostRect = host.current?.getBoundingClientRect();
+      const viewport = editor.scrollDOM.getBoundingClientRect();
+      if (
+        !coords ||
+        !hostRect ||
+        coords.bottom < viewport.top ||
+        coords.top > viewport.bottom ||
+        coords.right < viewport.left ||
+        coords.left > viewport.right
+      ) {
+        pointerElement.dataset.visible = 'false';
+        return;
+      }
+      pointerElement.style.setProperty('--pointer-x', `${Math.round(coords.left - hostRect.left)}px`);
+      pointerElement.style.setProperty('--pointer-y', `${Math.round(coords.top - hostRect.top)}px`);
+      pointerElement.style.setProperty('--pointer-h', `${Math.max(14, Math.round(coords.bottom - coords.top))}px`);
+      pointerElement.dataset.visible = 'true';
+    };
+    sync();
+    const unsubscribe = store.subscribe(sync);
+    return () => {
+      window.clearTimeout(flashTimer);
+      unsubscribe();
+    };
+  }, [props.pointerStore, props.pairedPointerEnabled, props.value]);
+
+  return (
+    <div className="source-editor" ref={host} aria-label="Markdown source editor">
+      <div className="source-click-beacon" ref={clickBeacon} aria-hidden="true">
+        <span className="click-beacon-ring" />
+        <span className="click-beacon-bar" />
+      </div>
+      <div className="source-ghost-pointer" ref={ghostPointer} data-visible="false" aria-hidden="true">
+        <span className="ghost-caret-bar" />
+        <svg className="ghost-arrow" viewBox="0 0 18 20" width="16" height="18" aria-hidden="true">
+          <path d="M2 1.5L15.5 11.2L9.4 11.9L12.1 17.6L9.5 18.8L6.8 13.1L2.6 16.8Z" />
+        </svg>
+      </div>
+    </div>
+  );
 }
 
 const DECORATION_DEBOUNCE_MS = 250;
@@ -373,6 +580,96 @@ const activeBlockField = StateField.define<DecorationSet>({
     let next = value.map(transaction.changes);
     for (const effect of transaction.effects)
       if (effect.is(setActiveBlock)) next = blockDecorations(transaction.state.doc, effect.value);
+    return next;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+class PairedCaretWidget extends WidgetType {
+  override eq() {
+    return true;
+  }
+  toDOM() {
+    const caret = document.createElement('span');
+    caret.className = 'cm-paired-caret';
+    caret.setAttribute('aria-hidden', 'true');
+    return caret;
+  }
+  override ignoreEvent() {
+    return true;
+  }
+}
+
+const setPairedSelection = StateEffect.define<SourceRange | undefined>();
+const pairedSelectionField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, transaction) {
+    let next = value.map(transaction.changes);
+    for (const effect of transaction.effects) {
+      if (effect.is(setPairedSelection)) {
+        const range = effect.value;
+        if (!range) {
+          next = Decoration.none;
+        } else {
+          const from = Math.max(0, Math.min(range.from, transaction.state.doc.length));
+          const to = Math.max(from, Math.min(range.to, transaction.state.doc.length));
+          next =
+            to > from
+              ? Decoration.set([Decoration.mark({ class: 'cm-paired-selection' }).range(from, to)])
+              : Decoration.set([Decoration.widget({ widget: new PairedCaretWidget(), side: 1 }).range(from)]);
+        }
+      }
+    }
+    return next;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+const setPairedClickFlash = StateEffect.define<SourceRange | undefined>();
+const pairedClickFlashField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, transaction) {
+    let next = value.map(transaction.changes);
+    for (const effect of transaction.effects) {
+      if (effect.is(setPairedClickFlash)) {
+        const range = effect.value;
+        if (!range) {
+          next = Decoration.none;
+        } else {
+          const from = Math.max(0, Math.min(range.from, transaction.state.doc.length));
+          const to = Math.max(from, Math.min(range.to, transaction.state.doc.length));
+          next =
+            to > from
+              ? Decoration.set([Decoration.mark({ class: 'cm-paired-click-flash' }).range(from, to)])
+              : Decoration.none;
+        }
+      }
+    }
+    return next;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+const setPairedHover = StateEffect.define<SourceRange | undefined>();
+const pairedHoverField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, transaction) {
+    let next = value.map(transaction.changes);
+    for (const effect of transaction.effects) {
+      if (effect.is(setPairedHover)) {
+        const range = effect.value;
+        if (!range) {
+          next = Decoration.none;
+        } else {
+          const from = Math.max(0, Math.min(range.from, transaction.state.doc.length));
+          const to = Math.max(from, Math.min(range.to, transaction.state.doc.length));
+          next =
+            to > from
+              ? Decoration.set([Decoration.mark({ class: 'cm-paired-hover-range' }).range(from, to)])
+              : Decoration.none;
+        }
+      }
+    }
     return next;
   },
   provide: (field) => EditorView.decorations.from(field),
@@ -561,6 +858,40 @@ function editorTheme(dark: boolean, fontFamily: Props['fontFamily'], fontSize: n
         backgroundColor: 'color-mix(in srgb, var(--accent) 9%, transparent)',
         boxShadow: `inset ${3 * scale}px 0 0 var(--accent)`,
       },
+      '.cm-paired-selection': {
+        backgroundColor: 'color-mix(in srgb, var(--accent) 26%, transparent)',
+        boxShadow: `inset 0 ${-2 * scale}px 0 var(--accent)`,
+        borderRadius: `${2 * scale}px`,
+      },
+      '.cm-paired-caret': {
+        display: 'inline-block',
+        position: 'relative',
+        width: '0',
+        height: '0',
+        overflow: 'visible',
+        pointerEvents: 'none',
+      },
+      '.cm-paired-caret::after': {
+        content: '""',
+        position: 'absolute',
+        left: `${-Math.max(1, Math.round(scale))}px`,
+        top: '-0.95em',
+        width: `${Math.max(2, Math.round(2 * scale))}px`,
+        height: '1.2em',
+        backgroundColor: 'var(--accent)',
+        borderRadius: '1px',
+      },
+      '.cm-paired-hover-range': {
+        backgroundColor: 'color-mix(in srgb, var(--orange) 16%, transparent)',
+        boxShadow: `inset 0 ${-1.5 * scale}px 0 color-mix(in srgb, var(--orange) 80%, transparent)`,
+        borderRadius: `${2 * scale}px`,
+      },
+      '.cm-paired-click-flash': {
+        backgroundColor: dark ? 'rgba(255, 168, 52, 0.36)' : 'rgba(255, 118, 24, 0.32)',
+        boxShadow: `0 0 0 ${1 * scale}px ${dark ? 'rgba(255, 184, 77, 0.72)' : 'rgba(240, 98, 12, 0.65)'}`,
+        borderRadius: `${3 * scale}px`,
+        animation: 'mr-click-flash 760ms ease-out forwards',
+      },
     },
     { dark },
   );
@@ -595,6 +926,24 @@ function positionCentered(editor: EditorView, position: number): boolean {
   const viewport = editor.scrollDOM.getBoundingClientRect();
   const positionCenter = (coords.top + coords.bottom) / 2;
   return Math.abs(positionCenter - viewportCenter(viewport)) <= 1;
+}
+
+function sourceToCmOffset(source: string, docLength: number, offset: number): number {
+  const clamped = Math.max(0, Math.min(offset, source.length));
+  if (!source.includes('\r\n')) return Math.min(docLength, clamped);
+  return Math.min(docLength, source.slice(0, clamped).replace(/\r\n/g, '\n').length);
+}
+
+function cmToSourceOffset(source: string, cmOffset: number): number {
+  const target = Math.max(0, cmOffset);
+  if (!source.includes('\r\n')) return Math.min(source.length, target);
+  let cm = 0;
+  let i = 0;
+  while (i < source.length && cm < target) {
+    i += source[i] === '\r' && source[i + 1] === '\n' ? 2 : 1;
+    cm += 1;
+  }
+  return i;
 }
 
 function markdownPathAtCursor(source: string, offset: number, path: string): string {

@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DocumentSession, type DocumentSnapshot } from '@markroot/document';
-import { BasicDocumentEngine, type RenderArtifact } from '@markroot/rendering';
+import { BasicDocumentEngine, documentResourceReferences, type RenderArtifact } from '@markroot/rendering';
+import type { ExportResource } from '@markroot/export';
 import type { GuardedWorkspace } from '@markroot/workspace';
 import type { CitationRecord } from '@markroot/citations';
 import { collectPreviewResources, PreviewResourceCache, PreviewUrlCache } from '../document-resources.js';
@@ -29,6 +30,13 @@ export function usePreviewRender({
   const engine = useMemo(() => new BasicDocumentEngine(), []);
   const resources = useMemo(() => new PreviewResourceCache(), []);
   const urls = useMemo(() => new PreviewUrlCache(), []);
+  const lastResources = useRef<{
+    workspace: Options['workspace'];
+    workspacePaths: Options['workspacePaths'];
+    path: string;
+    signature: string;
+    dependencies: readonly ExportResource[];
+  }>(undefined);
   const [result, setResult] = useState<{
     artifact: RenderArtifact;
     snapshot: DocumentSnapshot;
@@ -43,7 +51,10 @@ export function usePreviewRender({
   // Passive cleanup runs after React has replaced the old HTML in both viewer windows.
   useEffect(() => () => result?.release(), [result]);
   // Cached blobs belong to one folder.
-  useEffect(() => () => resources.clear(), [workspace, resources]);
+  useEffect(() => {
+    lastResources.current = undefined;
+    return () => resources.clear();
+  }, [workspace, resources]);
 
   useEffect(() => {
     if (!previewSnapshot || !/\.(?:md|qmd)$/i.test(previewSnapshot.path)) {
@@ -53,14 +64,24 @@ export function usePreviewRender({
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       void (async () => {
-        const dependencies = await collectPreviewResources(
-          workspace,
-          previewSnapshot,
-          resources,
-          controller.signal,
-          workspacePaths,
-        );
+        const refSignature = documentResourceReferences(previewSnapshot, workspacePaths ?? []).join('\0');
+        const cached = lastResources.current;
+        const dependencies =
+          cached &&
+          cached.workspace === workspace &&
+          cached.workspacePaths === workspacePaths &&
+          cached.path === previewSnapshot.path &&
+          cached.signature === refSignature
+            ? cached.dependencies
+            : await collectPreviewResources(workspace, previewSnapshot, resources, controller.signal, workspacePaths);
         if (controller.signal.aborted) return;
+        lastResources.current = {
+          workspace,
+          workspacePaths,
+          path: previewSnapshot.path,
+          signature: refSignature,
+          dependencies,
+        };
         const lease = urls.acquire(dependencies);
         try {
           const artifact = await engine.render(
@@ -93,7 +114,7 @@ export function usePreviewRender({
       })().catch((error: unknown) => {
         if (!controller.signal.aborted) reportError(error);
       });
-    }, 120);
+    }, 16);
     return () => {
       window.clearTimeout(timer);
       controller.abort();

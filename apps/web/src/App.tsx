@@ -28,6 +28,7 @@ import {
   GitFork,
   ListTree,
   MessageSquare,
+  MousePointer2,
   PanelRight,
   RefreshCw,
   Save,
@@ -58,6 +59,7 @@ import { applyUpdate, useOfflineState } from './offline.js';
 import { BrandMark } from './components/BrandMark.js';
 import { blockProgress } from './components/scroll-sync.js';
 import { detachedViewerTitle, prepareDetachedViewerDocument } from './detached-viewer.js';
+import { PairedPointerStore } from './hooks/pointer-store.js';
 import { ScrollStore, useScrollState, type ScrollState } from './hooks/scroll-store.js';
 import { useEvent } from './hooks/useEvent.js';
 import { useSystemDark } from './hooks/useSystemDark.js';
@@ -149,12 +151,14 @@ export function App() {
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [previewAnchor, setPreviewAnchor] = useState<Readonly<{ id: string; request: number }>>();
   const [detachedViewerRoot, setDetachedViewerRoot] = useState<HTMLElement>();
+  const [pairedPointerEnabled, setPairedPointerEnabled] = useState(false);
   const snapshotRef = useRef<DocumentSnapshot | undefined>(undefined);
   const settingsRef = useRef(settings);
   const workspacePane = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const detachedViewerWindow = useRef<Window | undefined>(undefined);
   const scroll = useMemo(() => new ScrollStore(), []);
+  const pointerStore = useMemo(() => new PairedPointerStore(), []);
   const lineInputId = useId();
   const reportError = useCallback((error: unknown) => {
     if (!isAbortError(error)) setNotice(errorMessage(error));
@@ -359,6 +363,9 @@ export function App() {
   const dark = settings.theme === 'dark' || (settings.theme === 'system' && systemDark);
   snapshotRef.current = presentedSnapshot;
   settingsRef.current = settings;
+  useEffect(() => {
+    pointerStore.clear();
+  }, [pointerStore, presentedSnapshot?.path]);
 
   const { selectSource, navigateFromRight, selectFromRight, navigateFromSourceScroll, navigateOutline } =
     usePaneNavigation({
@@ -366,6 +373,7 @@ export function App() {
       review,
       reviewPreviewSnapshot,
       scroll,
+      pointerStore,
       setSelection,
       setSourceCursorTarget,
       setRightMode,
@@ -994,6 +1002,10 @@ export function App() {
                 onSelect={selectFromRight}
                 onCommentActivate={activateComment}
                 onScroll={handleViewerScroll}
+                pointerStore={pointerStore}
+                pairedPointerEnabled={pairedPointerEnabled}
+                mapSourceToPreviewOffset={review ? (offset) => mapReviewCurrentOffset(review, offset) : undefined}
+                mapPreviewToSourceOffset={review ? (offset) => mapReviewCompareOffset(review, offset) : undefined}
               />
             )
           }
@@ -1033,6 +1045,17 @@ export function App() {
       >
         <AlignJustify size={14} />
       </button>
+      {(rightMode === 'preview' || review) && (
+        <button
+          className={pairedPointerEnabled ? 'viewer-option active' : 'viewer-option'}
+          onClick={() => setPairedPointerEnabled((current) => !current)}
+          title={pairedPointerEnabled ? 'Hide paired double pointer' : 'Show paired double pointer'}
+          aria-label="Toggle paired double pointer"
+          aria-pressed={pairedPointerEnabled}
+        >
+          <MousePointer2 size={14} />
+        </button>
+      )}
       {(rightMode === 'preview' || review) && trackChangesToggle}
       <span className="spacer" />
       {rightMode === 'preview' && canAskAgentAboutSelection && (
@@ -1427,6 +1450,8 @@ export function App() {
                           cursorTarget={sourceCursorTarget}
                           goToLine={goToLine}
                           selectionTarget={agentSelection}
+                          pointerStore={pointerStore}
+                          pairedPointerEnabled={pairedPointerEnabled}
                           onChange={applySource}
                           onSelection={selectSource}
                           onTrackChangeActivate={selectReviewChange}

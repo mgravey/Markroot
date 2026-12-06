@@ -6,6 +6,7 @@ import { openSearchPanel } from '@codemirror/search';
 import { EditorView } from '@codemirror/view';
 import { workspacePath } from '@markroot/core';
 import { DocumentSession } from '@markroot/document';
+import { PairedPointerStore } from '../hooks/pointer-store.js';
 import { SourceEditor } from './SourceEditor.js';
 
 type Props = ComponentProps<typeof SourceEditor>;
@@ -255,5 +256,40 @@ describe('SourceEditor', () => {
     nextFrame();
     expect(destroy).toHaveBeenCalledOnce();
     expect(onScroll).toHaveBeenCalledTimes(1);
+  });
+
+  it('mirrors preview hover pointer and selection decorations via PairedPointerStore', () => {
+    const pointerStore = new PairedPointerStore();
+    const { view } = mount({ pointerStore, pairedPointerEnabled: true });
+    const alphaFrom = value.indexOf('alpha');
+    const alphaTo = alphaFrom + 'alpha'.length;
+
+    vi.spyOn(view, 'coordsAtPos').mockReturnValue({ left: 40, right: 48, top: 30, bottom: 48 });
+    vi.spyOn(view.scrollDOM, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 200));
+
+    act(() => {
+      pointerStore.setSelection({ origin: 'preview', range: { from: alphaFrom, to: alphaTo } });
+      pointerStore.setHover({ origin: 'preview', offset: alphaFrom, range: { from: alphaFrom, to: alphaTo } });
+    });
+    expect(view.dom.querySelector('.cm-paired-selection')?.textContent).toBe('alpha');
+    expect(view.dom.querySelector('.cm-paired-hover-range')?.textContent).toBe('alpha');
+    const ghost = view.dom.parentElement?.querySelector<HTMLElement>('.source-ghost-pointer');
+    expect(ghost?.dataset.visible).toBe('true');
+
+    vi.spyOn(view, 'posAtCoords').mockReturnValue(alphaFrom + 2);
+    act(() => {
+      view.contentDOM.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 44, clientY: 36 }));
+    });
+    nextFrame();
+    expect(pointerStore.get().hover).toEqual({
+      origin: 'source',
+      offset: alphaFrom + 2,
+      range: { from: alphaFrom, to: alphaTo },
+    });
+
+    act(() => {
+      view.dom.dispatchEvent(new MouseEvent('pointerleave', { bubbles: false }));
+    });
+    expect(pointerStore.get().hover).toBeUndefined();
   });
 });
