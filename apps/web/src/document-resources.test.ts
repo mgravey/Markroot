@@ -3,10 +3,12 @@ import { workspacePath } from '@markroot/core';
 import { DocumentSession } from '@markroot/document';
 import { MemoryWorkspace } from '@markroot/workspace';
 import {
+  animatedSvgMarkupForBlob,
   collectDocumentResources,
   collectPreviewResources,
   IMAGE_REFERENCE,
   PreviewResourceCache,
+  PreviewUrlCache,
 } from './document-resources.js';
 import { parseExportOptions } from '@markroot/export';
 import * as pdfPreview from './pdf-preview.js';
@@ -229,6 +231,62 @@ describe('SVG figure resources', () => {
       const pdfResources = await collectDocumentResources(workspace, doc, 'pdf', options);
       expect(pdfResources).toHaveLength(1);
       expect((pdfResources[0]!.content as Blob).type).toBe('image/svg+xml');
+    } finally {
+      rasterize.mockRestore();
+    }
+  });
+
+  it('registers only animated SVGs for preview playback controls and adapts static themed SVGs to viewer color scheme', async () => {
+    const animatedSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><style>@keyframes k { to { opacity: 1; } } .a { animation: k 1s 1 both; }</style><rect class="a"/></svg>`;
+    const themedStaticSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><style>text { fill: #202124; } @media screen and (prefers-color-scheme: dark) { text { fill: #f5f5f5; } }</style><text>T</text></svg>`;
+    const workspace = new MemoryWorkspace({
+      'docs/anim.svg': animatedSvg,
+      'docs/themed.svg': themedStaticSvg,
+    });
+    const cache = new PreviewResourceCache();
+    const doc = snapshot('![A](anim.svg)\n\n![T](themed.svg)');
+
+    const lightResources = await collectPreviewResources(workspace, doc, cache, undefined, [], 'light');
+    const darkResources = await collectPreviewResources(workspace, doc, cache, undefined, [], 'dark');
+
+    // Animated SVG keeps the exact same blob across theme toggles so playback is never restarted.
+    expect(darkResources[0]!.content).toBe(lightResources[0]!.content);
+    expect(animatedSvgMarkupForBlob(lightResources[0]!.content as Blob)).toContain('@keyframes k');
+    expect(animatedSvgMarkupForBlob(lightResources[1]!.content as Blob)).toBeUndefined();
+
+    // Static themed SVG adapts to light vs dark viewer scheme.
+    expect(await (lightResources[1]!.content as Blob).text()).not.toContain('#f5f5f5');
+    expect(await (darkResources[1]!.content as Blob).text()).toContain('#f5f5f5');
+
+    // PreviewUrlCache exposes animatedSvgs keyed by objectUrl.
+    const urls = new PreviewUrlCache();
+    const lease = urls.acquire(darkResources);
+    try {
+      expect(lease.animatedSvgs.size).toBe(1);
+      expect(lease.animatedSvgs.get(lease.dependencies[0]!.objectUrl)).toContain('@keyframes k');
+      expect(lease.animatedSvgs.has(lease.dependencies[1]!.objectUrl)).toBe(false);
+    } finally {
+      lease.release();
+    }
+  });
+
+  it('rasterizes animated SVGs for PDF export and strips dark media queries from pure-vector PDF SVGs', async () => {
+    const animatedSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><style>@keyframes k { to { opacity: 1; } } .a { animation: k 1s 1 both; }</style><rect class="a"/></svg>`;
+    const themedVectorSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><style>.axis { stroke: #202124; } @media screen and (prefers-color-scheme: dark) { .axis { stroke: #dedede; } }</style><path class="axis" d="M0 0L100 100"/></svg>`;
+    const workspace = new MemoryWorkspace({
+      'docs/anim.svg': animatedSvg,
+      'docs/vec.svg': themedVectorSvg,
+    });
+    const doc = snapshot('![A](anim.svg)\n\n![V](vec.svg)');
+    const options = parseExportOptions(doc.source);
+    const rasterize = vi
+      .spyOn(svgFigure, 'renderSvgFigurePng')
+      .mockResolvedValue(new Blob(['finished-png'], { type: 'image/png' }));
+    try {
+      const pdfResources = await collectDocumentResources(workspace, doc, 'pdf', options);
+      expect(pdfResources.map((item) => (item.content as Blob).type)).toEqual(['image/png', 'image/svg+xml']);
+      expect(rasterize).toHaveBeenCalledTimes(1);
+      expect(await (pdfResources[1]!.content as Blob).text()).not.toContain('#dedede');
     } finally {
       rasterize.mockRestore();
     }

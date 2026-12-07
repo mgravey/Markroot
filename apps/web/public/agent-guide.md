@@ -153,10 +153,62 @@ Sections are numbered automatically (1, 1.1, …). Give a heading an `{#sec-…}
 
   The div's last paragraph is the caption of the whole panel.
 
-- SVG figures work in the preview and in every export format: HTML keeps them as vector SVGs, PDF keeps pure-vector SVGs
-  as vector graphics and rasterizes SVGs with `<text>`, `<foreignObject>`, or browser-only CSS to high-resolution PNGs,
-  and DOCX rasterizes SVGs to high-resolution PNGs automatically.
+- SVG figures work in the preview and in every export format: HTML keeps them as vector SVGs (including animations and
+  dark-mode media queries), PDF keeps pure-vector SVGs as vector graphics and rasterizes animated SVGs or SVGs with
+  `<text>`, `<foreignObject>`, or browser-only CSS to high-resolution PNGs, and DOCX rasterizes SVGs to high-resolution
+  PNGs automatically.
 - Remote images (`https://…`) are not loaded unless the person allows them. Save images into the folder.
+
+#### Optimal SVG figures (light & dark themes)
+
+When generating plots or diagrams as SVG, make each figure a single, self-contained `.svg` file readable on both light
+and dark backgrounds:
+
+- Make the canvas and legend backgrounds transparent. Keep labels as selectable `<text>`/`<tspan>` elements and curves
+  as vectors. Embed any raster maps or imagery directly inside the SVG as `data:` URIs.
+- Embed a `<style>` block in the SVG. Give `text` and `tspan` a dark fill (`#202124`) and a thin white outline
+  (`0.65px`), with `paint-order: stroke fill`, as the light-mode and print default.
+- Inside `@media screen and (prefers-color-scheme: dark)`, switch labels to `#f5f5f5` with a `#202124` outline, and
+  lighten black ticks, axis borders, and neutral reference lines to `#dedede`. Preserve the colours that encode data.
+- Put this styling in the paper's shared figure export code, regenerate the figures, and verify a figure in Markroot in
+  both Light and Dark themes. Markroot adapts local SVG `@media (prefers-color-scheme: …)` rules to its viewer theme
+  setting as well as the background, and always forces light/print styling on PDF and DOCX exports.
+
+```css
+text, tspan {
+  fill: #202124;
+  stroke: #ffffff;
+  stroke-width: 0.65px;
+  paint-order: stroke fill;
+}
+@media screen and (prefers-color-scheme: dark) {
+  text, tspan {
+    fill: #f5f5f5;
+    stroke: #202124;
+  }
+  .axis-line, .tick-line, .neutral-ref {
+    stroke: #dedede;
+  }
+}
+```
+
+#### Animated SVG figures
+
+- Always save animated SVGs as standalone `.svg` files and reference them with `![caption](figures/anim.svg)`. Do not
+  paste inline `<svg>` animations directly into Markdown/QMD: preview HTML sanitization strips `<style>` tags and
+  animation attributes from inline HTML.
+- Use pure CSS `@keyframes` inside the SVG's `<style>` block. Avoid SMIL (`<animate>`, `<animateTransform>`) and
+  `<script>` (scripts and pointer events are stripped or disabled in preview and exports).
+- Both **one-shot animations** (`animation: … 1 both` or `1 forwards`, which play once and settle on the final frame)
+  and **looping animations** (`infinite`) work. Only animated SVGs show a single **Pause / Play / Reload** control in
+  Markroot's preview (Pause while playing, Play while paused, Reload once a finite animation finishes).
+- **Static export frame (PDF & DOCX):**
+  - By default, PDF and DOCX exports automatically advance animated SVGs to their **finished (`100%`) frame** in
+    light/print mode.
+  - To define a custom static look (or disable specific animations for print), add `@media print { … }` rules in the
+    SVG's `<style>`.
+  - To capture a specific moment in a looping or staged animation, set `data-export-time="1.2s"` (accepts CSS times
+    such as `500ms` or `1.2s`, plus `start` or `end`) on the root `<svg>` element.
 
 ### Tables
 
@@ -397,6 +449,8 @@ thread becomes "detached" and the person must reattach it. Reply to the thread t
 - [ ] Every cross-reference has a matching `{#fig-…}`, `{#tbl-…}`, `{#eq-…}` or `{#sec-…}` label, and labels are
       unique.
 - [ ] Figures from code chunks are saved as image files.
+- [ ] Self-contained SVG figures adapt to both Light and Dark themes, and any animated SVG uses CSS `@keyframes` in an
+      external `.svg` file with a clean finished/`@media print`/`data-export-time` export frame.
 - [ ] No markers or IDs were added to the document text.
 - [ ] Comment files follow section 8 exactly, and no existing comment file was changed.
 

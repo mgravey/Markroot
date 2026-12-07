@@ -33,4 +33,15 @@ describe('project display labels', () => {
     expect(hints.get('a')).toBe('Research/drafts');
     expect(hints.has('b')).toBe(false);
   });
+
+  it('shows the underlying folder name as a hint when a unique project has a custom display label', () => {
+    const renamed: RecentProject = {
+      id: 'id-1',
+      name: 'Hydrology Paper',
+      lastOpenedAt: 1,
+      handle: { name: 'publication', resolve: async () => null } as unknown as FileSystemDirectoryHandle,
+    };
+    const untouched = project('id-2', 'publication');
+    expect(projectLabels([renamed, untouched]).map(({ hint }) => hint)).toEqual(['Folder: publication', undefined]);
+  });
 });

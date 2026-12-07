@@ -10,6 +10,7 @@ import type { ExportResource } from '@markroot/export';
 import type { GuardedWorkspace } from '@markroot/workspace';
 import type { CitationRecord } from '@markroot/citations';
 import { collectPreviewResources, PreviewResourceCache, PreviewUrlCache } from '../document-resources.js';
+import type { SvgColorScheme } from '../svg-figure.js';
 
 interface Options {
   readonly previewSnapshot: DocumentSnapshot | undefined;
@@ -18,6 +19,7 @@ interface Options {
   readonly citations: readonly CitationRecord[];
   readonly citationStatuses?: ReadonlyMap<string, RenderCitationStatus> | undefined;
   readonly allowRemoteResources: boolean;
+  readonly dark?: boolean | undefined;
   /** Source rendered as the tracked-changes base; undefined when tracked changes are hidden. */
   readonly baseSource: string | undefined;
   readonly reportError: (error: unknown) => void;
@@ -31,9 +33,11 @@ export function usePreviewRender({
   citations,
   citationStatuses,
   allowRemoteResources,
+  dark,
   baseSource,
   reportError,
 }: Options) {
+  const colorScheme: SvgColorScheme | undefined = dark === undefined ? undefined : dark ? 'dark' : 'light';
   const engine = useMemo(() => new BasicDocumentEngine(), []);
   const resources = useMemo(() => new PreviewResourceCache(), []);
   const urls = useMemo(() => new PreviewUrlCache(), []);
@@ -42,10 +46,12 @@ export function usePreviewRender({
     workspacePaths: Options['workspacePaths'];
     path: string;
     signature: string;
+    colorScheme: SvgColorScheme | undefined;
     dependencies: readonly ExportResource[];
   }>(undefined);
   const [result, setResult] = useState<{
     artifact: RenderArtifact;
+    animatedSvgs: ReadonlyMap<string, string>;
     snapshot: DocumentSnapshot;
     workspace: Options['workspace'];
     workspacePaths: Options['workspacePaths'];
@@ -81,15 +87,24 @@ export function usePreviewRender({
           cached.workspace === workspace &&
           cached.workspacePaths === workspacePaths &&
           cached.path === previewSnapshot.path &&
-          cached.signature === refSignature
+          cached.signature === refSignature &&
+          cached.colorScheme === colorScheme
             ? cached.dependencies
-            : await collectPreviewResources(workspace, previewSnapshot, resources, controller.signal, workspacePaths);
+            : await collectPreviewResources(
+                workspace,
+                previewSnapshot,
+                resources,
+                controller.signal,
+                workspacePaths,
+                colorScheme,
+              );
         if (controller.signal.aborted) return;
         lastResources.current = {
           workspace,
           workspacePaths,
           path: previewSnapshot.path,
           signature: refSignature,
+          colorScheme,
           dependencies,
         };
         const lease = urls.acquire(dependencies);
@@ -111,6 +126,7 @@ export function usePreviewRender({
           }
           setResult({
             artifact,
+            animatedSvgs: lease.animatedSvgs,
             snapshot: previewSnapshot,
             workspace,
             workspacePaths,
@@ -135,6 +151,7 @@ export function usePreviewRender({
     previewSnapshot,
     engine,
     allowRemoteResources,
+    colorScheme,
     workspace,
     workspacePaths,
     citations,
@@ -180,5 +197,11 @@ export function usePreviewRender({
     result.citations === citations &&
     result.citationStatuses === citationStatuses &&
     result.allowRemoteResources === allowRemoteResources;
-  return { rendered: result?.artifact, renderedSnapshot: result?.snapshot, renderedCurrent, renderedBaseHtml };
+  return {
+    rendered: result?.artifact,
+    renderedAnimatedSvgs: result?.animatedSvgs,
+    renderedSnapshot: result?.snapshot,
+    renderedCurrent,
+    renderedBaseHtml,
+  };
 }

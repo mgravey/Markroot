@@ -106,4 +106,57 @@ describe('project selector keyboard and focus', () => {
     act(() => host.querySelector<HTMLButtonElement>('.project-remove')!.click());
     expect(props.onRemove).toHaveBeenCalledWith('paper');
   });
+
+  it('renames projects inline from both ProjectSwitcher and RecentProjects, with Escape canceling without closing the menu', async () => {
+    const { host, root, trigger, props, key } = await mount();
+    const onRename = vi.fn();
+    await act(async () => {
+      root.render(createElement(ProjectSwitcher, { ...props, onRename }));
+    });
+    act(() => trigger.click());
+
+    // Open inline rename for 'paper' and cancel with Escape -> menu stays open.
+    const renameBtn = host.querySelector<HTMLButtonElement>('[aria-label="Rename paper"]')!;
+    act(() => renameBtn.click());
+    const input = host.querySelector<HTMLInputElement>('.project-rename-input')!;
+    expect(input.value).toBe('paper');
+    expect(document.activeElement).toBe(input);
+    key(input, 'Escape');
+    expect(onRename).not.toHaveBeenCalled();
+    expect(host.querySelector('[role="menu"]')).not.toBeNull();
+    expect(host.querySelector('.project-rename-input')).toBeNull();
+
+    // Open inline rename again, change value, and submit.
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="Rename paper"]')!.click());
+    const input2 = host.querySelector<HTMLInputElement>('.project-rename-input')!;
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    act(() => {
+      setValue.call(input2, 'Hydrology Paper');
+      input2.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => {
+      host
+        .querySelector<HTMLFormElement>('.project-rename-form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(onRename).toHaveBeenCalledWith('paper', 'Hydrology Paper');
+    expect(host.querySelector('[role="menu"]')).not.toBeNull();
+
+    // Also works on the welcome-screen RecentProjects list (empty string resets to folder name).
+    await act(async () => {
+      root.render(createElement(RecentProjects, { ...props, onRename }));
+    });
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="Rename notes"]')!.click());
+    const welcomeInput = host.querySelector<HTMLInputElement>('.project-rename-input')!;
+    act(() => {
+      setValue.call(welcomeInput, '   ');
+      welcomeInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    act(() => {
+      host
+        .querySelector<HTMLFormElement>('.project-rename-form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(onRename).toHaveBeenCalledWith('notes', '   ');
+  });
 });

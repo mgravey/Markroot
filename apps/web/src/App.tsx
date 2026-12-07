@@ -182,6 +182,7 @@ export function App() {
     unavailableProject,
     selectProject,
     removeProject,
+    renameProject,
     chooseFolder,
     openFile,
     openWorkspaceLink,
@@ -382,13 +383,14 @@ export function App() {
       setRightMode,
       setPreviewAnchor,
     });
-  const { rendered, renderedSnapshot, renderedCurrent, renderedBaseHtml } = usePreviewRender({
+  const { rendered, renderedAnimatedSvgs, renderedSnapshot, renderedCurrent, renderedBaseHtml } = usePreviewRender({
     previewSnapshot,
     workspace,
     workspacePaths,
     citations,
     citationStatuses: resolvedCitations.statuses,
     allowRemoteResources: settings.allowRemoteResources,
+    dark,
     baseSource: trackedChangesVisible ? renderedComparisonBaseSource : undefined,
     reportError,
   });
@@ -985,6 +987,8 @@ export function App() {
               <Preview
                 html={rendered?.html ?? ''}
                 objectUrls={rendered?.objectUrls ?? EMPTY_WARNINGS}
+                animatedSvgs={renderedAnimatedSvgs}
+                dark={dark}
                 warnings={rendered?.warnings ?? EMPTY_WARNINGS}
                 blocks={previewSnapshot?.blocks ?? presentedSnapshot.blocks}
                 search={search}
@@ -1120,6 +1124,7 @@ export function App() {
             rootName={rootName}
             onSelect={(project) => void selectProject(project).catch(reportError)}
             onRemove={(id) => void removeProject(id).catch(reportError)}
+            onRename={(id, name) => void renameProject(id, name).catch(reportError)}
             onOpen={() => void chooseFolder().catch(reportError)}
           />
           <div className="document-title">
@@ -1439,6 +1444,7 @@ export function App() {
                     projects={recentProjects}
                     onSelect={(project) => void selectProject(project).catch(reportError)}
                     onRemove={(id) => void removeProject(id).catch(reportError)}
+                    onRename={(id, name) => void renameProject(id, name).catch(reportError)}
                   />
                 </>
               )}

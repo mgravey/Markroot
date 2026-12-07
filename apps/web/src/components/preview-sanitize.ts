@@ -2,6 +2,30 @@ import createDOMPurify, { type DOMPurify as Purifier, type WindowLike } from 'do
 
 const FORBID_TAGS = ['script', 'style', 'iframe', 'object', 'embed'];
 const FORBID_ATTR = ['style'];
+const SVG_FORBID_TAGS = ['script', 'iframe', 'object', 'embed', 'foreignObject'];
+const SVG_ANIMATION_TAGS = ['style', 'animate', 'animateTransform', 'animateMotion', 'animateColor', 'set', 'mpath'];
+const SVG_ANIMATION_ATTRS = [
+  'from',
+  'to',
+  'by',
+  'values',
+  'dur',
+  'begin',
+  'end',
+  'repeatCount',
+  'repeatDur',
+  'calcMode',
+  'keyTimes',
+  'keySplines',
+  'attributeName',
+  'attributeType',
+  'path',
+  'rotate',
+  'additive',
+  'accumulate',
+  'pathLength',
+  'data-export-time',
+];
 /** Attributes that make the browser fetch a URL as soon as the element exists in a document with a browsing context. */
 const RESOURCE_ATTRIBUTES = new Set([
   'src',
@@ -79,6 +103,59 @@ export function sanitizePreviewHtml(
   } finally {
     entry.state = undefined;
   }
+}
+
+/**
+ * Sanitizes a local animated SVG for mounting inside an isolated Shadow Root:
+ * preserves SVG geometry, `<style>` (`@keyframes`, `@media`), and SMIL animation elements,
+ * strips scripts/handlers/`<foreignObject>`/`@import`, and blocks remote resource URLs when disallowed.
+ */
+export function sanitizeAnimatedSvgMarkup(
+  svg: string,
+  options: {
+    readonly allowRemoteResources: boolean;
+    readonly baseUrl: string;
+    readonly window?: WindowLike | undefined;
+  },
+): string {
+  const entry = previewPurifier(options.window ?? window);
+  entry.state = options.allowRemoteResources ? undefined : { base: options.baseUrl, blocked: new Set() };
+  let sanitized: string;
+  try {
+    sanitized = entry.purifier.sanitize(svg, {
+      USE_PROFILES: { svg: true, svgFilters: true },
+      ADD_TAGS: SVG_ANIMATION_TAGS,
+      ADD_ATTR: SVG_ANIMATION_ATTRS,
+      FORBID_TAGS: SVG_FORBID_TAGS,
+      FORCE_BODY: true,
+    });
+  } finally {
+    entry.state = undefined;
+  }
+  // Always strip CSS @import and, when remote resources are blocked, neutralize remote url(...) in CSS.
+  const sanitizeCss = (css: string) => {
+    let cleaned = css.replace(/@import\b[^;]*(?:;|$)/gi, '');
+    if (!options.allowRemoteResources) {
+      cleaned = cleaned.replace(/url\s*\(\s*(['"]?)([^'")]*)\1\s*\)/gi, (full, _quote: string, target: string) =>
+        isRemoteUrl(target, options.baseUrl) ? 'none' : full,
+      );
+    }
+    return cleaned;
+  };
+  sanitized = sanitized.replace(
+    /(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi,
+    (_full, open: string, css: string, close: string) => `${open}${sanitizeCss(css)}${close}`,
+  );
+  if (!options.allowRemoteResources) {
+    sanitized = sanitized.replace(
+      /\b(style\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi,
+      (_full, prefix: string, dq?: string, sq?: string) => {
+        const quote = dq !== undefined ? '"' : "'";
+        return `${prefix}${quote}${sanitizeCss(dq ?? sq ?? '')}${quote}`;
+      },
+    );
+  }
+  return sanitized;
 }
 
 /** Replaces images left without a source by the sanitizer with the same placeholder the rendering engine emits. */

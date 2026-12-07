@@ -4,7 +4,35 @@ import type { DocumentSnapshot } from '@markroot/document';
 import type { ExportFormat, ExportResource, parseExportOptions } from '@markroot/export';
 import type { GuardedWorkspace } from '@markroot/workspace';
 import { isPdfFigurePath, renderPdfFigurePreview } from './pdf-preview.js';
-import { isSvgFigurePath, renderSvgFigurePng, svgBlobFromBytes, svgNeedsRasterizationForPdf } from './svg-figure.js';
+import {
+  applySvgColorScheme,
+  applySvgPrintMedia,
+  isAnimatedSvg,
+  isSvgFigurePath,
+  renderSvgFigurePng,
+  svgBlobFromBytes,
+  svgNeedsRasterizationForPdf,
+  type SvgColorScheme,
+} from './svg-figure.js';
+
+const animatedSvgMarkups = new WeakMap<Blob, string>();
+const staticSvgMeta = new WeakMap<Blob, { readonly markup: string; themed: Partial<Record<SvgColorScheme, Blob>> }>();
+
+/** Returns the normalized SVG markup when `blob` is an animated local SVG figure. */
+export function animatedSvgMarkupForBlob(blob: Blob): string | undefined {
+  return animatedSvgMarkups.get(blob);
+}
+
+function themedStaticSvgBlob(blob: Blob, colorScheme: SvgColorScheme): Blob {
+  const meta = staticSvgMeta.get(blob);
+  if (!meta) return blob;
+  const cached = meta.themed[colorScheme];
+  if (cached) return cached;
+  const themed = applySvgColorScheme(meta.markup, colorScheme);
+  const result = themed === meta.markup ? blob : new Blob([themed], { type: 'image/svg+xml' });
+  meta.themed[colorScheme] = result;
+  return result;
+}
 
 export { IMAGE_REFERENCE } from '@markroot/rendering';
 const NON_LOCAL_REFERENCE = /^(?:https?:|data:|blob:|#)/i;
@@ -53,6 +81,7 @@ export class PreviewUrlCache {
 
   acquire(resources: readonly ExportResource[]) {
     const held: Blob[] = [];
+    const animatedSvgs = new Map<string, string>();
     const dependencies = resources.map((resource) => {
       const blob = resource.content instanceof Blob ? resource.content : new Blob([resource.content]);
       let entry = this.entries.get(blob);
@@ -62,11 +91,14 @@ export class PreviewUrlCache {
       }
       entry.references += 1;
       held.push(blob);
+      const animatedMarkup = animatedSvgMarkups.get(blob);
+      if (animatedMarkup !== undefined) animatedSvgs.set(entry.url, animatedMarkup);
       return { ...resource, objectUrl: entry.url };
     });
     let released = false;
     return {
       dependencies,
+      animatedSvgs: animatedSvgs as ReadonlyMap<string, string>,
       release: () => {
         if (released) return;
         released = true;
@@ -88,6 +120,7 @@ export async function collectPreviewResources(
   cache: PreviewResourceCache,
   signal?: AbortSignal,
   workspacePaths: readonly string[] = [],
+  colorScheme?: SvgColorScheme,
 ): Promise<readonly ExportResource[]> {
   if (!workspace) return [];
   const resources: ExportResource[] = [];
@@ -101,13 +134,22 @@ export async function collectPreviewResources(
       throwIfAborted(context);
       if (stat.kind !== 'file') continue;
       const version = stat.version ?? `${stat.modifiedAt ?? 'unknown'}:${stat.size}`;
+      const isSvg = isSvgFigurePath(path);
       // Cached work can outlive the render that started it. Only the consumer's wait is abortable.
-      const content = await abortable(
+      const baseContent = await abortable(
         cache.get(path, version, async () => {
           const bytes = await workspace.readBytes(path);
-          const localFile = isSvgFigurePath(path)
-            ? svgBlobFromBytes(bytes).blob
-            : new Blob([bytes.slice()], { type: mediaTypeForPath(path) });
+          if (isSvg) {
+            const { blob, markup } = svgBlobFromBytes(bytes);
+            if (isAnimatedSvg(markup)) {
+              // Animated SVGs are mounted in Preview's Shadow DOM and adapt their theme live without remounting.
+              animatedSvgMarkups.set(blob, markup);
+            } else {
+              staticSvgMeta.set(blob, { markup, themed: {} });
+            }
+            return blob;
+          }
+          const localFile = new Blob([bytes.slice()], { type: mediaTypeForPath(path) });
           if (!isPdfFigurePath(path)) return localFile;
           try {
             return await renderPdfFigurePreview(localFile, `${path}:${version}`);
@@ -117,6 +159,7 @@ export async function collectPreviewResources(
         }),
         signal,
       );
+      const content = isSvg && colorScheme ? themedStaticSvgBlob(baseContent, colorScheme) : baseContent;
       throwIfAborted(context);
       resources.push({ path: reference, content });
     } catch (error) {
@@ -161,6 +204,10 @@ export async function collectDocumentResources(
     let content: Blob;
     if (isSvgFigurePath(path)) {
       const { blob, markup } = svgBlobFromBytes(bytes);
+      const printBlob = () => {
+        const printed = applySvgPrintMedia(markup);
+        return printed === markup ? blob : new Blob([printed], { type: 'image/svg+xml' });
+      };
       if (format === 'docx') {
         content = await abortable(renderSvgFigurePng(blob, `export:${path}:${version}`), context?.signal);
       } else if (format === 'pdf' && svgNeedsRasterizationForPdf(markup)) {
@@ -168,8 +215,10 @@ export async function collectDocumentResources(
           content = await abortable(renderSvgFigurePng(blob, `export:${path}:${version}`), context?.signal);
         } catch (error) {
           if (context?.signal?.aborted) throw context.signal.reason ?? error;
-          content = blob;
+          content = printBlob();
         }
+      } else if (format === 'pdf') {
+        content = printBlob();
       } else {
         content = blob;
       }

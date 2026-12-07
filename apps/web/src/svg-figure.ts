@@ -21,8 +21,153 @@ export interface SvgRasterizationMetrics extends SvgDimensions {
   readonly dpi: number;
 }
 
+export type SvgColorScheme = 'light' | 'dark';
+
+export type SvgExportTime = { readonly kind: 'end' } | { readonly kind: 'time'; readonly seconds: number };
+
 export function isSvgFigurePath(path: string): boolean {
   return /\.svg$/i.test(path.trim());
+}
+
+/**
+ * Returns `true` when an SVG defines active CSS or SMIL animations.
+ * Ignores XML/CSS comments and static `animation: none` declarations.
+ */
+export function isAnimatedSvg(svg: string): boolean {
+  const stripped = svg.replace(/<!--[\s\S]*?-->/g, '');
+  if (/<\s*(?:[a-z][\w.-]*:)?(?:animate|animateTransform|animateMotion|animateColor|set)\b/i.test(stripped)) {
+    return true;
+  }
+  const css = extractSvgCss(stripped);
+  for (const match of css.matchAll(/\banimation(?:-name)?\s*:\s*([^;}"']+)/gi)) {
+    const value = (match[1] ?? '').replace(/!important\s*$/i, '').trim();
+    if (value && !/^(?:none|initial|inherit|unset)$/i.test(value)) return true;
+  }
+  return false;
+}
+
+/**
+ * Parses the optional `data-export-time` attribute on the root `<svg>` tag.
+ * Accepts `"end"` / `"final"` / `"finished"`, `"start"` / `"initial"`, or a non-negative CSS time (`1.2s`, `500ms`, `1.2`).
+ */
+export function parseSvgExportTime(svg: string): SvgExportTime | undefined {
+  const open = findSvgOpenTag(svg);
+  if (!open) return undefined;
+  const raw = readSvgAttribute(open.tag, 'data-export-time')?.trim();
+  if (!raw) return undefined;
+  const lower = raw.toLowerCase();
+  if (lower === 'end' || lower === 'final' || lower === 'finished') return { kind: 'end' };
+  if (lower === 'start' || lower === 'initial') return { kind: 'time', seconds: 0 };
+  const seconds = parseCssTimeSeconds(raw);
+  return seconds !== undefined && seconds >= 0 ? { kind: 'time', seconds } : undefined;
+}
+
+/**
+ * Estimates total finite playback duration (in ms) for an animated SVG, or `undefined` if any
+ * animation loops infinitely or has no determinable positive duration.
+ */
+export function estimateFiniteSvgDurationMs(svg: string): number | undefined {
+  const stripped = svg.replace(/<!--[\s\S]*?-->/g, '');
+  let maxMs = 0;
+
+  // Inspect CSS rules (excluding @media print blocks, which do not run on screen).
+  const screenCss = extractSvgCss(stripped, { excludePrint: true });
+  for (const block of extractCssDeclarationBlocks(screenCss)) {
+    const info = parseCssBlockAnimationDuration(block);
+    if (info === 'infinite') return undefined;
+    if (info !== undefined && info > maxMs) maxMs = info;
+  }
+
+  // Inspect SMIL animation elements.
+  for (const match of stripped.matchAll(
+    /<\s*(?:[a-z][\w.-]*:)?(?:animate|animateTransform|animateMotion|animateColor|set)\b([^>]*?)>/gi,
+  )) {
+    const attrs = match[1] ?? '';
+    const repeat = readSvgAttribute(attrs, 'repeatCount')?.trim().toLowerCase();
+    if (repeat === 'indefinite') return undefined;
+    const dur = parseCssTimeSeconds(readSvgAttribute(attrs, 'dur') ?? '');
+    if (dur === undefined || dur <= 0) continue;
+    const begin = parseCssTimeSeconds(readSvgAttribute(attrs, 'begin') ?? '') ?? 0;
+    const count = repeat ? Number(repeat) : 1;
+    if (!Number.isFinite(count) || count <= 0) continue;
+    const totalMs = Math.max(0, (begin + dur * count) * 1000);
+    if (totalMs > maxMs) maxMs = totalMs;
+  }
+
+  return maxMs > 0 ? Math.round(maxMs) : undefined;
+}
+
+/**
+ * Adapts `@media ... (prefers-color-scheme: dark|light)` rules inside `<style>` blocks so local SVGs
+ * follow Markroot's explicit light/dark viewer theme rather than only the OS preference.
+ */
+export function applySvgColorScheme(svg: string, scheme: SvgColorScheme): string {
+  if (!/prefers-color-scheme/i.test(svg)) return svg;
+  return transformSvgStyleElements(svg, (css) =>
+    rewriteMediaBlocks(css, (prelude, body) => {
+      if (!/prefers-color-scheme/i.test(prelude)) return `@media ${prelude}{${body}}`;
+      const queries = splitTopLevelCommas(prelude);
+      const rewritten: string[] = [];
+      for (const query of queries) {
+        const match = /\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)/i.exec(query);
+        if (!match) {
+          rewritten.push(query);
+          continue;
+        }
+        if (match[1]!.toLowerCase() !== scheme) continue;
+        const simplified = simplifyMatchedMediaQuery(query, match[0]);
+        rewritten.push(simplified);
+      }
+      if (!rewritten.length) return '';
+      return `@media ${rewritten.join(', ')}{${body}}`;
+    }),
+  );
+}
+
+/**
+ * Forces light/print styles for static exports (PDF and DOCX): strips `prefers-color-scheme: dark`
+ * blocks and `screen`-only blocks, and unwraps `@media print` blocks so browser rasterization and
+ * Typst apply the author's print defaults regardless of the user's OS dark-mode setting.
+ */
+export function applySvgPrintMedia(svg: string): string {
+  const light = applySvgColorScheme(svg, 'light');
+  if (!/@media\b/i.test(light)) return light;
+  return transformSvgStyleElements(light, (css) =>
+    rewriteMediaBlocks(css, (prelude, body) => {
+      const queries = splitTopLevelCommas(prelude);
+      const hasPrint = queries.some((q) => /\bprint\b/i.test(q) && !/\bnot\s+print\b/i.test(q));
+      if (hasPrint) return body;
+      const allScreenOnly = queries.length > 0 && queries.every((q) => /^\s*(?:only\s+)?screen\b/i.test(q));
+      if (allScreenOnly) return '';
+      return `@media ${prelude}{${body}}`;
+    }),
+  );
+}
+
+/**
+ * Prepares an SVG for static export (PDF or DOCX):
+ * - Activates light + `@media print` rules (never leaking OS dark-mode styles).
+ * - If the SVG is animated:
+ *   - Uses `data-export-time="..."` on `<svg>` when specified to freeze CSS animations at that exact timestamp.
+ *   - Otherwise fast-forwards CSS animations to their finished (`100%`) frame unless disabled by `@media print`.
+ */
+export function prepareSvgForStaticExport(svg: string): string {
+  const normalized = normalizeSvgMarkup(svg);
+  const printed = applySvgPrintMedia(normalized);
+  if (!isAnimatedSvg(printed)) return printed;
+
+  const exportTime = parseSvgExportTime(printed);
+  if (exportTime?.kind === 'time') {
+    const shifted = shiftSvgAnimationDelays(printed, exportTime.seconds);
+    return injectSvgTrailingStyle(
+      shifted,
+      '*, *::before, *::after { animation-play-state: paused !important; transition-duration: 0s !important; transition-delay: 0s !important; }',
+    );
+  }
+  return injectSvgTrailingStyle(
+    printed,
+    '*, *::before, *::after { animation-duration: 0.001s !important; animation-delay: -1s !important; animation-iteration-count: 1 !important; animation-fill-mode: forwards !important; animation-play-state: paused !important; transition-duration: 0s !important; transition-delay: 0s !important; }',
+  );
 }
 
 /**
@@ -76,6 +221,7 @@ export function normalizeSvgMarkup(svg: string): string {
 export function svgNeedsRasterizationForPdf(svg: string): boolean {
   const stripped = svg.replace(/<!--[\s\S]*?-->/g, '');
   if (!findSvgOpenTag(stripped) || !parseSvgDimensions(stripped)) return true;
+  if (isAnimatedSvg(stripped) || parseSvgExportTime(stripped) !== undefined) return true;
   return (
     /<\s*(?:[a-z][\w.-]*:)?(?:text|tspan|textPath|foreignObject)\b/i.test(stripped) ||
     /\b(?:var|calc|color-mix)\s*\(/i.test(stripped) ||
@@ -152,7 +298,7 @@ export function renderSvgFigurePng(svg: Blob, cacheKey: string): Promise<Blob> {
 }
 
 async function rasterizeSvgBlob(svgBlob: Blob): Promise<Blob> {
-  const normalized = normalizeSvgMarkup(await svgBlob.text());
+  const normalized = prepareSvgForStaticExport(await svgBlob.text());
   let base = parseSvgDimensions(normalized);
   let targetMarkup = normalized;
   let metrics: SvgRasterizationMetrics;
@@ -347,4 +493,435 @@ function resolveDimensions(
 
 function formatNumber(value: number): string {
   return String(Math.round(value * 1000) / 1000);
+}
+
+function parseCssTimeSeconds(value: string): number | undefined {
+  const match = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*(ms|s)?\s*$/i.exec(value);
+  if (!match) return undefined;
+  const amount = Number(match[1]);
+  if (!Number.isFinite(amount)) return undefined;
+  return (match[2] ?? 's').toLowerCase() === 'ms' ? amount / 1000 : amount;
+}
+
+function stripCssComments(css: string): string {
+  return css.replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
+function extractSvgCss(strippedSvg: string, options?: { readonly excludePrint?: boolean }): string {
+  const parts: string[] = [];
+  for (const match of strippedSvg.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
+    let css = stripCssComments(match[1] ?? '');
+    if (options?.excludePrint) {
+      css = rewriteMediaBlocks(css, (prelude, body) => {
+        const queries = splitTopLevelCommas(prelude);
+        return queries.every((q) => /\bprint\b/i.test(q) && !/\bnot\s+print\b/i.test(q))
+          ? ''
+          : `@media ${prelude}{${body}}`;
+      });
+    }
+    parts.push(css);
+  }
+  for (const match of strippedSvg.matchAll(/\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
+    const inline = match[1] ?? match[2] ?? '';
+    if (inline) parts.push(`{ ${stripCssComments(inline)} }`);
+  }
+  return parts.join('\n');
+}
+
+function extractCssDeclarationBlocks(css: string): string[] {
+  const blocks: string[] = [];
+  let i = 0;
+  while (i < css.length) {
+    if (css[i] === '@') {
+      const atMatch = /^@(?:(?:-webkit-)?keyframes|font-face)\b/i.exec(css.slice(i));
+      if (atMatch) {
+        const openBrace = css.indexOf('{', i);
+        if (openBrace < 0) break;
+        const closeBrace = findMatchingBrace(css, openBrace);
+        i = closeBrace < 0 ? css.length : closeBrace + 1;
+        continue;
+      }
+      const mediaMatch = /^@media\b/i.exec(css.slice(i));
+      if (mediaMatch) {
+        const openBrace = css.indexOf('{', i);
+        if (openBrace < 0) break;
+        const closeBrace = findMatchingBrace(css, openBrace);
+        if (closeBrace > openBrace) {
+          blocks.push(...extractCssDeclarationBlocks(css.slice(openBrace + 1, closeBrace)));
+          i = closeBrace + 1;
+          continue;
+        }
+      }
+    }
+    if (css[i] === '{') {
+      const closeBrace = findMatchingBrace(css, i);
+      if (closeBrace < 0) break;
+      blocks.push(css.slice(i + 1, closeBrace));
+      i = closeBrace + 1;
+      continue;
+    }
+    i += 1;
+  }
+  return blocks;
+}
+
+function parseCssBlockAnimationDuration(block: string): number | 'infinite' | undefined {
+  let hasAnimation = false;
+  let durationSec: number | undefined;
+  let delaySec = 0;
+  let iterations: number | 'infinite' = 1;
+  let maxShorthandMs = 0;
+
+  for (const decl of splitCssDeclarations(block)) {
+    const colon = decl.indexOf(':');
+    if (colon < 0) continue;
+    const prop = decl.slice(0, colon).trim().toLowerCase();
+    const value = decl
+      .slice(colon + 1)
+      .replace(/!important\s*$/i, '')
+      .trim();
+    if (!value) continue;
+
+    if (prop === 'animation') {
+      if (/^(?:none|initial|inherit|unset)$/i.test(value)) {
+        hasAnimation = false;
+        maxShorthandMs = 0;
+        continue;
+      }
+      for (const layer of splitTopLevelCommas(value)) {
+        if (/^\s*none\b/i.test(layer)) continue;
+        const tokens = tokenizeCssValues(layer);
+        const times = tokens
+          .filter((token) => /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:ms|s)$/i.test(token))
+          .map((token) => parseCssTimeSeconds(token) ?? 0);
+        if (!times.length) continue;
+        hasAnimation = true;
+        const layerDur = times[0]!;
+        const layerDelay = times[1] ?? 0;
+        if (tokens.some((token) => token.toLowerCase() === 'infinite')) return 'infinite';
+        const iterToken = tokens.find((token) => /^(?:\d+\.?\d*|\.\d+)$/.test(token));
+        const layerIter = iterToken ? Number(iterToken) : 1;
+        const totalMs = Math.max(0, (layerDelay + layerDur * layerIter) * 1000);
+        if (totalMs > maxShorthandMs) maxShorthandMs = totalMs;
+      }
+    } else if (prop === 'animation-name') {
+      hasAnimation = !/^(?:none|initial|inherit|unset)$/i.test(value);
+    } else if (prop === 'animation-duration') {
+      const parsed = parseCssTimeSeconds(splitTopLevelCommas(value)[0] ?? '');
+      if (parsed !== undefined) durationSec = parsed;
+    } else if (prop === 'animation-delay') {
+      const parsed = parseCssTimeSeconds(splitTopLevelCommas(value)[0] ?? '');
+      if (parsed !== undefined) delaySec = parsed;
+    } else if (prop === 'animation-iteration-count') {
+      const first = (splitTopLevelCommas(value)[0] ?? '').trim().toLowerCase();
+      if (first === 'infinite') iterations = 'infinite';
+      else {
+        const parsed = Number(first);
+        if (Number.isFinite(parsed) && parsed >= 0) iterations = parsed;
+      }
+    }
+  }
+
+  if (!hasAnimation) return undefined;
+  if (iterations === 'infinite') return 'infinite';
+  const longhandMs = durationSec !== undefined ? Math.max(0, (delaySec + durationSec * iterations) * 1000) : 0;
+  const result = Math.max(maxShorthandMs, longhandMs);
+  return result > 0 ? result : undefined;
+}
+
+function transformSvgStyleElements(svg: string, transform: (css: string) => string): string {
+  return svg.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi, (_full, open: string, css: string, close: string) => {
+    return `${open}${transform(css)}${close}`;
+  });
+}
+
+function rewriteMediaBlocks(css: string, replacer: (prelude: string, body: string) => string): string {
+  let out = '';
+  let i = 0;
+  while (i < css.length) {
+    if (css[i] === '/' && css[i + 1] === '*') {
+      const end = css.indexOf('*/', i + 2);
+      const next = end < 0 ? css.length : end + 2;
+      out += css.slice(i, next);
+      i = next;
+      continue;
+    }
+    if (css[i] === '@' && /^@media\b/i.test(css.slice(i))) {
+      const openBrace = css.indexOf('{', i);
+      if (openBrace < 0) {
+        out += css.slice(i);
+        break;
+      }
+      const closeBrace = findMatchingBrace(css, openBrace);
+      if (closeBrace < 0) {
+        out += css.slice(i);
+        break;
+      }
+      const prelude = css.slice(i + 6, openBrace).trim();
+      const body = css.slice(openBrace + 1, closeBrace);
+      out += replacer(prelude, body);
+      i = closeBrace + 1;
+      continue;
+    }
+    out += css[i];
+    i += 1;
+  }
+  return out;
+}
+
+function simplifyMatchedMediaQuery(query: string, matchedClause: string): string {
+  const idx = query.indexOf(matchedClause);
+  if (idx < 0) return query.trim() || 'all';
+  let result = `${query.slice(0, idx)}${query.slice(idx + matchedClause.length)}`;
+  result = result
+    .replace(/^\s*and\b/i, '')
+    .replace(/\band\s*$/i, '')
+    .replace(/\band\s+and\b/gi, 'and')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return result || 'all';
+}
+
+function shiftSvgAnimationDelays(svg: string, offsetSeconds: number): string {
+  const shiftedStyles = transformSvgStyleElements(svg, (css) => shiftCssBlockDelays(css, offsetSeconds));
+  return shiftedStyles.replace(
+    /\b(style\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi,
+    (_full, prefix: string, dq?: string, sq?: string) => {
+      const quote = dq !== undefined ? '"' : "'";
+      const raw = dq ?? sq ?? '';
+      return `${prefix}${quote}${shiftDeclarationListDelays(raw, offsetSeconds)}${quote}`;
+    },
+  );
+}
+
+function shiftCssBlockDelays(css: string, offsetSeconds: number): string {
+  let out = '';
+  let i = 0;
+  while (i < css.length) {
+    if (css[i] === '/' && css[i + 1] === '*') {
+      const end = css.indexOf('*/', i + 2);
+      const next = end < 0 ? css.length : end + 2;
+      out += css.slice(i, next);
+      i = next;
+      continue;
+    }
+    if (css[i] === '@' && /^@(?:-webkit-)?keyframes\b/i.test(css.slice(i))) {
+      const openBrace = css.indexOf('{', i);
+      if (openBrace < 0) {
+        out += css.slice(i);
+        break;
+      }
+      const closeBrace = findMatchingBrace(css, openBrace);
+      const next = closeBrace < 0 ? css.length : closeBrace + 1;
+      out += css.slice(i, next);
+      i = next;
+      continue;
+    }
+    if (css[i] === '@' && /^@media\b/i.test(css.slice(i))) {
+      const openBrace = css.indexOf('{', i);
+      if (openBrace < 0) {
+        out += css.slice(i);
+        break;
+      }
+      const closeBrace = findMatchingBrace(css, openBrace);
+      if (closeBrace < 0) {
+        out += css.slice(i);
+        break;
+      }
+      out += css.slice(i, openBrace + 1);
+      out += shiftCssBlockDelays(css.slice(openBrace + 1, closeBrace), offsetSeconds);
+      out += '}';
+      i = closeBrace + 1;
+      continue;
+    }
+    if (css[i] === '{') {
+      const closeBrace = findMatchingBrace(css, i);
+      if (closeBrace < 0) {
+        out += css.slice(i);
+        break;
+      }
+      out += '{';
+      out += shiftDeclarationListDelays(css.slice(i + 1, closeBrace), offsetSeconds);
+      out += '}';
+      i = closeBrace + 1;
+      continue;
+    }
+    out += css[i];
+    i += 1;
+  }
+  return out;
+}
+
+function shiftDeclarationListDelays(declarations: string, offsetSeconds: number): string {
+  const parts = splitCssDeclarations(declarations);
+  let hasLonghandAnim = false;
+  let hasExplicitDelay = false;
+  const rewritten = parts.map((decl) => {
+    const colon = decl.indexOf(':');
+    if (colon < 0) return decl;
+    const prop = decl.slice(0, colon).trim().toLowerCase();
+    const rawValue = decl.slice(colon + 1);
+    const important = /!important\s*$/i.test(rawValue);
+    const value = rawValue.replace(/!important\s*$/i, '').trim();
+    const suffix = important ? ' !important' : '';
+
+    if (prop === 'animation') {
+      if (/^(?:none|initial|inherit|unset)$/i.test(value)) return decl;
+      const shiftedLayers = splitTopLevelCommas(value).map((layer) => shiftAnimationLayerDelay(layer, offsetSeconds));
+      return `${decl.slice(0, colon)}: ${shiftedLayers.join(', ')}${suffix}`;
+    }
+    if (prop === 'animation-delay') {
+      hasExplicitDelay = true;
+      const shiftedDelays = splitTopLevelCommas(value).map((entry) => {
+        const seconds = parseCssTimeSeconds(entry);
+        return seconds !== undefined ? `${formatNumber(seconds - offsetSeconds)}s` : entry;
+      });
+      return `${decl.slice(0, colon)}: ${shiftedDelays.join(', ')}${suffix}`;
+    }
+    if (prop === 'animation-name' && !/^(?:none|initial|inherit|unset)$/i.test(value)) {
+      hasLonghandAnim = true;
+    }
+    return decl;
+  });
+  if (hasLonghandAnim && !hasExplicitDelay) {
+    rewritten.push(` animation-delay: ${formatNumber(-offsetSeconds)}s`);
+  }
+  return rewritten.join(';');
+}
+
+function shiftAnimationLayerDelay(layer: string, offsetSeconds: number): string {
+  const tokens = tokenizeCssValues(layer);
+  const timeIndices: number[] = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:ms|s)$/i.test(tokens[i]!)) {
+      timeIndices.push(i);
+    }
+  }
+  if (!timeIndices.length) return layer;
+  if (timeIndices.length >= 2) {
+    const delayIdx = timeIndices[1]!;
+    const current = parseCssTimeSeconds(tokens[delayIdx]!) ?? 0;
+    tokens[delayIdx] = `${formatNumber(current - offsetSeconds)}s`;
+    return tokens.join(' ');
+  }
+  const durationIdx = timeIndices[0]!;
+  tokens.splice(durationIdx + 1, 0, `${formatNumber(-offsetSeconds)}s`);
+  return tokens.join(' ');
+}
+
+function injectSvgTrailingStyle(svg: string, cssRule: string): string {
+  const styleTag = `<style>${cssRule}</style>`;
+  const closeIdx = svg.search(/<\/svg\s*>/i);
+  if (closeIdx < 0) return `${svg}${styleTag}`;
+  return `${svg.slice(0, closeIdx)}${styleTag}${svg.slice(closeIdx)}`;
+}
+
+function findMatchingBrace(text: string, openIndex: number): number {
+  let depth = 0;
+  let quote: string | undefined;
+  for (let i = openIndex; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (quote) {
+      if (ch === '\\') {
+        i += 1;
+      } else if (ch === quote) {
+        quote = undefined;
+      }
+      continue;
+    }
+    if (ch === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      if (end < 0) return -1;
+      i = end + 1;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '{') {
+      depth += 1;
+    } else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function splitTopLevelCommas(value: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  let quote: string | undefined;
+  for (let i = 0; i < value.length; i += 1) {
+    const ch = value[i]!;
+    if (quote) {
+      if (ch === '\\') i += 1;
+      else if (ch === quote) quote = undefined;
+      continue;
+    }
+    if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === '(') depth += 1;
+    else if (ch === ')' && depth > 0) depth -= 1;
+    else if (ch === ',' && depth === 0) {
+      parts.push(value.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  const tail = value.slice(start).trim();
+  if (tail) parts.push(tail);
+  return parts;
+}
+
+function splitCssDeclarations(block: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  let quote: string | undefined;
+  for (let i = 0; i < block.length; i += 1) {
+    const ch = block[i]!;
+    if (quote) {
+      if (ch === '\\') i += 1;
+      else if (ch === quote) quote = undefined;
+      continue;
+    }
+    if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === '(') depth += 1;
+    else if (ch === ')' && depth > 0) depth -= 1;
+    else if (ch === ';' && depth === 0) {
+      parts.push(block.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(block.slice(start));
+  return parts;
+}
+
+function tokenizeCssValues(layer: string): string[] {
+  const tokens: string[] = [];
+  let i = 0;
+  while (i < layer.length) {
+    while (i < layer.length && /\s/.test(layer[i]!)) i += 1;
+    if (i >= layer.length) break;
+    const start = i;
+    let depth = 0;
+    let quote: string | undefined;
+    while (i < layer.length) {
+      const ch = layer[i]!;
+      if (quote) {
+        if (ch === '\\') i += 1;
+        else if (ch === quote) quote = undefined;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === '(') {
+        depth += 1;
+      } else if (ch === ')' && depth > 0) {
+        depth -= 1;
+      } else if (depth === 0 && /\s/.test(ch)) {
+        break;
+      }
+      i += 1;
+    }
+    tokens.push(layer.slice(start, i));
+  }
+  return tokens;
 }

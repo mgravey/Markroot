@@ -589,4 +589,78 @@ describe('Preview', () => {
     advance(10);
     expect(onSelect).not.toHaveBeenCalled();
   });
+
+  it('shows a single Pause / Play / Reload button only for animated SVGs and updates theme without restarting', () => {
+    const animatedUrl = 'blob:http://localhost/markroot-animated-svg';
+    const staticUrl = 'blob:http://localhost/markroot-static-svg';
+    const animatedSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+      <style>
+        text { fill: #202124; }
+        @media screen and (prefers-color-scheme: dark) { text { fill: #f5f5f5; } }
+        .dot { animation: fade 400ms ease 1 both; }
+        @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+      </style>
+      <circle class="dot" cx="50" cy="50" r="20"/>
+      <text x="50" y="90">Label</text>
+    </svg>`;
+    const { shadow, render, onNavigate } = mount({
+      html: `<section data-block-id="${result.id}" data-source-offset="${result.from}" data-source-end="${result.to}">
+        <figure><img src="${animatedUrl}" alt="Animated figure" data-image-source="figures/anim.svg" data-figure-width="220px"></figure>
+        <figure><img src="${staticUrl}" alt="Static figure" data-image-source="figures/static.svg"></figure>
+      </section>`,
+      objectUrls: [animatedUrl, staticUrl],
+      animatedSvgs: new Map([[animatedUrl, animatedSvg]]),
+      dark: false,
+    });
+
+    // Only the animated SVG gets a control button; the static SVG stays a plain <img>.
+    expect(shadow.querySelectorAll('.animated-svg-control')).toHaveLength(1);
+    expect(shadow.querySelector<HTMLImageElement>('img[alt="Static figure"]')?.getAttribute('src')).toBe(staticUrl);
+
+    const wrapper = shadow.querySelector<HTMLElement>('.animated-svg-figure')!;
+    const stage = wrapper.querySelector<HTMLElement>('.animated-svg-stage')!;
+    const button = wrapper.querySelector<HTMLButtonElement>('.animated-svg-control')!;
+    expect(wrapper.style.width).toBe('220px');
+    expect(stage.shadowRoot?.querySelector('svg')).not.toBeNull();
+    expect(button.textContent).toBe('Pause');
+    expect(button.getAttribute('aria-label')).toBe('Pause animation');
+    expect(stage.shadowRoot?.querySelector('svg style')?.textContent).not.toContain('#f5f5f5');
+
+    // Click Pause -> proposes Play, pauses animation, does not trigger source navigation.
+    act(() => {
+      button.click();
+    });
+    expect(button.textContent).toBe('Play');
+    expect(button.getAttribute('aria-label')).toBe('Play animation');
+    expect(wrapper.dataset.animationState).toBe('paused');
+    advance(600);
+    expect(onNavigate).not.toHaveBeenCalled();
+    // Staying paused does not advance to finished.
+    expect(button.textContent).toBe('Play');
+
+    // Toggle dark theme while paused: SVG style updates in place without resetting state.
+    render({ dark: true });
+    expect(stage.shadowRoot?.querySelector('svg style')?.textContent).toContain('#f5f5f5');
+    expect(button.textContent).toBe('Play');
+
+    // Click Play -> resumes playing -> finishes after remaining duration -> proposes Reload.
+    act(() => {
+      button.click();
+    });
+    expect(button.textContent).toBe('Pause');
+    advance(450);
+    expect(button.textContent).toBe('Reload');
+    expect(button.getAttribute('aria-label')).toBe('Reload animation');
+    expect(wrapper.dataset.animationState).toBe('finished');
+
+    // Click Reload -> replays from start and proposes Pause again.
+    const previousSvg = stage.shadowRoot?.querySelector('svg');
+    act(() => {
+      button.click();
+    });
+    expect(button.textContent).toBe('Pause');
+    expect(wrapper.dataset.animationState).toBe('playing');
+    expect(stage.shadowRoot?.querySelector('svg')).not.toBe(previousSvg);
+    expect(stage.shadowRoot?.querySelector('svg style')?.textContent).toContain('#f5f5f5');
+  });
 });

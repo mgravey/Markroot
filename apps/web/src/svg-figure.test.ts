@@ -1,10 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  applySvgColorScheme,
+  applySvgPrintMedia,
+  estimateFiniteSvgDurationMs,
+  isAnimatedSvg,
   isSvgFigurePath,
   normalizeSvgMarkup,
   parseSvgDimensions,
+  parseSvgExportTime,
   prepareSvgForRasterization,
+  prepareSvgForStaticExport,
   renderSvgFigurePng,
   setPngDpi,
   svgBlobFromBytes,
@@ -241,5 +247,136 @@ describe('SVG figure helpers', () => {
     expect(revokedUrls).toEqual(createdUrls);
     const dpi = readPhysDpi(new Uint8Array(await first.arrayBuffer()));
     expect(dpi).toEqual({ x: Math.round(576 / 0.0254), y: Math.round(576 / 0.0254), unit: 1 });
+  });
+
+  it('detects CSS and SMIL animated SVGs without false positives on static SVGs', () => {
+    const staticSvg =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><style>.x { animation: none; }</style><!-- <animate/> --><rect/></svg>';
+    expect(isAnimatedSvg(staticSvg)).toBe(false);
+
+    const cssAnimated =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><style>@keyframes k { to { opacity: 1; } } .x { animation: k 1s 1 both; }</style><rect class="x"/></svg>';
+    expect(isAnimatedSvg(cssAnimated)).toBe(true);
+
+    const inlineAnimated =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect style="animation: k 1s infinite"/></svg>';
+    expect(isAnimatedSvg(inlineAnimated)).toBe(true);
+
+    const smilAnimated =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect><animate attributeName="opacity" from="0" to="1" dur="1s"/></rect></svg>';
+    expect(isAnimatedSvg(smilAnimated)).toBe(true);
+
+    expect(svgNeedsRasterizationForPdf(cssAnimated)).toBe(true);
+    expect(
+      svgNeedsRasterizationForPdf(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" data-export-time="0.5s"><rect/></svg>',
+      ),
+    ).toBe(true);
+  });
+
+  it('estimates finite playback durations and returns undefined for infinite loops', () => {
+    const oneShot = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+      <style>
+        .a { animation: fade 0.75s ease 0.25s 1 both; }
+        .b { animation: pop 500ms ease 1.1s 2 forwards; }
+        @media print { .a { animation: none; } }
+      </style>
+      <rect class="a"/><rect class="b"/>
+    </svg>`;
+    expect(estimateFiniteSvgDurationMs(oneShot)).toBe(2100);
+
+    const looping = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+      <style>.a { animation: spin 2s linear infinite; }</style>
+      <rect class="a"/>
+    </svg>`;
+    expect(estimateFiniteSvgDurationMs(looping)).toBeUndefined();
+
+    const longhandFinite = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+      <style>.a { animation-name: slide; animation-duration: 1.5s; animation-delay: 500ms; animation-iteration-count: 1; }</style>
+      <rect class="a"/>
+    </svg>`;
+    expect(estimateFiniteSvgDurationMs(longhandFinite)).toBe(2000);
+
+    const smilFinite = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+      <rect><animate attributeName="x" dur="1.2s" begin="300ms" repeatCount="2"/></rect>
+    </svg>`;
+    expect(estimateFiniteSvgDurationMs(smilFinite)).toBe(2700);
+
+    const smilInfinite = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+      <rect><animate attributeName="x" dur="1s" repeatCount="indefinite"/></rect>
+    </svg>`;
+    expect(estimateFiniteSvgDurationMs(smilInfinite)).toBeUndefined();
+  });
+
+  it('parses data-export-time values on root <svg>', () => {
+    expect(parseSvgExportTime('<svg data-export-time="end"></svg>')).toEqual({ kind: 'end' });
+    expect(parseSvgExportTime('<svg data-export-time="finished"></svg>')).toEqual({ kind: 'end' });
+    expect(parseSvgExportTime('<svg data-export-time="start"></svg>')).toEqual({ kind: 'time', seconds: 0 });
+    expect(parseSvgExportTime('<svg data-export-time="1.25s"></svg>')).toEqual({ kind: 'time', seconds: 1.25 });
+    expect(parseSvgExportTime('<svg data-export-time="500ms"></svg>')).toEqual({ kind: 'time', seconds: 0.5 });
+    expect(parseSvgExportTime('<svg data-export-time="-1s"></svg>')).toBeUndefined();
+    expect(parseSvgExportTime('<svg></svg>')).toBeUndefined();
+  });
+
+  it('rewrites prefers-color-scheme media queries for viewer theme and print/static export', () => {
+    const themed = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+      <style>
+        text { fill: #202124; }
+        @media screen and (prefers-color-scheme: dark) {
+          text { fill: #f5f5f5; }
+        }
+        @media print {
+          .caret { opacity: 1; }
+        }
+      </style>
+      <text>Hi</text>
+    </svg>`;
+
+    const dark = applySvgColorScheme(themed, 'dark');
+    expect(dark).toContain('@media screen{');
+    expect(dark).toContain('#f5f5f5');
+    expect(dark).not.toContain('prefers-color-scheme');
+
+    const light = applySvgColorScheme(themed, 'light');
+    expect(light).not.toContain('#f5f5f5');
+    expect(light).toContain('@media print');
+
+    const printed = applySvgPrintMedia(themed);
+    expect(printed).not.toContain('#f5f5f5');
+    expect(printed).not.toContain('@media print');
+    expect(printed).toContain('.caret { opacity: 1; }');
+  });
+
+  it('prepares animated SVGs for static export: finished frame by default, or exact data-export-time / @media print', () => {
+    const oneShot = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+      <style>
+        .a { animation: draw 1s ease 0.2s 1 both; }
+        @media screen and (prefers-color-scheme: dark) { text { fill: #f5f5f5; } }
+      </style>
+      <path class="a" d="M0 0L100 100"/>
+    </svg>`;
+    const finished = prepareSvgForStaticExport(oneShot);
+    expect(finished).not.toContain('#f5f5f5');
+    expect(finished).toContain('animation-duration: 0.001s !important');
+    expect(finished).toContain('animation-delay: -1s !important');
+    expect(finished).toContain('animation-fill-mode: forwards !important');
+
+    const atTimestamp = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" data-export-time="1.2s">
+      <style>
+        .a { animation: draw 2s cubic-bezier(0.4, 0, 0.2, 1) 0.2s 1 both; }
+        .b { animation: spin 4s linear infinite; }
+        .c { animation-name: pulse; animation-duration: 2s; animation-delay: 0.5s; }
+        .d { animation-name: glow; animation-duration: 1s; }
+      </style>
+      <path class="a" d="M0 0L100 100" style="animation: fade 1s 0.4s"/>
+    </svg>`;
+    const frozen = prepareSvgForStaticExport(atTimestamp);
+    expect(frozen).toContain('animation: draw 2s cubic-bezier(0.4, 0, 0.2, 1) -1s 1 both');
+    expect(frozen).toContain('animation: spin 4s -1.2s linear infinite');
+    expect(frozen).toContain('animation-delay: -0.7s');
+    expect(frozen).toContain('animation-delay: -1.2s');
+    expect(frozen).toContain('style="animation: fade 1s -0.8s"');
+    expect(frozen).toContain('animation-play-state: paused !important');
+    expect(frozen).not.toContain('animation-duration: 0.001s');
   });
 });

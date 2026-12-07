@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import createDOMPurify from 'dompurify';
-import { isRemoteUrl, remoteAttribute, replaceBlockedImages, sanitizePreviewHtml } from './preview-sanitize.js';
+import {
+  isRemoteUrl,
+  remoteAttribute,
+  replaceBlockedImages,
+  sanitizeAnimatedSvgMarkup,
+  sanitizePreviewHtml,
+} from './preview-sanitize.js';
 
 const baseUrl = 'https://markroot.example/app/';
 const sanitize = (html: string, allowRemoteResources = false) =>
@@ -73,5 +79,24 @@ describe('preview sanitization', () => {
   it('does not leak hooks into the shared DOMPurify instance', () => {
     sanitize('<img src="https://example.com/x.png">');
     expect(createDOMPurify.sanitize('<img src="https://example.com/x.png">')).toContain('https://example.com/x.png');
+  });
+
+  it('sanitizes animated SVGs while preserving @keyframes and blocking scripts, foreignObject, @import and remote URLs', () => {
+    const raw = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" onclick="alert(1)">
+      <style>
+        @import url("https://evil.example/a.css");
+        @keyframes draw { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+        .p { animation: draw 1s 1 both; fill: url(https://evil.example/bg.png); }
+      </style>
+      <script>alert(1)</script>
+      <foreignObject width="10" height="10"><div>bad</div></foreignObject>
+      <image href="https://evil.example/tracker.png" width="10" height="10"/>
+      <path class="p" pathLength="100" d="M0 0L100 100"/>
+    </svg>`;
+    const clean = sanitizeAnimatedSvgMarkup(raw, { allowRemoteResources: false, baseUrl });
+    expect(clean).toContain('@keyframes draw');
+    expect(clean).toContain('animation: draw 1s 1 both');
+    expect(clean).toContain('pathLength="100"');
+    expect(clean).not.toMatch(/script|onclick|foreignObject|@import|evil\.example/i);
   });
 });

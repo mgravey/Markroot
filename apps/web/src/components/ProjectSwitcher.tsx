@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { Check, ChevronDown, Files, FolderOpen, X } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { Check, ChevronDown, Files, FolderOpen, Pencil, X } from 'lucide-react';
 import type { RecentProject } from '@markroot/settings';
 import { useEvent } from '../hooks/useEvent.js';
 import { projectLabels, projectParentHints } from './project-labels.js';
@@ -8,6 +8,7 @@ interface ProjectsProps {
   projects: readonly RecentProject[];
   onSelect(project: RecentProject): void;
   onRemove(id: string): void;
+  onRename?(id: string, name: string): void;
 }
 
 function useProjectLabels(projects: readonly RecentProject[]) {
@@ -26,12 +27,114 @@ function useProjectLabels(projects: readonly RecentProject[]) {
   return projectLabels(projects, parents);
 }
 
+function useProjectRename(onRename: ProjectsProps['onRename'], active = true) {
+  const [editingId, setEditingId] = useState<string>();
+  const [draftName, setDraftName] = useState('');
+  const [restoreId, setRestoreId] = useState<string>();
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!active) {
+      setEditingId(undefined);
+      setRestoreId(undefined);
+    }
+  }, [active]);
+
+  useEffect(() => {
+    if (!editingId) return;
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, [editingId]);
+
+  const start = (project: RecentProject) => {
+    setEditingId(project.id);
+    setDraftName(project.name);
+    setRestoreId(undefined);
+  };
+
+  const cancel = (id: string) => {
+    setEditingId(undefined);
+    setRestoreId(id);
+  };
+
+  const commit = (project: RecentProject) => {
+    onRename?.(project.id, draftName);
+    setEditingId(undefined);
+    setRestoreId(project.id);
+  };
+
+  return { editingId, draftName, setDraftName, inputRef, restoreId, setRestoreId, start, cancel, commit };
+}
+
+function ProjectRenameForm({
+  project,
+  draftName,
+  setDraftName,
+  inputRef,
+  onCommit,
+  onCancel,
+}: {
+  project: RecentProject;
+  draftName: string;
+  setDraftName(value: string): void;
+  inputRef: RefObject<HTMLInputElement | null>;
+  onCommit(): void;
+  onCancel(): void;
+}) {
+  return (
+    <form
+      className="project-rename-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onCommit();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          onCancel();
+        }
+      }}
+    >
+      <input
+        ref={inputRef}
+        type="text"
+        className="project-rename-input"
+        value={draftName}
+        placeholder={project.handle.name}
+        aria-label={`Display name for ${project.handle.name}`}
+        onChange={(event) => setDraftName(event.target.value)}
+      />
+      <button
+        type="submit"
+        className="project-rename-action project-rename-save"
+        aria-label="Save name"
+        title="Save name (Enter)"
+        onMouseDown={(event) => event.preventDefault()}
+      >
+        <Check size={14} />
+      </button>
+      <button
+        type="button"
+        className="project-rename-action project-rename-cancel"
+        aria-label="Cancel rename"
+        title="Cancel rename (Esc)"
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={onCancel}
+      >
+        <X size={14} />
+      </button>
+    </form>
+  );
+}
+
 export function ProjectSwitcher({
   projects,
   currentId,
   rootName,
   onSelect,
   onRemove,
+  onRename,
   onOpen,
 }: ProjectsProps & { currentId: string | undefined; rootName: string; onOpen(): void }) {
   const [open, setOpen] = useState(false);
@@ -40,6 +143,7 @@ export function ProjectSwitcher({
   const menu = useRef<HTMLDivElement>(null);
   const menuId = useId();
   const labels = useProjectLabels(projects);
+  const rename = useProjectRename(onRename, open);
   const close = (focus = true) => {
     setOpen(false);
     if (focus) trigger.current?.focus();
@@ -70,8 +174,17 @@ export function ProjectSwitcher({
     document.addEventListener('pointerdown', outside);
     return () => document.removeEventListener('pointerdown', outside);
   }, [open]);
+  useEffect(() => {
+    if (!open || rename.editingId || !rename.restoreId) return;
+    const target = menu.current?.querySelector<HTMLButtonElement>(
+      `[data-project-id="${CSS.escape(rename.restoreId)}"]`,
+    );
+    target?.focus();
+    rename.setRestoreId(undefined);
+  }, [open, rename]);
 
   function navigate(event: KeyboardEvent<HTMLDivElement>) {
+    if (rename.editingId) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -130,36 +243,62 @@ export function ProjectSwitcher({
           </div>
           {labels.map(({ project, hint }) => (
             <div className="project-row" role="presentation" key={project.id}>
-              <button
-                role="menuitemradio"
-                aria-checked={project.id === currentId}
-                tabIndex={-1}
-                className="project-select"
-                onClick={() => {
-                  onSelect(project);
-                  close();
-                }}
-              >
-                <span className="project-check">{project.id === currentId && <Check size={15} />}</span>
-                <span className="project-label">
-                  <span>{project.name}</span>
-                  {hint && <small>{hint}</small>}
-                </span>
-              </button>
-              <button
-                role="menuitem"
-                tabIndex={-1}
-                className="project-remove"
-                aria-label={`Remove ${project.name}${hint ? ` (${hint})` : ''} from list`}
-                title="Remove from list"
-                onClick={() => {
-                  const next = menu.current?.querySelector<HTMLButtonElement>('.project-open');
-                  onRemove(project.id);
-                  next?.focus();
-                }}
-              >
-                <X size={14} />
-              </button>
+              {rename.editingId === project.id ? (
+                <ProjectRenameForm
+                  project={project}
+                  draftName={rename.draftName}
+                  setDraftName={rename.setDraftName}
+                  inputRef={rename.inputRef}
+                  onCommit={() => rename.commit(project)}
+                  onCancel={() => rename.cancel(project.id)}
+                />
+              ) : (
+                <>
+                  <button
+                    role="menuitemradio"
+                    aria-checked={project.id === currentId}
+                    tabIndex={-1}
+                    className="project-select"
+                    data-project-id={project.id}
+                    onClick={() => {
+                      onSelect(project);
+                      close();
+                    }}
+                  >
+                    <span className="project-check">{project.id === currentId && <Check size={15} />}</span>
+                    <span className="project-label">
+                      <span>{project.name}</span>
+                      {hint && <small>{hint}</small>}
+                    </span>
+                  </button>
+                  {onRename && (
+                    <button
+                      role="menuitem"
+                      tabIndex={-1}
+                      className="project-rename"
+                      aria-label={`Rename ${project.name}${hint ? ` (${hint})` : ''}`}
+                      title="Rename display label"
+                      onClick={() => rename.start(project)}
+                    >
+                      <Pencil size={13} />
+                    </button>
+                  )}
+                  <button
+                    role="menuitem"
+                    tabIndex={-1}
+                    className="project-remove"
+                    aria-label={`Remove ${project.name}${hint ? ` (${hint})` : ''} from list`}
+                    title="Remove from list"
+                    onClick={() => {
+                      const next = menu.current?.querySelector<HTMLButtonElement>('.project-open');
+                      onRemove(project.id);
+                      next?.focus();
+                    }}
+                  >
+                    <X size={14} />
+                  </button>
+                </>
+              )}
             </div>
           ))}
           {!projects.length && (
@@ -185,29 +324,63 @@ export function ProjectSwitcher({
   );
 }
 
-export function RecentProjects({ projects, onSelect, onRemove }: ProjectsProps) {
+export function RecentProjects({ projects, onSelect, onRemove, onRename }: ProjectsProps) {
   const labels = useProjectLabels(projects);
+  const rename = useProjectRename(onRename);
+  const sectionRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (rename.editingId || !rename.restoreId) return;
+    const target = sectionRef.current?.querySelector<HTMLButtonElement>(
+      `[data-project-id="${CSS.escape(rename.restoreId)}"]`,
+    );
+    target?.focus();
+    rename.setRestoreId(undefined);
+  }, [rename]);
+
   if (!projects.length) return null;
   return (
-    <section className="recent-projects" aria-label="Recent projects">
+    <section className="recent-projects" aria-label="Recent projects" ref={sectionRef}>
       <h2>Recent projects</h2>
       {labels.map(({ project, hint }) => (
         <div className="project-row" key={project.id}>
-          <button className="project-select" onClick={() => onSelect(project)}>
-            <FolderOpen size={16} />
-            <span className="project-label">
-              <span>{project.name}</span>
-              {hint && <small>{hint}</small>}
-            </span>
-          </button>
-          <button
-            className="project-remove"
-            aria-label={`Remove ${project.name}${hint ? ` (${hint})` : ''} from list`}
-            title="Remove from list"
-            onClick={() => onRemove(project.id)}
-          >
-            <X size={14} />
-          </button>
+          {rename.editingId === project.id ? (
+            <ProjectRenameForm
+              project={project}
+              draftName={rename.draftName}
+              setDraftName={rename.setDraftName}
+              inputRef={rename.inputRef}
+              onCommit={() => rename.commit(project)}
+              onCancel={() => rename.cancel(project.id)}
+            />
+          ) : (
+            <>
+              <button className="project-select" data-project-id={project.id} onClick={() => onSelect(project)}>
+                <FolderOpen size={16} />
+                <span className="project-label">
+                  <span>{project.name}</span>
+                  {hint && <small>{hint}</small>}
+                </span>
+              </button>
+              {onRename && (
+                <button
+                  className="project-rename"
+                  aria-label={`Rename ${project.name}${hint ? ` (${hint})` : ''}`}
+                  title="Rename display label"
+                  onClick={() => rename.start(project)}
+                >
+                  <Pencil size={13} />
+                </button>
+              )}
+              <button
+                className="project-remove"
+                aria-label={`Remove ${project.name}${hint ? ` (${hint})` : ''} from list`}
+                title="Remove from list"
+                onClick={() => onRemove(project.id)}
+              >
+                <X size={14} />
+              </button>
+            </>
+          )}
         </div>
       ))}
     </section>

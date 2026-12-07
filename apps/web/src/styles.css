@@ -2302,7 +2302,9 @@ mark {
   flex: 1;
 }
 .project-select:hover,
+.project-rename:hover,
 .project-remove:hover,
+.project-rename-action:hover,
 .project-open:hover {
   background: var(--surface);
 }
@@ -2328,7 +2330,9 @@ mark {
   font-size: 10px;
   color: var(--muted);
 }
-.project-remove {
+.project-rename,
+.project-remove,
+.project-rename-action {
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -2337,6 +2341,34 @@ mark {
   color: var(--muted);
   background: transparent;
   border-radius: 5px;
+}
+.project-rename:hover,
+.project-rename-save {
+  color: var(--accent-strong);
+}
+.project-rename-form {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0 4px 6px;
+}
+.project-rename-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+  font: inherit;
+  font-size: 13px;
+}
+.project-rename-input:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 24%, transparent);
 }
 .project-open {
   width: 100%;

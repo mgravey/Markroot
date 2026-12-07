@@ -7,6 +7,7 @@ import {
   loadRecentWorkspace,
   loadSettings,
   rememberProject,
+  renameProject,
   forgetProject,
 } from '@markroot/settings';
 import { FileSystemAccessWorkspace, ensureDirectoryPermission, MemoryWorkspace } from '@markroot/workspace';
@@ -28,6 +29,7 @@ vi.mock('@markroot/settings', async (original) => ({
     lastOpenedAt: 1,
   })),
   forgetProject: vi.fn().mockResolvedValue(undefined),
+  renameProject: vi.fn().mockResolvedValue(undefined),
   workspaceIdFor: vi.fn().mockResolvedValue('folder-id'),
   loadPendingSession: vi.fn().mockResolvedValue(undefined),
   saveRecentWorkspace: vi.fn().mockResolvedValue(undefined),
@@ -403,6 +405,34 @@ describe('project selection', () => {
       expect(forgetProject).toHaveBeenCalledWith(recent.id);
       expect(hook.current.unavailableProject).toBeUndefined();
       expect(options.onFolderReset).toHaveBeenCalledOnce();
+    } finally {
+      hook.unmount();
+    }
+  });
+
+  it('renames remembered projects, updates the active rootName, and resets to folder name on empty input', async () => {
+    vi.mocked(rememberProject).mockResolvedValueOnce({
+      id: 'folder-id',
+      name: 'test',
+      handle: { name: 'test' } as FileSystemDirectoryHandle,
+      lastOpenedAt: 1,
+    });
+    const { hook } = await readyProject();
+    try {
+      expect(hook.current.rootName).toBe('test');
+      await act(async () => {
+        await hook.current.renameProject('folder-id', '  Groundwater Paper  ');
+      });
+      expect(renameProject).toHaveBeenCalledWith('folder-id', 'Groundwater Paper');
+      expect(hook.current.rootName).toBe('Groundwater Paper');
+      expect(hook.current.recentProjects.find((p) => p.id === 'folder-id')?.name).toBe('Groundwater Paper');
+
+      await act(async () => {
+        await hook.current.renameProject('folder-id', '   ');
+      });
+      expect(renameProject).toHaveBeenCalledWith('folder-id', '');
+      expect(hook.current.rootName).toBe('test');
+      expect(hook.current.recentProjects.find((p) => p.id === 'folder-id')?.name).toBe('test');
     } finally {
       hook.unmount();
     }

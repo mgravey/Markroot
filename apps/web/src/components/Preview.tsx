@@ -14,11 +14,19 @@ import {
 } from './preview-utils.js';
 import type { PairedPointerStore } from '../hooks/pointer-store.js';
 import { replaceBlockedImages, sanitizePreviewHtml } from './preview-sanitize.js';
+import {
+  destroyAnimatedSvgControllers,
+  mountAnimatedSvgFigure,
+  updateAnimatedSvgColorSchemes,
+} from './animated-svg-control.js';
+import type { SvgColorScheme } from '../svg-figure.js';
 import { applyRenderedTrackChanges, type RenderedReviewChange } from '../rendered-track-changes.js';
 
 interface Props {
   html: string;
   objectUrls: readonly string[];
+  animatedSvgs?: ReadonlyMap<string, string> | undefined;
+  dark?: boolean | undefined;
   warnings: readonly string[];
   blocks: readonly DocumentBlock[];
   search: string;
@@ -53,6 +61,8 @@ interface Props {
 export function Preview({
   html,
   objectUrls,
+  animatedSvgs,
+  dark = false,
   warnings,
   blocks,
   search,
@@ -100,10 +110,13 @@ export function Preview({
         article: HTMLElement;
         allowRemoteResources: boolean;
         warningsKey: string;
+        animatedSvgsKey: string;
         sections: RenderedSectionRecord[];
       }
     | undefined
   >(undefined);
+  const latestColorScheme = useRef<SvgColorScheme>(dark ? 'dark' : 'light');
+  latestColorScheme.current = dark ? 'dark' : 'light';
   const appliedReviewDecisions = useRef<{ article?: HTMLElement; decisions: Map<string, string> }>({
     decisions: new Map(),
   });
@@ -135,6 +148,7 @@ export function Preview({
   useEffect(() => {
     const hostElement = host.current;
     return () => {
+      if (hostElement?.shadowRoot) destroyAnimatedSvgControllers(hostElement.shadowRoot);
       pendingNavigation.current?.();
       pendingNavigation.current = undefined;
       if (selectionFinalizeTimer.current) {
@@ -150,11 +164,23 @@ export function Preview({
     };
   }, []);
   useEffect(() => {
+    const shadow = host.current?.shadowRoot;
+    if (!shadow) return;
+    updateAnimatedSvgColorSchemes(shadow, dark ? 'dark' : 'light');
+  }, [dark]);
+  useEffect(() => {
     if (!host.current) return;
     const ownerDocument = host.current.ownerDocument;
     const shadow = host.current.shadowRoot ?? host.current.attachShadow({ mode: 'open' });
     const sanitizeOptions = { allowRemoteResources, baseUrl: ownerDocument.baseURI };
+    const figureOptions = {
+      animatedSvgs,
+      allowRemoteResources,
+      baseUrl: ownerDocument.baseURI,
+      colorScheme: latestColorScheme.current,
+    };
     const warningsKey = warnings.join('\0');
+    const animatedSvgsKey = animatedSvgs ? [...animatedSvgs.keys()].join('\0') : '';
 
     if (isHtmlElement(shadow.host)) {
       shadow.host.style.setProperty('--viewer-font', fontStack(fontFamily));
@@ -169,6 +195,7 @@ export function Preview({
       shadow.contains(previous.article) &&
       previous.allowRemoteResources === allowRemoteResources &&
       previous.warningsKey === warningsKey &&
+      previous.animatedSvgsKey === animatedSvgsKey &&
       nextSections
     ) {
       previous.article.classList.toggle('justified', justified);
@@ -178,6 +205,7 @@ export function Preview({
         nextSections,
         objectUrls,
         sanitizeOptions,
+        figureOptions,
         activeBlock,
       );
       if (patched) {
@@ -188,12 +216,14 @@ export function Preview({
           article: previous.article,
           allowRemoteResources,
           warningsKey,
+          animatedSvgsKey,
           sections: patched,
         };
         return;
       }
     }
 
+    destroyAnimatedSvgControllers(shadow);
     const style = ownerDocument.createElement('style');
     style.textContent = previewStyle;
     const article = ownerDocument.createElement('article');
@@ -203,7 +233,7 @@ export function Preview({
     restoreLocalObjectUrls(article, objectUrls);
     secureLinks(article);
     replaceBlockedImages(article);
-    prepareFigureImages(article);
+    prepareFigureImages(article, figureOptions);
     if (trackChangesBaseHtml) {
       const baseArticle = ownerDocument.createElement('article');
       baseArticle.innerHTML = sanitizePreviewHtml(trackChangesBaseHtml, sanitizeOptions);
@@ -226,6 +256,7 @@ export function Preview({
               article,
               allowRemoteResources,
               warningsKey,
+              animatedSvgsKey,
               sections: nextSections.map((section, index) => ({ ...section, element: domSections[index]! })),
             }
           : undefined;
@@ -236,6 +267,7 @@ export function Preview({
   }, [
     html,
     objectUrls,
+    animatedSvgs,
     warnings,
     search,
     regularExpression,
@@ -488,7 +520,12 @@ export function Preview({
     const container = hostElement.parentElement ?? hostElement;
     const eventWindow = hostElement.ownerDocument.defaultView ?? window;
     const beginSelection = (event: PointerEvent) => {
-      if ((typeof event.button === 'number' && event.button !== 0) || isOnContainerScrollbar(container, event)) return;
+      if (
+        (typeof event.button === 'number' && event.button !== 0) ||
+        isOnContainerScrollbar(container, event) ||
+        event.composedPath().some((item) => isHtmlElement(item) && item.classList.contains('animated-svg-control'))
+      )
+        return;
       pointerSelectionActive.current = true;
       cancelPendingNavigation();
       cancelPendingSelectionFinalize();
@@ -590,6 +627,7 @@ export function Preview({
           return;
         }
         const path = event.nativeEvent.composedPath();
+        if (path.some((item) => isHtmlElement(item) && item.classList.contains('animated-svg-control'))) return;
         const doiLink = path.find(
           (item): item is HTMLElement => isHtmlElement(item) && item.hasAttribute('data-doi-url'),
         );
@@ -727,10 +765,16 @@ const previewStyle = `
   :not(pre) > code { padding: .12em .34em; color: var(--accent-strong); background: var(--accent-soft); border-radius: .205em; }
   figure { margin: 1.7em auto; text-align: center; }
   figure img { display: block; max-width: 100%; height: auto; margin: auto; border-radius: .235em; }
+  .animated-svg-figure { position: relative; display: inline-block; max-width: 100%; vertical-align: middle; }
+  figure .animated-svg-figure { display: block; width: fit-content; max-width: 100%; margin: auto; }
+  .animated-svg-stage { display: block; width: 100%; }
+  .animated-svg-control { position: absolute; top: .45em; right: .45em; z-index: 2; display: inline-flex; align-items: center; gap: .3em; padding: .24em .55em .24em .45em; color: var(--ink); background: color-mix(in srgb, var(--surface-strong) 88%, transparent); border: max(1px, .06em) solid var(--line-strong); border-radius: 999px; box-shadow: 0 .18em .6em color-mix(in srgb, #000 14%, transparent); font: 600 .68em/1 'Manrope', sans-serif; letter-spacing: .01em; cursor: pointer; opacity: .78; backdrop-filter: blur(6px); transition: opacity 120ms ease, border-color 120ms ease, background-color 120ms ease, color 120ms ease; }
+  .animated-svg-figure:hover .animated-svg-control, .animated-svg-control:hover, .animated-svg-control:focus-visible, .animated-svg-control[data-animation-state="paused"], .animated-svg-control[data-animation-state="finished"] { opacity: 1; }
+  .animated-svg-control:hover, .animated-svg-control:focus-visible { border-color: var(--accent); color: var(--accent-strong); background: var(--surface-strong); }
   figure.figure-align-left, figure.figure-align-left figcaption { text-align: left; }
-  figure.figure-align-left img { margin-left: 0; margin-right: auto; }
+  figure.figure-align-left img, figure.figure-align-left .animated-svg-figure { margin-left: 0; margin-right: auto; }
   figure.figure-align-right, figure.figure-align-right figcaption { text-align: right; }
-  figure.figure-align-right img { margin-left: auto; margin-right: 0; }
+  figure.figure-align-right img, figure.figure-align-right .animated-svg-figure { margin-left: auto; margin-right: 0; }
   figcaption { max-width: 68ch; margin: .65em auto 0; color: var(--muted); font-size: .88em; line-height: 1.45; text-align: center; }
   figure[data-caption-location="top"] figcaption { margin-top: 0; margin-bottom: .65em; }
   .figure-label { color: var(--ink); font-weight: 600; }
@@ -781,7 +825,7 @@ const previewStyle = `
 `;
 
 const GENERATED_TEXT_SELECTOR =
-  'del.render-track-delete, .section-number, .figure-label, .table-label, .equation-number';
+  'del.render-track-delete, .section-number, .figure-label, .table-label, .equation-number, .animated-svg-control';
 const NON_ATOMIC_SOURCE_TAGS = new Set(['section', 'figure', 'figcaption', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
 
 interface ParsedSection {
@@ -943,11 +987,19 @@ function shiftElementSourceAttributes(element: HTMLElement, delta: number): void
   }
 }
 
+interface FigurePrepareOptions {
+  readonly animatedSvgs: ReadonlyMap<string, string> | undefined;
+  readonly allowRemoteResources: boolean;
+  readonly baseUrl: string;
+  readonly colorScheme: SvgColorScheme;
+}
+
 function buildSectionElement(
   ownerDocument: Document,
   sectionHtml: string,
   objectUrls: readonly string[],
   sanitizeOptions: { allowRemoteResources: boolean; baseUrl: string },
+  figureOptions: FigurePrepareOptions,
   activeBlock: string | undefined,
 ): HTMLElement | undefined {
   const wrapper = ownerDocument.createElement('div');
@@ -957,7 +1009,7 @@ function buildSectionElement(
   restoreLocalObjectUrls(element, objectUrls);
   secureLinks(element);
   replaceBlockedImages(element);
-  prepareFigureImages(element);
+  prepareFigureImages(element, figureOptions);
   if (activeBlock && element.dataset.blockId === activeBlock) element.classList.add('active-block');
   return element;
 }
@@ -968,6 +1020,7 @@ function patchArticleSections(
   next: readonly ParsedSection[],
   objectUrls: readonly string[],
   sanitizeOptions: { allowRemoteResources: boolean; baseUrl: string },
+  figureOptions: FigurePrepareOptions,
   activeBlock: string | undefined,
 ): RenderedSectionRecord[] | undefined {
   const ownerDocument = article.ownerDocument;
@@ -983,8 +1036,16 @@ function patchArticleSections(
         }
         updated.push({ ...nextItem, element: prevItem.element });
       } else {
-        const replacement = buildSectionElement(ownerDocument, nextItem.raw, objectUrls, sanitizeOptions, activeBlock);
+        const replacement = buildSectionElement(
+          ownerDocument,
+          nextItem.raw,
+          objectUrls,
+          sanitizeOptions,
+          figureOptions,
+          activeBlock,
+        );
         if (!replacement) return undefined;
+        destroyAnimatedSvgControllers(prevItem.element);
         prevItem.element.replaceWith(replacement);
         updated.push({ ...nextItem, element: replacement });
       }
@@ -1018,13 +1079,23 @@ function patchArticleSections(
       );
       updated.push({ ...nextItem, element: reused.element });
     } else {
-      const created = buildSectionElement(ownerDocument, nextItem.raw, objectUrls, sanitizeOptions, activeBlock);
+      const created = buildSectionElement(
+        ownerDocument,
+        nextItem.raw,
+        objectUrls,
+        sanitizeOptions,
+        figureOptions,
+        activeBlock,
+      );
       if (!created) return undefined;
       updated.push({ ...nextItem, element: created });
     }
   }
   for (const item of previous) {
-    if (!used.has(item.element)) item.element.remove();
+    if (!used.has(item.element)) {
+      destroyAnimatedSvgControllers(item.element);
+      item.element.remove();
+    }
   }
   // Keep overlays (comment-gutter, paired layers) after all sections, inserting only moved/new nodes.
   const firstOverlay = [...article.children].find(
@@ -1960,9 +2031,21 @@ function textPositionAt(
   return last ? { node: last, offset: last.length } : undefined;
 }
 
-function prepareFigureImages(root: HTMLElement): void {
+function prepareFigureImages(root: HTMLElement, options: FigurePrepareOptions): void {
   const ownerDocument = root.ownerDocument;
-  for (const image of root.querySelectorAll<HTMLImageElement>('img')) {
+  for (const image of [...root.querySelectorAll<HTMLImageElement>('img')]) {
+    const src = image.getAttribute('src') ?? '';
+    const animatedMarkup = options.animatedSvgs?.get(src);
+    if (
+      animatedMarkup &&
+      mountAnimatedSvgFigure(image, animatedMarkup, {
+        allowRemoteResources: options.allowRemoteResources,
+        baseUrl: options.baseUrl,
+        colorScheme: options.colorScheme,
+      })
+    ) {
+      continue;
+    }
     const width = image.dataset.figureWidth;
     const height = image.dataset.figureHeight;
     if (safeCssLength(width)) image.style.width = width!;

@@ -14,6 +14,7 @@ import {
   forgetProject,
   listRecentProjects,
   rememberProject,
+  renameProject as persistProjectName,
   workspaceIdFor,
   loadPendingSession,
   loadRecentWorkspace,
@@ -190,6 +191,20 @@ export function useWorkspaceDocuments({
     setUnavailableProject((project) => (project?.id === id ? undefined : project));
   }
 
+  async function renameProject(id: string, label: string) {
+    const trimmed = label.trim();
+    await persistProjectName(id, trimmed);
+    const target = recentProjects.find((project) => project.id === id);
+    const resolvedName = trimmed || target?.handle.name;
+    setRecentProjects((projects) =>
+      projects.map((project) => (project.id === id ? { ...project, name: trimmed || project.handle.name } : project)),
+    );
+    if (workspaceIdRef.current === id && resolvedName) setRootName(resolvedName);
+    setUnavailableProject((project) =>
+      project?.id === id ? { ...project, name: trimmed || project.handle.name } : project,
+    );
+  }
+
   async function connectFolder(handle: FileSystemDirectoryHandle, generation: number, discarded?: DocumentSnapshot) {
     const superseded = () => generation !== folderGeneration.current;
     const timing = switchTiming(handle.name);
@@ -297,7 +312,9 @@ export function useWorkspaceDocuments({
     const latest = settingsRef.current;
     if (configured && (configured.displayName || configured.email))
       updateSettings({ ...latest, profile: { ...latest.profile, ...configured } });
-    setNotice(`Opened ${handle.name}. Files stay on this device.${skippedEntriesNotice(next.skippedEntries)}`);
+    setNotice(
+      `Opened ${project?.name ?? handle.name}. Files stay on this device.${skippedEntriesNotice(next.skippedEntries)}`,
+    );
   }
 
   const openWorkspaceLink = useEvent((path: string, fragment?: string) => {
@@ -479,6 +496,7 @@ export function useWorkspaceDocuments({
     unavailableProject,
     selectProject,
     removeProject,
+    renameProject,
     chooseFolder,
     openFile,
     openWorkspaceLink,
