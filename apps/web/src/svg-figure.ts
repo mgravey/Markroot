@@ -125,6 +125,48 @@ export function applySvgColorScheme(svg: string, scheme: SvgColorScheme): string
 }
 
 /**
+ * Extracts `@media ... (prefers-color-scheme: dark|light)` blocks from an SVG's `<style>` elements
+ * into separate theme CSS strings so a Shadow DOM host can toggle light/dark overrides without
+ * mutating the SVG's own `<style>` (which would cancel or restart running CSS animations).
+ */
+export function splitSvgColorSchemeCss(svg: string): {
+  readonly baseSvg: string;
+  readonly lightCss: string;
+  readonly darkCss: string;
+} {
+  if (!/prefers-color-scheme/i.test(svg)) return { baseSvg: svg, lightCss: '', darkCss: '' };
+  const lightParts: string[] = [];
+  const darkParts: string[] = [];
+  const baseSvg = transformSvgStyleElements(svg, (css) =>
+    rewriteMediaBlocks(css, (prelude, body) => {
+      if (!/prefers-color-scheme/i.test(prelude)) return `@media ${prelude}{${body}}`;
+      const queries = splitTopLevelCommas(prelude);
+      const kept: string[] = [];
+      const lightQueries: string[] = [];
+      const darkQueries: string[] = [];
+      for (const query of queries) {
+        const match = /\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)/i.exec(query);
+        if (!match) {
+          kept.push(query);
+          continue;
+        }
+        const simplified = simplifyMatchedMediaQuery(query, match[0]);
+        if (match[1]!.toLowerCase() === 'dark') darkQueries.push(simplified);
+        else lightQueries.push(simplified);
+      }
+      if (lightQueries.length) lightParts.push(`@media ${lightQueries.join(', ')}{${body}}`);
+      if (darkQueries.length) darkParts.push(`@media ${darkQueries.join(', ')}{${body}}`);
+      return kept.length ? `@media ${kept.join(', ')}{${body}}` : '';
+    }),
+  );
+  return {
+    baseSvg,
+    lightCss: lightParts.join('\n'),
+    darkCss: darkParts.join('\n'),
+  };
+}
+
+/**
  * Forces light/print styles for static exports (PDF and DOCX): strips `prefers-color-scheme: dark`
  * blocks and `screen`-only blocks, and unwraps `@media print` blocks so browser rasterization and
  * Typst apply the author's print defaults regardless of the user's OS dark-mode setting.

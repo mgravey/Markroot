@@ -13,6 +13,7 @@ import {
   prepareSvgForStaticExport,
   renderSvgFigurePng,
   setPngDpi,
+  splitSvgColorSchemeCss,
   svgBlobFromBytes,
   svgNeedsRasterizationForPdf,
   svgRasterizationMetrics,
@@ -345,6 +346,13 @@ describe('SVG figure helpers', () => {
     expect(printed).not.toContain('#f5f5f5');
     expect(printed).not.toContain('@media print');
     expect(printed).toContain('.caret { opacity: 1; }');
+
+    const split = splitSvgColorSchemeCss(themed);
+    expect(split.baseSvg).not.toContain('#f5f5f5');
+    expect(split.baseSvg).toContain('fill: #202124');
+    expect(split.darkCss).toContain('@media screen{');
+    expect(split.darkCss).toContain('#f5f5f5');
+    expect(split.lightCss).toBe('');
   });
 
   it('prepares animated SVGs for static export: finished frame by default, or exact data-export-time / @media print', () => {

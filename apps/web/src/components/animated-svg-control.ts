@@ -1,5 +1,5 @@
 import { sanitizeAnimatedSvgMarkup } from './preview-sanitize.js';
-import { applySvgColorScheme, estimateFiniteSvgDurationMs, type SvgColorScheme } from '../svg-figure.js';
+import { estimateFiniteSvgDurationMs, splitSvgColorSchemeCss, type SvgColorScheme } from '../svg-figure.js';
 
 export type AnimatedSvgState = 'playing' | 'paused' | 'finished';
 
@@ -40,8 +40,8 @@ export function destroyAnimatedSvgControllers(root: ParentNode): void {
 
 /**
  * Replaces an animated SVG `<img>` with a Shadow-DOM-isolated SVG stage and a single
- * Pause / Play / Reload control button. Returns the mounted wrapper, or `undefined` if
- * sanitization yields no usable `<svg>` element.
+ * circular Pause / Play / Reload icon button. Returns the mounted wrapper, or `undefined`
+ * if sanitization yields no usable `<svg>` element.
  */
 export function mountAnimatedSvgFigure(
   image: HTMLImageElement,
@@ -59,8 +59,9 @@ export function mountAnimatedSvgFigure(
     baseUrl: options.baseUrl,
     window: eventWindow,
   });
+  const { baseSvg, lightCss, darkCss } = splitSvgColorSchemeCss(sanitizedMarkup);
   let currentScheme = options.colorScheme;
-  const initialSvg = parseSvgElement(ownerDocument, applySvgColorScheme(sanitizedMarkup, currentScheme));
+  const initialSvg = parseSvgElement(ownerDocument, baseSvg);
   if (!initialSvg) return undefined;
 
   const wrapper = ownerDocument.createElement('span');
@@ -95,8 +96,12 @@ export function mountAnimatedSvgFigure(
   const stageShadow = stage.attachShadow({ mode: 'open' });
   const baseStyle = ownerDocument.createElement('style');
   baseStyle.textContent = STAGE_BASE_CSS;
+  // Kept separate from the SVG's own <style> so theme toggles never reset running CSS animations.
+  const themeStyle = ownerDocument.createElement('style');
+  themeStyle.dataset.svgThemeStyle = 'true';
+  themeStyle.textContent = currentScheme === 'dark' ? darkCss : lightCss;
   const pauseStyle = ownerDocument.createElement('style');
-  stageShadow.append(baseStyle, pauseStyle, initialSvg);
+  stageShadow.append(baseStyle, initialSvg, themeStyle, pauseStyle);
 
   const button = ownerDocument.createElement('button');
   button.type = 'button';
@@ -107,11 +112,12 @@ export function mountAnimatedSvgFigure(
   let runId = 0;
   let destroyed = false;
   let rafId = 0;
+  let settleRafId = 0;
   let fallbackTimer = 0;
   let fallbackRemainingMs = 0;
   let fallbackStartedAt = 0;
+  let removeAnimationEndListener: (() => void) | undefined;
   const finiteFallbackMs = estimateFiniteSvgDurationMs(sanitizedMarkup);
-  const usesColorScheme = /prefers-color-scheme/i.test(sanitizedMarkup);
 
   const setState = (next: AnimatedSvgState) => {
     state = next;
@@ -124,10 +130,19 @@ export function mountAnimatedSvgFigure(
       eventWindow.cancelAnimationFrame(rafId);
       rafId = 0;
     }
+    if (settleRafId) {
+      eventWindow.cancelAnimationFrame(settleRafId);
+      settleRafId = 0;
+    }
     if (fallbackTimer) {
       eventWindow.clearTimeout(fallbackTimer);
       fallbackTimer = 0;
     }
+  };
+
+  const clearAnimationEndListener = () => {
+    removeAnimationEndListener?.();
+    removeAnimationEndListener = undefined;
   };
 
   const startFallbackTimer = (currentRun: number, delayMs: number) => {
@@ -141,54 +156,109 @@ export function mountAnimatedSvgFigure(
       fallbackTimer = 0;
       fallbackRemainingMs = 0;
       if (destroyed || runId !== currentRun || state !== 'playing') return;
+      const live = getAllAnimations(stageShadow, currentSvg);
+      if (live.some((anim) => anim.playState === 'running' || anim.pending)) {
+        watchLiveAnimations(currentRun, currentSvg, live);
+        return;
+      }
       setState('finished');
     }, fallbackRemainingMs);
   };
 
-  const getActiveAnimations = (svgEl: SVGSVGElement): Animation[] => {
-    if (typeof svgEl.getAnimations !== 'function') return [];
-    try {
-      return svgEl.getAnimations({ subtree: true });
-    } catch {
-      return [];
+  const hasWebAnimationsApi = (svgEl: SVGSVGElement): boolean =>
+    typeof stageShadow.getAnimations === 'function' || typeof svgEl.getAnimations === 'function';
+
+  const remainingFallbackMs = (): number =>
+    fallbackTimer ? Math.max(0, fallbackRemainingMs - (Date.now() - fallbackStartedAt)) : 0;
+
+  const markFinished = () => {
+    clearTimers();
+    fallbackRemainingMs = 0;
+    setState('finished');
+  };
+
+  const watchLiveAnimations = (currentRun: number, svgEl: SVGSVGElement, animations: readonly Animation[]) => {
+    if (state === 'paused') {
+      for (const anim of animations) anim.pause();
     }
+    const isInfinite = animations.some((anim) => anim.effect?.getComputedTiming().iterations === Infinity);
+    if (isInfinite) {
+      if (fallbackTimer) {
+        eventWindow.clearTimeout(fallbackTimer);
+        fallbackTimer = 0;
+        fallbackRemainingMs = 0;
+      }
+      return;
+    }
+
+    void Promise.all(animations.map((anim) => anim.finished.catch(() => undefined))).then(() => {
+      if (destroyed || runId !== currentRun || state !== 'playing') return;
+      const remaining = getAllAnimations(stageShadow, svgEl);
+      const active = remaining.filter((anim) => anim.playState === 'running' || anim.pending);
+      if (active.length > 0) {
+        watchLiveAnimations(currentRun, svgEl, active);
+        return;
+      }
+      // If paused mid-flight, stay paused.
+      if (remaining.some((anim) => anim.playState === 'paused')) return;
+      // Avoid finishing early while a delayed animation without backwards fill has not started yet.
+      if (remainingFallbackMs() > 120) return;
+      markFinished();
+    });
   };
 
   const watchCompletion = (currentRun: number, svgEl: SVGSVGElement) => {
-    const inspect = () => {
+    clearAnimationEndListener();
+
+    // Listen for bubbling CSS animationend events so completion is always caught even without fill: forwards.
+    const onAnimationEnd = () => {
+      if (destroyed || runId !== currentRun || state !== 'playing') return;
+      if (settleRafId) eventWindow.cancelAnimationFrame(settleRafId);
+      settleRafId = eventWindow.requestAnimationFrame(() => {
+        settleRafId = 0;
+        if (destroyed || runId !== currentRun || state !== 'playing') return;
+        const live = getAllAnimations(stageShadow, svgEl);
+        if (live.some((anim) => anim.effect?.getComputedTiming().iterations === Infinity)) return;
+        if (live.some((anim) => anim.playState === 'running' || anim.pending || anim.playState === 'paused')) {
+          return;
+        }
+        if (remainingFallbackMs() > 120) return;
+        markFinished();
+      });
+    };
+    svgEl.addEventListener('animationend', onAnimationEnd);
+    removeAnimationEndListener = () => svgEl.removeEventListener('animationend', onAnimationEnd);
+
+    // Start the finite-duration safety timer whenever the CSS/SMIL markup is deterministically finite.
+    if (finiteFallbackMs !== undefined) {
+      if (state === 'paused') {
+        fallbackRemainingMs = finiteFallbackMs;
+      } else {
+        startFallbackTimer(currentRun, finiteFallbackMs);
+      }
+    }
+
+    const inspect = (attempt: number) => {
       if (destroyed || runId !== currentRun) return;
-      const animations = getActiveAnimations(svgEl);
+      const animations = getAllAnimations(stageShadow, svgEl);
       if (animations.length > 0) {
-        if (state === 'paused') {
-          for (const anim of animations) anim.pause();
-        }
-        const isInfinite = animations.some((anim) => anim.effect?.getComputedTiming().iterations === Infinity);
-        if (!isInfinite) {
-          void Promise.all(animations.map((anim) => anim.finished.catch(() => undefined))).then(() => {
-            if (destroyed || runId !== currentRun || state === 'paused') return;
-            if (animations.every((anim) => anim.playState === 'finished')) {
-              setState('finished');
-            }
-          });
-        }
+        watchLiveAnimations(currentRun, svgEl, animations);
         return;
       }
-      if (finiteFallbackMs !== undefined) {
-        if (state === 'paused') {
-          fallbackRemainingMs = finiteFallbackMs;
-        } else {
-          startFallbackTimer(currentRun, finiteFallbackMs);
-        }
+      // Retry up to 2 frames in case the article was attached right after mountAnimatedSvgFigure returned.
+      if (attempt < 2 && hasWebAnimationsApi(svgEl)) {
+        rafId = eventWindow.requestAnimationFrame(() => {
+          rafId = 0;
+          inspect(attempt + 1);
+        });
       }
     };
 
-    if (typeof svgEl.getAnimations === 'function') {
+    if (hasWebAnimationsApi(svgEl)) {
       rafId = eventWindow.requestAnimationFrame(() => {
         rafId = 0;
-        inspect();
+        inspect(0);
       });
-    } else {
-      inspect();
     }
   };
 
@@ -196,7 +266,7 @@ export function mountAnimatedSvgFigure(
     if (destroyed || state !== 'playing') return;
     setState('paused');
     pauseStyle.textContent = PAUSE_CSS;
-    for (const anim of getActiveAnimations(currentSvg)) anim.pause();
+    for (const anim of getAllAnimations(stageShadow, currentSvg)) anim.pause();
     try {
       currentSvg.pauseAnimations?.();
     } catch {
@@ -213,11 +283,15 @@ export function mountAnimatedSvgFigure(
     if (destroyed || state !== 'paused') return;
     setState('playing');
     pauseStyle.textContent = '';
-    for (const anim of getActiveAnimations(currentSvg)) anim.play();
+    const animations = getAllAnimations(stageShadow, currentSvg);
+    for (const anim of animations) anim.play();
     try {
       currentSvg.unpauseAnimations?.();
     } catch {
       // SMIL unpause is optional across environments.
+    }
+    if (animations.length > 0) {
+      watchLiveAnimations(runId, currentSvg, animations);
     }
     if (fallbackRemainingMs > 0) {
       startFallbackTimer(runId, fallbackRemainingMs);
@@ -228,9 +302,10 @@ export function mountAnimatedSvgFigure(
     if (destroyed) return;
     runId += 1;
     clearTimers();
+    clearAnimationEndListener();
     fallbackRemainingMs = 0;
     pauseStyle.textContent = '';
-    const freshSvg = parseSvgElement(ownerDocument, applySvgColorScheme(sanitizedMarkup, currentScheme));
+    const freshSvg = parseSvgElement(ownerDocument, baseSvg);
     if (!freshSvg) return;
     currentSvg.replaceWith(freshSvg);
     currentSvg = freshSvg;
@@ -262,25 +337,36 @@ export function mountAnimatedSvgFigure(
     setColorScheme(nextScheme) {
       if (destroyed || nextScheme === currentScheme) return;
       currentScheme = nextScheme;
-      if (!usesColorScheme) return;
-      const themed = parseSvgElement(ownerDocument, applySvgColorScheme(sanitizedMarkup, currentScheme));
-      if (!themed) return;
-      const currentStyles = currentSvg.querySelectorAll('style');
-      const themedStyles = themed.querySelectorAll('style');
-      if (currentStyles.length === themedStyles.length) {
-        currentStyles.forEach((node, index) => {
-          node.textContent = themedStyles[index]?.textContent ?? '';
-        });
-      }
+      themeStyle.textContent = currentScheme === 'dark' ? darkCss : lightCss;
     },
     destroy() {
       destroyed = true;
       runId += 1;
       clearTimers();
+      clearAnimationEndListener();
     },
   };
   controllers.set(wrapper, controller);
   return wrapper;
+}
+
+function getAllAnimations(stageShadow: ShadowRoot, svgEl: SVGSVGElement): Animation[] {
+  const seen = new Set<Animation>();
+  if (typeof stageShadow.getAnimations === 'function') {
+    try {
+      for (const anim of stageShadow.getAnimations()) seen.add(anim);
+    } catch {
+      // Ignore environments where ShadowRoot.getAnimations throws.
+    }
+  }
+  if (typeof svgEl.getAnimations === 'function') {
+    try {
+      for (const anim of svgEl.getAnimations({ subtree: true })) seen.add(anim);
+    } catch {
+      // Ignore environments where Element.getAnimations throws.
+    }
+  }
+  return [...seen];
 }
 
 function parseSvgElement(ownerDocument: Document, markup: string): SVGSVGElement | undefined {
@@ -298,7 +384,6 @@ function parseSvgElement(ownerDocument: Document, markup: string): SVGSVGElement
 
 function updateControlButton(button: HTMLButtonElement, ownerDocument: Document, state: AnimatedSvgState): void {
   button.dataset.animationState = state;
-  const label = state === 'playing' ? 'Pause' : state === 'paused' ? 'Play' : 'Reload';
   const ariaLabel =
     state === 'playing' ? 'Pause animation' : state === 'paused' ? 'Play animation' : 'Reload animation';
   button.setAttribute('aria-label', ariaLabel);
@@ -306,48 +391,47 @@ function updateControlButton(button: HTMLButtonElement, ownerDocument: Document,
 
   const icon = ownerDocument.createElementNS(SVG_NS, 'svg');
   icon.setAttribute('viewBox', '0 0 16 16');
-  icon.setAttribute('width', '13');
-  icon.setAttribute('height', '13');
+  icon.setAttribute('width', '14');
+  icon.setAttribute('height', '14');
   icon.setAttribute('aria-hidden', 'true');
   icon.setAttribute('fill', 'none');
   icon.setAttribute('stroke', 'currentColor');
-  icon.setAttribute('stroke-width', '1.6');
+  icon.setAttribute('stroke-width', '1.7');
   icon.setAttribute('stroke-linecap', 'round');
   icon.setAttribute('stroke-linejoin', 'round');
 
   if (state === 'playing') {
     const left = ownerDocument.createElementNS(SVG_NS, 'rect');
-    left.setAttribute('x', '3.5');
+    left.setAttribute('x', '3.75');
     left.setAttribute('y', '2.75');
-    left.setAttribute('width', '3');
+    left.setAttribute('width', '2.8');
     left.setAttribute('height', '10.5');
-    left.setAttribute('rx', '0.8');
+    left.setAttribute('rx', '0.85');
     left.setAttribute('fill', 'currentColor');
     left.setAttribute('stroke', 'none');
     const right = ownerDocument.createElementNS(SVG_NS, 'rect');
-    right.setAttribute('x', '9.5');
+    right.setAttribute('x', '9.45');
     right.setAttribute('y', '2.75');
-    right.setAttribute('width', '3');
+    right.setAttribute('width', '2.8');
     right.setAttribute('height', '10.5');
-    right.setAttribute('rx', '0.8');
+    right.setAttribute('rx', '0.85');
     right.setAttribute('fill', 'currentColor');
     right.setAttribute('stroke', 'none');
     icon.append(left, right);
   } else if (state === 'paused') {
     const triangle = ownerDocument.createElementNS(SVG_NS, 'path');
-    triangle.setAttribute('d', 'M4.5 3.1 12.6 8 4.5 12.9Z');
+    triangle.setAttribute('d', 'M5 3.1 12.8 8 5 12.9Z');
     triangle.setAttribute('fill', 'currentColor');
     triangle.setAttribute('stroke', 'none');
     icon.append(triangle);
   } else {
+    // Circular replay arrow
     const arc = ownerDocument.createElementNS(SVG_NS, 'path');
-    arc.setAttribute('d', 'M13 8a5 5 0 1 1-1.35-3.42');
+    arc.setAttribute('d', 'M13.2 8a5.2 5.2 0 1 1-1.35-3.5');
     const head = ownerDocument.createElementNS(SVG_NS, 'path');
-    head.setAttribute('d', 'M13 2.75v2.75h-2.75');
+    head.setAttribute('d', 'M13.2 2.4v2.9h-2.9');
     icon.append(arc, head);
   }
 
-  const text = ownerDocument.createElement('span');
-  text.textContent = label;
-  button.replaceChildren(icon, text);
+  button.replaceChildren(icon);
 }

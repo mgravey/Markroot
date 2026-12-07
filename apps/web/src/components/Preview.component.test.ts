@@ -620,47 +620,54 @@ describe('Preview', () => {
     const wrapper = shadow.querySelector<HTMLElement>('.animated-svg-figure')!;
     const stage = wrapper.querySelector<HTMLElement>('.animated-svg-stage')!;
     const button = wrapper.querySelector<HTMLButtonElement>('.animated-svg-control')!;
+    const themeStyle = stage.shadowRoot!.querySelector<HTMLStyleElement>('style[data-svg-theme-style]')!;
+    const svgStyle = stage.shadowRoot!.querySelector<HTMLStyleElement>('svg style')!;
+    const initialSvgCss = svgStyle.textContent;
     expect(wrapper.style.width).toBe('220px');
     expect(stage.shadowRoot?.querySelector('svg')).not.toBeNull();
-    expect(button.textContent).toBe('Pause');
+    // Icon-only button: no visible text label, accessible via aria-label / title.
+    expect(button.textContent).toBe('');
+    expect(button.querySelector('svg')).not.toBeNull();
     expect(button.getAttribute('aria-label')).toBe('Pause animation');
-    expect(stage.shadowRoot?.querySelector('svg style')?.textContent).not.toContain('#f5f5f5');
+    expect(themeStyle.textContent).not.toContain('#f5f5f5');
 
     // Click Pause -> proposes Play, pauses animation, does not trigger source navigation.
     act(() => {
       button.click();
     });
-    expect(button.textContent).toBe('Play');
+    expect(button.textContent).toBe('');
     expect(button.getAttribute('aria-label')).toBe('Play animation');
     expect(wrapper.dataset.animationState).toBe('paused');
     advance(600);
     expect(onNavigate).not.toHaveBeenCalled();
     // Staying paused does not advance to finished.
-    expect(button.textContent).toBe('Play');
+    expect(button.getAttribute('aria-label')).toBe('Play animation');
 
-    // Toggle dark theme while paused: SVG style updates in place without resetting state.
+    // Toggle dark theme while paused: theme style updates without mutating the SVG's own <style>.
     render({ dark: true });
-    expect(stage.shadowRoot?.querySelector('svg style')?.textContent).toContain('#f5f5f5');
-    expect(button.textContent).toBe('Play');
+    expect(themeStyle.textContent).toContain('#f5f5f5');
+    expect(svgStyle.textContent).toBe(initialSvgCss);
+    expect(button.getAttribute('aria-label')).toBe('Play animation');
 
-    // Click Play -> resumes playing -> finishes after remaining duration -> proposes Reload.
+    // Click Play -> resumes playing -> finishes after remaining duration -> proposes Reload circle arrow.
     act(() => {
       button.click();
     });
-    expect(button.textContent).toBe('Pause');
+    expect(button.getAttribute('aria-label')).toBe('Pause animation');
     advance(450);
-    expect(button.textContent).toBe('Reload');
+    expect(button.textContent).toBe('');
     expect(button.getAttribute('aria-label')).toBe('Reload animation');
     expect(wrapper.dataset.animationState).toBe('finished');
+    expect(button.querySelectorAll('svg path')).toHaveLength(2);
 
     // Click Reload -> replays from start and proposes Pause again.
     const previousSvg = stage.shadowRoot?.querySelector('svg');
     act(() => {
       button.click();
     });
-    expect(button.textContent).toBe('Pause');
+    expect(button.getAttribute('aria-label')).toBe('Pause animation');
     expect(wrapper.dataset.animationState).toBe('playing');
     expect(stage.shadowRoot?.querySelector('svg')).not.toBe(previousSvg);
-    expect(stage.shadowRoot?.querySelector('svg style')?.textContent).toContain('#f5f5f5');
+    expect(themeStyle.textContent).toContain('#f5f5f5');
   });
 });
