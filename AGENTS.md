@@ -10,6 +10,7 @@ domain packages in `packages/*`. Read `README.md` for features and `DOCUMENTATIO
 - Commit messages follow Conventional Commits. **Do not add `Co-Authored-By` trailers or any other AI attribution** to
   commits or pull request descriptions.
 - Pushing to `master` deploys GitHub Pages. Work on a branch and ask before merging to `master`.
+- Use the `gh` command for pushes to GitHub.
 - Changes under `.github/workflows/` cannot be pushed with the usual token (it lacks the `workflow` scope). Keep them
   on their own branch and tell the maintainer.
 - Tests run under jsdom with React DOM directly (no Testing Library); see `apps/web/src/hooks/hook-test-utils.ts`.
