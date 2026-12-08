@@ -147,3 +147,68 @@ it('focuses the new comment field on focusRequest, deferring until not busy', ()
   render({ body: '', focusRequest: 2, busy: false });
   expect(document.activeElement).toBe(input);
 });
+
+it('shows optional voice comment controls only when enabled and routes start, stop, cancel, and Cmd/Ctrl+Enter', () => {
+  const { host, props, render } = setup();
+  expect(host.textContent).not.toContain('Dictate');
+
+  const input = field<HTMLTextAreaElement>(host, 'New comment');
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true }));
+  expect(props.onAdd).toHaveBeenCalledOnce();
+
+  const onStart = vi.fn();
+  const onStop = vi.fn();
+  const onCancel = vi.fn();
+  render({
+    voice: {
+      state: { phase: 'idle', elapsedSeconds: 0, prefilledChunks: 0 },
+      shortcut: '⌥V',
+      onStart,
+      onStop,
+      onCancel,
+    },
+  });
+  const dictate = button(host, 'Dictate⌥V');
+  expect(dictate.title).toContain('⌥V');
+  click(dictate);
+  expect(onStart).toHaveBeenCalledOnce();
+
+  render({
+    voice: {
+      state: { phase: 'recording', elapsedSeconds: 5, prefilledChunks: 1 },
+      shortcut: '⌥V',
+      onStart,
+      onStop,
+      onCancel,
+    },
+  });
+  click(button(host, 'Stop (0:05)'));
+  expect(onStop).toHaveBeenCalledOnce();
+  click(button(host, 'Cancel dictation'));
+  expect(onCancel).toHaveBeenCalledOnce();
+
+  render({
+    voice: {
+      state: {
+        phase: 'transcribing',
+        elapsedSeconds: 5,
+        prefilledChunks: 1,
+        message: 'Transcribing voice comment locally',
+      },
+      onStart,
+      onStop,
+      onCancel,
+    },
+  });
+  expect(element(host, '[role="status"]').textContent).toContain('Transcribing voice comment locally');
+
+  render({
+    voice: {
+      state: { phase: 'idle', elapsedSeconds: 0, prefilledChunks: 0, error: 'Microphone permission was denied.' },
+      onStart,
+      onStop,
+      onCancel,
+    },
+  });
+  expect(element(host, '[role="alert"]').textContent).toContain('Microphone permission was denied.');
+});

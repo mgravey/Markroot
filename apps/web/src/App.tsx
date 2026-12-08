@@ -84,6 +84,7 @@ import { useWebMcpTools } from './hooks/useWebMcpTools.js';
 import { BuildInfo } from './components/BuildInfo.js';
 import { useDocumentStatistics } from './hooks/useDocumentStatistics.js';
 import { useAiCommit } from './hooks/useAiCommit.js';
+import { isVoiceShortcutKey, useVoiceComment, voiceShortcutHint } from './hooks/useVoiceComment.js';
 import { useGitRepository } from './hooks/useGitRepository.js';
 import { useComments } from './hooks/useComments.js';
 import { useWorkspaceDocuments } from './hooks/useWorkspaceDocuments.js';
@@ -160,6 +161,8 @@ export function App() {
   const workspacePane = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const commentDraftRange = useRef<SourceRange | undefined>(undefined);
+  const voiceDraftPrefix = useRef('');
+  const voiceHoldStart = useRef<number | undefined>(undefined);
   const detachedViewerWindow = useRef<Window | undefined>(undefined);
   const scroll = useMemo(() => new ScrollStore(), []);
   const pointerStore = useMemo(() => new PairedPointerStore(), []);
@@ -773,6 +776,101 @@ export function App() {
     openGitPanel,
     onCommitted: afterAiCommit,
   });
+  const selectedCommentText =
+    snapshot && selection.to > selection.from ? snapshot.source.slice(selection.from, selection.to) : '';
+  const updatePartialVoiceComment = useEvent((partial: string) => {
+    const prefix = voiceDraftPrefix.current;
+    setCommentBody(prefix ? `${prefix} ${partial}` : partial);
+  });
+  const appendVoiceComment = useEvent((transcript: string) => {
+    const prefix = voiceDraftPrefix.current;
+    voiceDraftPrefix.current = '';
+    setCommentBody(prefix ? `${prefix} ${transcript}` : transcript);
+    setCommentFocusRequest((current) => current + 1);
+  });
+  const restoreVoiceCommentDraft = useEvent(() => {
+    setCommentBody(voiceDraftPrefix.current);
+    voiceDraftPrefix.current = '';
+  });
+  const {
+    voiceModelSetup,
+    voiceState,
+    updateAiVoiceComments,
+    startRecording: startVoiceCommentRaw,
+    stopAndTranscribe: stopVoiceComment,
+    cancelVoice: cancelVoiceComment,
+  } = useVoiceComment({
+    settings,
+    updateSettings,
+    selectedText: selectedCommentText,
+    warm: commentsInteractive,
+    onPartial: updatePartialVoiceComment,
+    onTranscript: appendVoiceComment,
+    onCancel: restoreVoiceCommentDraft,
+  });
+  const startVoiceComment = useEvent(() => {
+    voiceDraftPrefix.current = commentState.body.trim();
+    void startVoiceCommentRaw();
+  });
+  useEffect(() => {
+    if (!commentsInteractive) {
+      voiceHoldStart.current = undefined;
+      cancelVoiceComment();
+    }
+  }, [commentsInteractive, cancelVoiceComment]);
+  const voiceShortcut = useMemo(() => voiceShortcutHint(), []);
+  const handleVoiceKeyDown = useEvent((event: KeyboardEvent) => {
+    if (!settings.aiVoiceComments || !snapshotRef.current || review || historyPreview.active) return;
+    if (event.key === 'Escape' && voiceState.phase !== 'idle') {
+      event.preventDefault();
+      voiceHoldStart.current = undefined;
+      cancelVoiceComment();
+      return;
+    }
+    if (!isVoiceShortcutKey(event)) return;
+    event.preventDefault();
+    if (event.repeat) return;
+    if (voiceState.phase === 'idle') {
+      if (inspector !== 'comments') setInspector('comments');
+      voiceHoldStart.current = Date.now();
+      startVoiceComment();
+    } else if (voiceState.phase === 'recording') {
+      voiceHoldStart.current = undefined;
+      stopVoiceComment();
+    } else if (voiceState.phase === 'starting') {
+      voiceHoldStart.current = undefined;
+      cancelVoiceComment();
+    }
+  });
+  const handleVoiceKeyUp = useEvent((event: KeyboardEvent) => {
+    const startedAt = voiceHoldStart.current;
+    if (startedAt === undefined) return;
+    if (event.code !== 'KeyV' && event.key.toLowerCase() !== 'v' && event.key !== 'Alt') return;
+    voiceHoldStart.current = undefined;
+    if (voiceState.phase === 'recording' && Date.now() - startedAt >= 350) {
+      stopVoiceComment();
+    }
+  });
+  const handleVoiceWindowBlur = useEvent(() => {
+    voiceHoldStart.current = undefined;
+  });
+  useEffect(() => {
+    if (!settings.aiVoiceComments) return;
+    const targets = [window, detachedViewerRoot?.ownerDocument.defaultView].filter(
+      (target): target is Window & typeof globalThis => Boolean(target),
+    );
+    targets.forEach((target) => {
+      target.addEventListener('keydown', handleVoiceKeyDown);
+      target.addEventListener('keyup', handleVoiceKeyUp);
+      target.addEventListener('blur', handleVoiceWindowBlur);
+    });
+    return () =>
+      targets.forEach((target) => {
+        target.removeEventListener('keydown', handleVoiceKeyDown);
+        target.removeEventListener('keyup', handleVoiceKeyUp);
+        target.removeEventListener('blur', handleVoiceWindowBlur);
+      });
+  }, [settings.aiVoiceComments, detachedViewerRoot, handleVoiceKeyDown, handleVoiceKeyUp, handleVoiceWindowBlur]);
 
   const copyWorkspacePath = useEvent(async (path: WorkspacePath) => {
     try {
@@ -1704,6 +1802,17 @@ export function App() {
                     onDelete={commentState.remove}
                     onAskAgent={canAskAgent ? () => askAgentAboutSelection() : undefined}
                     onSendThreadToAgent={canAskAgent ? sendThreadToAgent : undefined}
+                    voice={
+                      settings.aiVoiceComments
+                        ? {
+                            state: voiceState,
+                            shortcut: voiceShortcut,
+                            onStart: startVoiceComment,
+                            onStop: stopVoiceComment,
+                            onCancel: cancelVoiceComment,
+                          }
+                        : undefined
+                    }
                   />
                 )}
                 {inspector === 'citations' && (
@@ -1739,10 +1848,12 @@ export function App() {
                   <SettingsPanel
                     settings={settings}
                     aiModelSetup={aiModelSetup}
+                    voiceModelSetup={voiceModelSetup}
                     agentFolder={workspace ? { name: rootName, id: agentFolderId } : undefined}
                     allowedAgentFolders={agentConsent.folders}
                     onChange={updateSettings}
                     onAiCommitSuggestionsChange={updateAiCommitSuggestions}
+                    onAiVoiceCommentsChange={updateAiVoiceComments}
                     onAgentConsentChange={agentConsent.setAllowed}
                     onAddAgentInstructions={() => void addAgentInstructions(agentGuideUrl()).catch(reportError)}
                     agentInbox={

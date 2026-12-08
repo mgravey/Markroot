@@ -15,20 +15,24 @@ export interface AiModelSetupState {
 export const SettingsPanel = memo(function SettingsPanel({
   settings,
   aiModelSetup,
+  voiceModelSetup,
   agentFolder,
   allowedAgentFolders,
   onChange,
   onAiCommitSuggestionsChange,
+  onAiVoiceCommentsChange,
   onAgentConsentChange,
   onAddAgentInstructions,
   agentInbox,
 }: {
   settings: MarkrootSettings;
   aiModelSetup: AiModelSetupState | undefined;
+  voiceModelSetup?: AiModelSetupState | undefined;
   agentFolder: { readonly name: string; readonly id: string | undefined } | undefined;
   allowedAgentFolders: readonly AgentChannelFolder[];
   onChange(settings: MarkrootSettings): void;
   onAiCommitSuggestionsChange(enabled: boolean): void;
+  onAiVoiceCommentsChange?: (enabled: boolean) => void;
   onAgentConsentChange(folder: AgentChannelFolder, allowed: boolean): void;
   onAddAgentInstructions(): void;
   agentInbox?: ReactNode;
@@ -260,6 +264,25 @@ export const SettingsPanel = memo(function SettingsPanel({
         normal Network requests; inspect <code>chrome://on-device-internals</code> for model status. Only candidate Git
         diffs are passed to the model, with no cloud fallback.
       </p>
+      {onAiVoiceCommentsChange && (
+        <>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={settings.aiVoiceComments}
+              onChange={(event) => onAiVoiceCommentsChange(event.target.checked)}
+            />
+            <span>Dictate comments with Chrome on-device AI (prototype)</span>
+          </label>
+          {settings.aiVoiceComments && voiceModelSetup && <AiModelSetupStatus state={voiceModelSetup} />}
+          <p className="microcopy">
+            Optional prototype using Chrome’s local Gemini Nano audio input to transcribe short review comments.
+            Requires Prompt API multimodal audio support and a compatible GPU in Chrome; audio stays on this device with
+            no cloud fallback. Tap or hold <code>Alt+V</code> (<code>⌥V</code> on macOS) to dictate hands-free while
+            selecting text, and press <code>Esc</code> to cancel.
+          </p>
+        </>
+      )}
       <label className="check">
         <input
           type="checkbox"

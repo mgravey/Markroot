@@ -9,6 +9,8 @@ export interface MarkrootSettings {
   /** Apply changes made to the open file outside Markroot when there are no unsaved edits. */
   readonly reloadExternalChanges: boolean;
   readonly aiCommitSuggestions: boolean;
+  /** Dictate comments locally through Chrome's on-device Gemini Nano audio input. */
+  readonly aiVoiceComments: boolean;
   readonly allowRemoteResources: boolean;
   /** Look up `@doi:` and `@arxiv:` citations missing from the project bibliography on doi.org. */
   readonly resolveRemoteCitations: boolean;
@@ -82,6 +84,7 @@ export function defaultSettings(): MarkrootSettings {
     autosave: false,
     reloadExternalChanges: true,
     aiCommitSuggestions: false,
+    aiVoiceComments: false,
     allowRemoteResources: false,
     resolveRemoteCitations: true,
     sourceFont: 'mono',
@@ -108,6 +111,7 @@ export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = 
       | 'autosave'
       | 'reloadExternalChanges'
       | 'aiCommitSuggestions'
+      | 'aiVoiceComments'
       | 'allowRemoteResources'
       | 'resolveRemoteCitations'
       | 'viewerJustified'
@@ -123,6 +127,7 @@ export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = 
     autosave: flag('autosave'),
     reloadExternalChanges: flag('reloadExternalChanges'),
     aiCommitSuggestions: flag('aiCommitSuggestions'),
+    aiVoiceComments: flag('aiVoiceComments'),
     allowRemoteResources: flag('allowRemoteResources'),
     resolveRemoteCitations: flag('resolveRemoteCitations'),
     sourceFont: oneOf(value.sourceFont, FONTS, defaults.sourceFont),

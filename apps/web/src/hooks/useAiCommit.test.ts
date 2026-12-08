@@ -212,7 +212,7 @@ it('closes a rejected generation and reports that no commit was made', async () 
 it('summarizes an oversized candidate by file and proposes a commit from those summaries', async () => {
   const session = modelSession(1_100);
   session.prompt.mockImplementation(async (input) => {
-    if (input.startsWith('Summarize')) {
+    if (typeof input === 'string' && input.startsWith('Summarize')) {
       const file = input.includes('chapter.md') ? 'chapter' : 'appendix';
       return JSON.stringify({ summary: `Update the ${file} references.` });
     }

@@ -154,3 +154,24 @@ it('announces model setup, determinate progress, readiness and errors when enabl
   click(toggle);
   expect(props.onAiCommitSuggestionsChange.mock.calls).toEqual([[true], [false]]);
 });
+
+it('exposes the optional voice comment prototype toggle and setup status', () => {
+  const onAiVoiceCommentsChange = vi.fn();
+  const { host, settings, render } = setup({
+    onAiVoiceCommentsChange,
+    voiceModelSetup: { phase: 'ready', message: 'Chrome on-device AI audio input is ready' },
+  });
+  const toggle = field<HTMLInputElement>(host, 'Dictate comments with Chrome on-device AI (prototype)');
+  expect(toggle.checked).toBe(false);
+  expect(host.querySelector('[role="status"]')).toBeNull();
+
+  click(toggle);
+  expect(onAiVoiceCommentsChange).toHaveBeenCalledExactlyOnceWith(true);
+
+  render({
+    settings: { ...settings, aiVoiceComments: true },
+    onAiVoiceCommentsChange,
+    voiceModelSetup: { phase: 'ready', message: 'Chrome on-device AI audio input is ready' },
+  });
+  expect(element(host, '[role="status"]').textContent).toContain('Chrome on-device AI audio input is ready');
+});

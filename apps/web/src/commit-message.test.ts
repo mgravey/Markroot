@@ -10,11 +10,12 @@ function session(
   return {
     contextUsage: 0,
     contextWindow: options.contextWindow ?? 20_000,
-    measureContextUsage: async (input) => input.length,
+    measureContextUsage: async (input) => (typeof input === 'string' ? input.length : 0),
     prompt: async (input, promptOptions) => {
       if (promptOptions?.signal?.aborted) throw promptOptions.signal.reason;
+      const text = typeof input === 'string' ? input : '';
       return (
-        options.prompt?.(input, promptOptions) ??
+        options.prompt?.(text, promptOptions) ??
         JSON.stringify({
           type: 'docs',
           scope: 'editor',

@@ -55,6 +55,7 @@ describe('settings', () => {
       {
         theme: 'neon',
         autosave: 'yes',
+        aiVoiceComments: true,
         viewerJustified: true,
         sourceFont: 'comic',
         viewerFont: 'sans',
@@ -67,6 +68,7 @@ describe('settings', () => {
     expect(repaired).toMatchObject({
       theme: 'system',
       autosave: false,
+      aiVoiceComments: true,
       viewerJustified: true,
       sourceFont: 'mono',
       viewerFont: 'sans',
