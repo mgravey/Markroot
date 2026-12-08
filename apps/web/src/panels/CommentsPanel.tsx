@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { MessageSquare, X } from 'lucide-react';
 import type { SourceRange } from '@markroot/core';
 import type { locateComments } from '@markroot/comments';
@@ -10,6 +10,7 @@ interface Props {
   selection: SourceRange;
   body: string;
   setBody(value: string): void;
+  focusRequest?: number | undefined;
   replies: Record<string, string>;
   setReplies(value: Record<string, string>): void;
   onAdd(): void;
@@ -29,6 +30,7 @@ export const CommentsPanel = memo(function CommentsPanel({
   selection,
   body,
   setBody,
+  focusRequest,
   replies,
   setReplies,
   onAdd,
@@ -40,6 +42,19 @@ export const CommentsPanel = memo(function CommentsPanel({
   onAskAgent,
   onSendThreadToAgent,
 }: Props) {
+  const newCommentInput = useRef<HTMLTextAreaElement>(null);
+  const handledFocusRequest = useRef(0);
+
+  useEffect(() => {
+    if (!focusRequest || focusRequest === handledFocusRequest.current || busy) return;
+    handledFocusRequest.current = focusRequest;
+    const input = newCommentInput.current;
+    if (!input) return;
+    input.focus();
+    const end = input.value.length;
+    input.setSelectionRange(end, end);
+  }, [focusRequest, busy]);
+
   return (
     <fieldset disabled={busy} className="inspector-body" style={{ border: 0, margin: 0, minWidth: 0 }}>
       <div className="selection-chip">
@@ -48,6 +63,7 @@ export const CommentsPanel = memo(function CommentsPanel({
       <label className="field">
         <span>New comment</span>
         <textarea
+          ref={newCommentInput}
           value={body}
           onChange={(event) => setBody(event.target.value)}
           placeholder="Add a precise note…"

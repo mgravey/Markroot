@@ -137,6 +137,7 @@ export function App() {
   const [lineInput, setLineInput] = useState('');
   const [goToLine, setGoToLine] = useState<number>();
   const [selection, setSelection] = useState<SourceRange>({ from: 0, to: 0 });
+  const [commentFocusRequest, setCommentFocusRequest] = useState(0);
   const [agentSelection, setAgentSelection] = useState<SourceRange>();
   const [sourceCursorTarget, setSourceCursorTarget] = useState<number>();
   const [sourceSelectionTarget, setSourceSelectionTarget] = useState<SourceRange>();
@@ -158,6 +159,7 @@ export function App() {
   const settingsRef = useRef(settings);
   const workspacePane = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
+  const commentDraftRange = useRef<SourceRange | undefined>(undefined);
   const detachedViewerWindow = useRef<Window | undefined>(undefined);
   const scroll = useMemo(() => new ScrollStore(), []);
   const pointerStore = useMemo(() => new PairedPointerStore(), []);
@@ -383,6 +385,60 @@ export function App() {
       setRightMode,
       setPreviewAnchor,
     });
+  const commentsInteractive = inspector === 'comments' && !review && !historyPreview.active;
+  const syncCommentDraftOnOpen = useEvent(() => {
+    if (commentState.body.trim() && selection.to > selection.from && !commentDraftRange.current) {
+      commentDraftRange.current = selection;
+    }
+  });
+  useEffect(() => {
+    if (!commentsInteractive) {
+      setCommentFocusRequest(0);
+      commentDraftRange.current = undefined;
+      return;
+    }
+    syncCommentDraftOnOpen();
+  }, [commentsInteractive, syncCommentDraftOnOpen]);
+  useEffect(() => {
+    commentDraftRange.current = undefined;
+  }, [snapshot?.path, snapshot?.source]);
+  const setCommentBody = useEvent((next: string) => {
+    commentState.setBody(next);
+    if (!next.trim()) {
+      commentDraftRange.current = undefined;
+    } else if (selection.to > selection.from) {
+      commentDraftRange.current = selection;
+    }
+  });
+  const handleCommentSelection = useEvent((range: SourceRange) => {
+    if (!commentsInteractive || range.to <= range.from) return;
+    const draftBody = commentState.body;
+    const previousRange = commentDraftRange.current;
+    if (
+      draftBody.trim() &&
+      previousRange &&
+      previousRange.to > previousRange.from &&
+      (previousRange.from !== range.from || previousRange.to !== range.to) &&
+      !commentWriteBusy.current
+    ) {
+      commentDraftRange.current = undefined;
+      void commentState.add({ range: previousRange, body: draftBody }).catch(reportError);
+    } else if (draftBody.trim() && !commentWriteBusy.current) {
+      commentDraftRange.current = range;
+    } else if (!draftBody.trim()) {
+      commentDraftRange.current = undefined;
+    }
+    if (detachedViewerRoot) window.focus();
+    setCommentFocusRequest((current) => current + 1);
+  });
+  const selectPreview = useEvent((range: SourceRange) => {
+    selectFromRight(range);
+    handleCommentSelection(range);
+  });
+  const completeSourceSelection = useEvent((range: SourceRange) => {
+    setSelection((current) => (current.from === range.from && current.to === range.to ? current : range));
+    handleCommentSelection(range);
+  });
   const { rendered, renderedAnimatedSvgs, renderedSnapshot, renderedCurrent, renderedBaseHtml } = usePreviewRender({
     previewSnapshot,
     workspace,
@@ -830,6 +886,7 @@ export function App() {
     const range = comments.ranges.get(threadId) ?? comments.threads.find((thread) => thread.id === threadId)?.selector;
     if (!range) return;
     const line = lineAt(snapshot.source, range.from);
+    commentDraftRange.current = undefined;
     setSelection({ from: range.from, to: range.to });
     setLineInput(String(line));
     setGoToLine(undefined);
@@ -860,6 +917,7 @@ export function App() {
         : (matchCursor + direction + matches.length) % matches.length;
     const match = matches[nextIndex]!;
     setMatchCursor(nextIndex);
+    commentDraftRange.current = undefined;
     setSelection({ from: match.from, to: match.to });
     setGoToLine(undefined);
     window.setTimeout(() => setGoToLine(lineAt(snapshot.source, match.from)), 0);
@@ -1011,7 +1069,7 @@ export function App() {
                 onNavigate={navigateFromRight}
                 documentPath={presentedSnapshot.path}
                 onOpenWorkspaceLink={openWorkspaceLink}
-                onSelect={selectFromRight}
+                onSelect={selectPreview}
                 onCommentActivate={activateComment}
                 onScroll={handleViewerScroll}
                 pointerStore={pointerStore}
@@ -1521,10 +1579,12 @@ export function App() {
                           goToLine={goToLine}
                           selectionTarget={agentSelection}
                           previewSelectionTarget={sourceSelectionTarget}
+                          focusOnPreviewSelection={!commentsInteractive}
                           pointerStore={pointerStore}
                           pairedPointerEnabled={pairedPointerEnabled}
                           onChange={applySource}
                           onSelection={selectSource}
+                          onSelectionComplete={completeSourceSelection}
                           onTrackChangeActivate={selectReviewChange}
                           onScroll={navigateFromSourceScroll}
                           onSave={saveFromEditor}
@@ -1628,10 +1688,12 @@ export function App() {
                     activeId={activeCommentId}
                     selection={selection}
                     body={commentState.body}
-                    setBody={commentState.setBody}
+                    setBody={setCommentBody}
+                    focusRequest={commentFocusRequest}
                     replies={commentState.replies}
                     setReplies={commentState.setReplies}
                     onAdd={() => {
+                      commentDraftRange.current = undefined;
                       void commentState.add().catch(reportError);
                     }}
                     onNavigate={navigateComment}

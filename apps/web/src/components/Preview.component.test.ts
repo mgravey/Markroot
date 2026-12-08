@@ -670,4 +670,38 @@ describe('Preview', () => {
     expect(stage.shadowRoot?.querySelector('svg')).not.toBe(previousSvg);
     expect(themeStyle.textContent).toContain('#f5f5f5');
   });
+
+  it('does not clobber a focused textarea when restoring a finalized rendered selection', () => {
+    const textarea = document.createElement('textarea');
+    document.body.appendChild(textarea);
+    try {
+      const onSelect = vi.fn(() => {
+        textarea.focus();
+      });
+      const { shadow } = mount({ onSelect });
+      const word = shadow.querySelector('strong')!;
+      const node = word.firstChild!;
+      const range = document.createRange();
+      range.setStart(node, 0);
+      range.setEnd(node, 'careful'.length);
+      const selection = window.getSelection()!;
+      vi.spyOn(selection, 'rangeCount', 'get').mockReturnValue(1);
+      vi.spyOn(selection, 'isCollapsed', 'get').mockReturnValue(false);
+      vi.spyOn(selection, 'getRangeAt').mockReturnValue(range);
+      const removeAllRanges = vi.spyOn(selection, 'removeAllRanges');
+      const addRange = vi.spyOn(selection, 'addRange');
+      stubRangeGeometry(new DOMRect(20, 30, 40, 10), 'careful');
+
+      click(word);
+      advance(50);
+
+      expect(onSelect).toHaveBeenCalledOnce();
+      expect(document.activeElement).toBe(textarea);
+      expect(removeAllRanges).not.toHaveBeenCalled();
+      expect(addRange).not.toHaveBeenCalled();
+      expect(shadow.querySelector('.preserved-selection-layer')).not.toBeNull();
+    } finally {
+      textarea.remove();
+    }
+  });
 });

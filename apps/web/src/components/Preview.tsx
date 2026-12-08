@@ -1390,7 +1390,7 @@ function restoreRenderedSelection(host: HTMLDivElement | null, range: Range | un
   if (!host?.shadowRoot || !range || !range.startContainer.isConnected || !range.endContainer.isConnected) return;
   if (!host.shadowRoot.contains(range.startContainer) || !host.shadowRoot.contains(range.endContainer)) return;
   const activeElement = host.ownerDocument.activeElement;
-  if (activeElement?.closest('.source-editor')) return;
+  if (activeElement?.closest('.source-editor, input, textarea, [contenteditable]')) return;
   const selection = host.ownerDocument.defaultView?.getSelection();
   if (!selection) return;
   selection.removeAllRanges();

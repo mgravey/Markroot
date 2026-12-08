@@ -252,15 +252,25 @@ export function useComments({
     return locateComments(cleanSource, await store.load(path, migration));
   });
 
-  const add = useEvent(async () => {
-    if (!snapshot || selection.to <= selection.from || !body.trim()) return;
-    const selectedBlock = snapshot.blocks.find((block) => selection.from >= block.from && selection.to <= block.to);
+  const add = useEvent(async (override?: { readonly range: SourceRange; readonly body: string }) => {
+    const targetRange = override?.range ?? selection;
+    const targetBody = override?.body ?? body;
+    if (!snapshot || targetRange.to <= targetRange.from || !targetBody.trim()) return;
+    const selectedBlock = snapshot.blocks.find((block) => targetRange.from >= block.from && targetRange.to <= block.to);
     const blockLevel = !selectedBlock || ['frontmatter', 'raw', 'code'].includes(selectedBlock.kind);
-    const range = blockLevel && selectedBlock ? { from: selectedBlock.from, to: selectedBlock.to } : selection;
+    const range = blockLevel && selectedBlock ? { from: selectedBlock.from, to: selectedBlock.to } : targetRange;
     await change(async (commentStore, current, revision) => {
-      const id = await commentStore.create(current.path, current.source, range, body, profile, revision, blockLevel);
+      const id = await commentStore.create(
+        current.path,
+        current.source,
+        range,
+        targetBody,
+        profile,
+        revision,
+        blockLevel,
+      );
       setActiveId(id);
-      setBody('');
+      setBody((currentBody) => (currentBody === targetBody ? '' : currentBody));
     });
   });
   const repair = useEvent((id: string) => {

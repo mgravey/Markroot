@@ -51,10 +51,12 @@ interface Props {
   goToLine?: number | undefined;
   selectionTarget?: SourceRange | undefined;
   previewSelectionTarget?: SourceRange | undefined;
+  focusOnPreviewSelection?: boolean | undefined;
   pointerStore?: PairedPointerStore | undefined;
   pairedPointerEnabled?: boolean | undefined;
   onChange(value: string): void;
   onSelection(range: SourceRange): void;
+  onSelectionComplete?(range: SourceRange): void;
   onTrackChangeActivate?(changeId: string): void;
   onScroll(blockId: string, progress: number): void;
   onSave(): void;
@@ -84,6 +86,9 @@ export function SourceEditor(props: Props) {
 
   useEffect(() => {
     if (!host.current) return;
+    let pointerSelectionActive = false;
+    let pointerEdited = false;
+    let selectionCompleteTimer = 0;
     const extensions: Extension[] = [
       markdown(),
       EditorView.lineWrapping,
@@ -108,6 +113,7 @@ export function SourceEditor(props: Props) {
       sourceSetup,
       EditorView.updateListener.of((update) => {
         if (update.docChanged && !changing.current) {
+          pointerEdited = true;
           const next = update.state.doc.toString();
           emitted.current = next;
           latest.current.onChange(next);
@@ -248,6 +254,32 @@ export function SourceEditor(props: Props) {
     };
     const beginPointer = () => scrollIntent.current.beginPointer();
     const endPointer = () => scrollIntent.current.endPointer();
+    const beginContentPointer = (event: PointerEvent) => {
+      if (typeof event.button === 'number' && event.button !== 0) return;
+      pointerSelectionActive = true;
+      pointerEdited = false;
+      window.clearTimeout(selectionCompleteTimer);
+      selectionCompleteTimer = 0;
+    };
+    const markPointerEdit = () => {
+      pointerEdited = true;
+    };
+    const finishContentPointer = () => {
+      if (!pointerSelectionActive) return;
+      pointerSelectionActive = false;
+      if (pointerEdited) return;
+      window.clearTimeout(selectionCompleteTimer);
+      selectionCompleteTimer = window.setTimeout(() => {
+        selectionCompleteTimer = 0;
+        if (pointerEdited) return;
+        const selection = editor.state.selection.main;
+        if (selection.to > selection.from)
+          latest.current.onSelectionComplete?.({ from: selection.from, to: selection.to });
+      }, 0);
+    };
+    const cancelContentPointer = () => {
+      pointerSelectionActive = false;
+    };
     const markWheel = () => scrollIntent.current.markIntent();
     const markKeyboard = (event: KeyboardEvent) => {
       if (isScrollKey(event)) scrollIntent.current.markIntent();
@@ -256,24 +288,33 @@ export function SourceEditor(props: Props) {
     editor.scrollDOM.addEventListener('wheel', markWheel, { passive: true });
     editor.scrollDOM.addEventListener('pointerdown', beginPointer, { passive: true });
     editor.scrollDOM.addEventListener('keydown', markKeyboard);
+    editor.contentDOM.addEventListener('pointerdown', beginContentPointer, { passive: true });
+    editor.contentDOM.addEventListener('dragstart', markPointerEdit, { passive: true });
     editor.contentDOM.addEventListener('pointermove', onPointerMove, { passive: true });
     editor.dom.addEventListener('pointerleave', onPointerLeave, { passive: true });
     editor.dom.addEventListener('click', activateTrackChange, true);
     window.addEventListener('pointerup', endPointer, { passive: true });
+    window.addEventListener('pointerup', finishContentPointer, { passive: true });
     window.addEventListener('pointercancel', endPointer, { passive: true });
+    window.addEventListener('pointercancel', cancelContentPointer, { passive: true });
     view.current = editor;
     return () => {
       cancelAnimationFrame(frame);
       cancelAnimationFrame(hoverFrame);
+      window.clearTimeout(selectionCompleteTimer);
       editor.scrollDOM.removeEventListener('scroll', onScroll);
       editor.scrollDOM.removeEventListener('wheel', markWheel);
       editor.scrollDOM.removeEventListener('pointerdown', beginPointer);
       editor.scrollDOM.removeEventListener('keydown', markKeyboard);
+      editor.contentDOM.removeEventListener('pointerdown', beginContentPointer);
+      editor.contentDOM.removeEventListener('dragstart', markPointerEdit);
       editor.contentDOM.removeEventListener('pointermove', onPointerMove);
       editor.dom.removeEventListener('pointerleave', onPointerLeave);
       editor.dom.removeEventListener('click', activateTrackChange, true);
       window.removeEventListener('pointerup', endPointer);
+      window.removeEventListener('pointerup', finishContentPointer);
       window.removeEventListener('pointercancel', endPointer);
+      window.removeEventListener('pointercancel', cancelContentPointer);
       editor.destroy();
       view.current = undefined;
     };
@@ -449,7 +490,7 @@ export function SourceEditor(props: Props) {
       ],
       userEvent: 'select.preview',
     });
-    if (!latest.current.readOnly) editor.focus();
+    if (!latest.current.readOnly && latest.current.focusOnPreviewSelection !== false) editor.focus();
     requestAnimationFrame(() => scrollIntent.current.endProgrammatic());
   }, [props.previewSelectionTarget]);
 

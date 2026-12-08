@@ -127,3 +127,23 @@ it('offers agent actions for the selected text and each comment thread while ena
   render({ onAskAgent: undefined, onSendThreadToAgent: undefined });
   expect(host.textContent).not.toContain('AI agent');
 });
+
+it('focuses the new comment field on focusRequest, deferring until not busy', () => {
+  const { host, render } = setup({ body: 'Dictated note', focusRequest: 0, busy: false });
+  const input = field<HTMLTextAreaElement>(host, 'New comment');
+  expect(document.activeElement).not.toBe(input);
+
+  render({ body: 'Dictated note', focusRequest: 1, busy: false });
+  expect(document.activeElement).toBe(input);
+  expect(input.selectionStart).toBe('Dictated note'.length);
+  expect(input.selectionEnd).toBe('Dictated note'.length);
+
+  input.blur();
+  expect(document.activeElement).not.toBe(input);
+
+  render({ body: '', focusRequest: 2, busy: true });
+  expect(document.activeElement).not.toBe(input);
+
+  render({ body: '', focusRequest: 2, busy: false });
+  expect(document.activeElement).toBe(input);
+});

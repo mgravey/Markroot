@@ -302,6 +302,48 @@ describe('SourceEditor', () => {
     render({ previewSelectionTarget: { from: betaFrom, to: betaTo } });
     expect(view.state.selection.main).toMatchObject({ from: betaFrom, to: betaTo });
     expect(onSelection).not.toHaveBeenCalled();
+
+    view.contentDOM.blur();
+    const alphaFrom = value.indexOf('alpha');
+    const alphaTo = alphaFrom + 'alpha'.length;
+    const focusSpy = vi.spyOn(view, 'focus');
+    render({ previewSelectionTarget: { from: alphaFrom, to: alphaTo }, focusOnPreviewSelection: false });
+    expect(view.state.selection.main).toMatchObject({ from: alphaFrom, to: alphaTo });
+    expect(focusSpy).not.toHaveBeenCalled();
+  });
+
+  it('emits onSelectionComplete after a non-empty pointer selection in the editor', () => {
+    const onSelectionComplete = vi.fn();
+    const { view } = mount({ onSelectionComplete });
+    const betaFrom = value.indexOf('beta');
+    const betaTo = betaFrom + 'beta'.length;
+
+    act(() => {
+      view.contentDOM.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
+      view.dispatch({ selection: { anchor: betaFrom, head: betaTo } });
+      window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, button: 0 }));
+    });
+    vi.advanceTimersByTime(10);
+    expect(onSelectionComplete).toHaveBeenCalledExactlyOnceWith({ from: betaFrom, to: betaTo });
+
+    // Collapsed pointer click does not emit onSelectionComplete.
+    act(() => {
+      view.contentDOM.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
+      view.dispatch({ selection: { anchor: betaFrom, head: betaFrom } });
+      window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, button: 0 }));
+    });
+    vi.advanceTimersByTime(10);
+    expect(onSelectionComplete).toHaveBeenCalledTimes(1);
+
+    // Dragging/editing text during the gesture does not emit onSelectionComplete.
+    act(() => {
+      view.contentDOM.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
+      view.contentDOM.dispatchEvent(new Event('dragstart', { bubbles: true }));
+      view.dispatch({ selection: { anchor: betaFrom, head: betaTo } });
+      window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, button: 0 }));
+    });
+    vi.advanceTimersByTime(10);
+    expect(onSelectionComplete).toHaveBeenCalledTimes(1);
   });
 
   it('decorates pending and errored remote citations and clears them once resolved', () => {
