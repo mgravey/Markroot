@@ -15,6 +15,7 @@ The visual identity uses a rooted pilcrow, with a Lottie-ready After Effects sou
 - A browser-local modification tree with undo/redo branches, starred versions, keyboard branch switching, and read-only Source/Rendered comparisons
 - A source-backed ProseMirror visual editor that edits recognized blocks without rewriting untouched source
 - A scholarly rendered view with numbered sections/tables/figures, `.unnumbered` headings, semantic equations, hidden Markdown HTML comments, placed `#refs` bibliographies, securely restored document-relative local images including first-page PDF figures, citations, cross-references, callouts, and figure layouts
+- An optional **A4** button in the Rendered toolbar for a paper view with margins and numbered pages. Markroot remembers the choice in this browser. Page breaks adapt to the pane and font size and may differ from PDF export.
 - A rendered title block from YAML front matter (title, subtitle, authors with Quarto-style affiliations, email/ORCID, date, abstract, keywords) that matches the exported PDF, HTML and DOCX
 - Static Quarto/knitr chunk visibility, mapped hidden chunks, intentional inline-expression placeholders, and numbered chunk figures resolved from workspace images without running code
 - A persistent overlay document outline with two heading levels by default, optional figures, tables, and direct navigation, plus in-view navigation for internal links and unobtrusive Ctrl/Cmd-click DOI access on citations

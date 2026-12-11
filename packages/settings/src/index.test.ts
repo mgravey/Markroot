@@ -177,7 +177,13 @@ describe('settings', () => {
   });
 });
 
-describe('viewer width setting', () => {
+describe('viewer layout settings', () => {
+  it('keeps A4 opt-in for existing profiles', () => {
+    expect(normalizeSettings({}).viewerA4).toBe(false);
+    expect(normalizeSettings({ viewerA4: 'false' }).viewerA4).toBe(false);
+    expect(normalizeSettings({ viewerA4: true }).viewerA4).toBe(true);
+  });
+
   it('defaults to the standard measure, keeps fit-pane, and clamps stored values', () => {
     expect(normalizeSettings({}).viewerWidth).toBe(100);
     expect(normalizeSettings({ viewerWidth: 0 }).viewerWidth).toBe(0);

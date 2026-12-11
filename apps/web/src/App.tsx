@@ -1159,6 +1159,7 @@ export function App() {
                 fontFamily={settings.viewerFont}
                 fontSize={settings.viewerFontSize}
                 justified={settings.viewerJustified}
+                paper={settings.viewerA4}
                 trackChangesBaseHtml={trackedChangesVisible ? renderedBaseHtml : undefined}
                 activeTrackChange={activeTrackChange}
                 reviewChanges={renderedReviewChanges}
@@ -1205,6 +1206,20 @@ export function App() {
           Rendered
         </button>
       </div>
+      {(rightMode === 'preview' || review || historyPreview.active) && (
+        <button
+          className={settings.viewerA4 ? 'viewer-option paper-toggle active' : 'viewer-option paper-toggle'}
+          onClick={() => {
+            scroll.set({ origin: 'command' });
+            updateSettings({ ...settings, viewerA4: !settings.viewerA4 });
+          }}
+          title={settings.viewerA4 ? 'Return to continuous view' : 'Show A4 paper view'}
+          aria-label="A4 paper view"
+          aria-pressed={settings.viewerA4}
+        >
+          A4
+        </button>
+      )}
       <button
         className={settings.viewerJustified ? 'viewer-option active' : 'viewer-option'}
         onClick={() => updateSettings({ ...settings, viewerJustified: !settings.viewerJustified })}
@@ -1235,7 +1250,7 @@ export function App() {
           Ask AI agent
         </button>
       )}
-      <span>
+      <span className="viewer-scale">
         {Math.round((settings.viewerFontSize / 17) * 100)}% view · {rendered?.engine ?? 'source model'}
       </span>
       <button

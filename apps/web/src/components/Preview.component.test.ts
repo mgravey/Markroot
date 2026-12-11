@@ -104,6 +104,54 @@ function stubRangeGeometry(rect: DOMRect, text?: string) {
 }
 
 describe('Preview', () => {
+  it('counts wrapped pages on resize and keeps the same mapped text when switching layouts', () => {
+    const { host, shadow, render, unmount } = mount();
+    const paragraph = shadow.querySelector('p')!;
+    const article = shadow.querySelector('article')!;
+    const observers = new Set<() => void>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly draw: () => void) {}
+        observe() {
+          observers.add(this.draw);
+        }
+        disconnect() {
+          observers.delete(this.draw);
+        }
+      },
+    );
+    let height = 1300;
+    vi.spyOn(article, 'offsetHeight', 'get').mockImplementation(() => height);
+    const style = window.getComputedStyle(article);
+    vi.spyOn(style, 'getPropertyValue').mockImplementation((name) => (name === 'column-height' ? '600px' : '100px'));
+    vi.spyOn(window, 'getComputedStyle').mockReturnValue(style);
+    expect(shadow.querySelector('.paper-sheets')).toBeNull();
+    render({ paper: true });
+    const sheets = shadow.querySelector('.paper-sheets')!;
+    expect(host.classList.contains('paper')).toBe(true);
+    expect(sheets.getAttribute('aria-hidden')).toBe('true');
+    expect(sheets.childElementCount).toBe(2);
+    expect(shadow.querySelector('p')).toBe(paragraph);
+    height = 600;
+    observers.forEach((draw) => draw());
+    expect(sheets.childElementCount).toBe(1);
+    render({ paper: false });
+    expect(shadow.querySelector('p')).toBe(paragraph);
+    expect(shadow.contains(sheets)).toBe(false);
+    unmount();
+    expect(observers.size).toBe(0);
+  });
+
+  it('keeps the paper background when search replaces the article without column support', () => {
+    const { shadow, render } = mount({ paper: true });
+    const sheets = shadow.querySelector('.paper-sheets')!;
+    expect(sheets.childElementCount).toBe(1);
+    render({ search: 'careful' });
+    expect(shadow.querySelector('mark')?.textContent).toBe('careful');
+    expect(shadow.querySelector('.paper-sheets')).toBe(sheets);
+  });
+
   it('sanitizes HTML, gates remote images, and shows a fallback for broken local figures', () => {
     const local = 'blob:http://localhost/markroot-figure';
     const remote = 'https://example.org/graph.png';

@@ -40,6 +40,7 @@ interface Props {
   fontFamily: ViewerFont;
   fontSize: number;
   justified: boolean;
+  paper?: boolean;
   trackChangesBaseHtml?: string | undefined;
   activeTrackChange?: Readonly<{ id: string; range: SourceRange; baseText: string }> | undefined;
   reviewChanges?: readonly RenderedReviewChange[] | undefined;
@@ -76,6 +77,7 @@ export function Preview({
   fontFamily,
   fontSize,
   justified,
+  paper = false,
   trackChangesBaseHtml,
   activeTrackChange,
   reviewChanges,
@@ -224,8 +226,6 @@ export function Preview({
     }
 
     destroyAnimatedSvgControllers(shadow);
-    const style = ownerDocument.createElement('style');
-    style.textContent = previewStyle;
     const article = ownerDocument.createElement('article');
     article.classList.toggle('justified', justified);
     // Remote references are stripped during sanitization so no fetch can start before a post-pass sees the element.
@@ -244,7 +244,13 @@ export function Preview({
     if (search) highlight(article, search, regularExpression);
     if (activeBlock)
       article.querySelector(`[data-block-id="${CSS.escape(activeBlock)}"]`)?.classList.add('active-block');
-    shadow.replaceChildren(style, article);
+    const previousArticle = shadow.querySelector('article');
+    if (previousArticle) previousArticle.replaceWith(article);
+    else {
+      const style = ownerDocument.createElement('style');
+      style.textContent = previewStyle;
+      shadow.append(style, article);
+    }
 
     if (nextSections) {
       const domSections = [...article.children].filter(
@@ -278,6 +284,10 @@ export function Preview({
     trackChangesBaseHtml,
     reviewChanges,
   ]);
+  useEffect(() => {
+    const shadow = host.current?.shadowRoot;
+    if (paper && shadow) return drawPaperSheets(shadow);
+  }, [paper]);
   useEffect(() => {
     const hostElement = host.current;
     const shadow = hostElement?.shadowRoot;
@@ -320,7 +330,7 @@ export function Preview({
       shadow.querySelector('.paired-caret-layer')?.remove();
       shadow.querySelector('.paired-hover-layer')?.remove();
     };
-  }, [pointerStore, pairedPointerEnabled, html, blocks, fontFamily, fontSize, justified, trackChangesBaseHtml]);
+  }, [pointerStore, pairedPointerEnabled, html, blocks, fontFamily, fontSize, justified, paper, trackChangesBaseHtml]);
   useEffect(() => {
     const hostElement = host.current;
     const store = pointerStore;
@@ -404,7 +414,7 @@ export function Preview({
       cancelled = true;
       observer?.disconnect();
     };
-  }, [html, comments, blocks, activeCommentId, fontFamily, fontSize, justified, trackChangesBaseHtml]);
+  }, [html, comments, blocks, activeCommentId, fontFamily, fontSize, justified, paper, trackChangesBaseHtml]);
   useEffect(() => {
     const target = scrollTarget
       ? host.current?.shadowRoot?.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(scrollTarget)}"]`)
@@ -420,7 +430,7 @@ export function Preview({
       if (!moved) scrollIntent.current.endProgrammatic();
       else eventWindow.requestAnimationFrame(() => scrollIntent.current.endProgrammatic());
     }
-  }, [scrollTarget, scrollProgress, scrollAlignment, html, trackChangesBaseHtml]);
+  }, [scrollTarget, scrollProgress, scrollAlignment, html, paper, trackChangesBaseHtml]);
   useEffect(() => {
     if (anchorTarget)
       navigatePreviewAnchor(host.current, anchorTarget.id, blocks, scrollIntent.current, latestOnNavigate.current);
@@ -582,7 +592,7 @@ export function Preview({
   }, []);
   return (
     <div
-      className={`preview${comments?.threads.length ? ' has-comments' : ''}`}
+      className={`preview${paper ? ' paper' : ''}${comments?.threads.length ? ' has-comments' : ''}`}
       ref={host}
       onPointerMove={(event) => {
         if (!latestPairedPointerEnabled.current || !latestPointerStore.current || event.buttons !== 0) return;
@@ -703,9 +713,78 @@ export function Preview({
   );
 }
 
+// Chromium lays out one column per row, including a full-height final column.
+// Only the decorative sheets need counting. Text stays in a single selectable article.
+function drawPaperSheets(shadow: ShadowRoot) {
+  const doc = shadow.ownerDocument;
+  const view = doc.defaultView;
+  const sheets = doc.createElement('div');
+  sheets.className = 'paper-sheets';
+  sheets.setAttribute('aria-hidden', 'true');
+  shadow.prepend(sheets);
+  const draw = () => {
+    const article = shadow.querySelector('article');
+    if (!article) return;
+    const style = view?.getComputedStyle(article);
+    const height = parseFloat(style?.getPropertyValue('column-height') ?? '');
+    const gap = parseFloat(style?.getPropertyValue('row-gap') ?? '');
+    const count = height > 0 && gap >= 0 ? Math.max(1, Math.round((article.offsetHeight + gap) / (height + gap))) : 1;
+    while (sheets.childElementCount < count) sheets.append(doc.createElement('div'));
+    while (sheets.childElementCount > count) sheets.lastElementChild!.remove();
+  };
+  draw();
+  const observer = view?.ResizeObserver ? new view.ResizeObserver(draw) : undefined;
+  observer?.observe(shadow.host);
+  return () => {
+    observer?.disconnect();
+    sheets.remove();
+  };
+}
+
 const previewStyle = `
   :host { color: var(--ink); }
   article { position: relative; min-height: 100%; overflow-anchor: none; font-family: var(--viewer-font); font-size: var(--viewer-size); line-height: 1.72; }
+  :host(.paper) {
+    --paper-height: calc(100cqw * 297 / 210);
+    --paper-margin: calc(100cqw * 20 / 210);
+    --paper-body: calc(var(--paper-height) - 2 * var(--paper-margin));
+    --paper-gap: 18px;
+  }
+  :host(.paper) article {
+    margin: var(--paper-margin);
+    min-height: var(--paper-body);
+    font-size: clamp(.78em, calc(100cqw / 210mm * 1em), 1em);
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+    column-count: 1;
+    column-height: var(--paper-body);
+    column-wrap: wrap;
+    column-fill: auto;
+    row-gap: calc(2 * var(--paper-margin) + var(--paper-gap));
+  }
+  :host(.paper) :is(h1,h2,h3,h4,h5,h6) { break-after: avoid; }
+  :host(.paper) section:has(> :is(h1,h2,h3,h4,h5,h6)) { break-after: avoid; }
+  :host(.paper) :is(figure, pre, .math-display, .mr-authors, tr) { break-inside: avoid; }
+  :host(.paper) :is(pre, .table-scroll) { max-height: calc(var(--paper-body) - 5em); overflow: auto; }
+  :host(.paper) img { max-height: calc(var(--paper-body) - 5em); object-fit: contain; }
+  .paper-sheets { position: absolute; inset: 0; display: grid; grid-auto-rows: 1fr; gap: var(--paper-gap); pointer-events: none; user-select: none; counter-reset: sheet; }
+  .paper-sheets > div {
+    position: relative;
+    background: var(--surface-strong);
+    box-shadow: 0 0 0 1px var(--line), 0 2px 4px #0001, 0 6px 16px #0000000a;
+    counter-increment: sheet;
+  }
+  .paper-sheets > div::after {
+    content: counter(sheet);
+    position: absolute;
+    inset: auto 0 0;
+    height: var(--paper-margin);
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    font: 500 11px Manrope, sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
   .comment-gutter { position: absolute; inset: 0 0 auto 0; pointer-events: none; font-family: 'Manrope', sans-serif; font-size: max(11px, .68em); line-height: 1.4; }
   .preserved-selection-layer { position: absolute; inset: 0 0 auto 0; pointer-events: none; }
   .preserved-selection-highlight { position: absolute; z-index: 1; border-radius: .18em; background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: inset 0 -.12em 0 color-mix(in srgb, var(--accent) 62%, transparent); }
@@ -1756,7 +1835,7 @@ function drawCommentGutter(
     placement.card.style.top = `${top}px`;
     nextTop = top + placement.card.offsetHeight + 8;
   }
-  article.style.minHeight = `${Math.max(baseHeight, nextTop)}px`;
+  if (!shadow.host.classList.contains('paper')) article.style.minHeight = `${Math.max(baseHeight, nextTop)}px`;
 }
 
 function markRenderedSourceRange(root: ParentNode, blocks: readonly DocumentBlock[], sourceRange: SourceRange): void {

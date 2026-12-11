@@ -85,3 +85,6 @@ Adobe After Effects Auto-Save/
 
 # Local statistics profiling and synthetic-document diagnostics
 .markroot-statistics-debug/
+
+# Local viewer screenshots and Playwright sessions
+/output/playwright/

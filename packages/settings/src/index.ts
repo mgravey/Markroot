@@ -19,6 +19,7 @@ export interface MarkrootSettings {
   readonly viewerFont: PaneFont;
   readonly viewerFontSize: number;
   readonly viewerJustified: boolean;
+  readonly viewerA4: boolean;
   /** Rendered content width as a percentage of the default measure; 0 fits the pane. */
   readonly viewerWidth: number;
   readonly filesPaneWidth: number;
@@ -93,6 +94,7 @@ export function defaultSettings(): MarkrootSettings {
     viewerFontSize: 17,
     viewerWidth: 100,
     viewerJustified: false,
+    viewerA4: false,
     filesPaneWidth: 250,
     sourcePaneRatio: 0.5,
     outlineDepth: 2,
@@ -115,6 +117,7 @@ export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = 
       | 'allowRemoteResources'
       | 'resolveRemoteCitations'
       | 'viewerJustified'
+      | 'viewerA4'
       | 'outlineShowFigures',
   ) => (typeof value[key] === 'boolean' ? value[key] : defaults[key]);
   const profile = (value.profile && typeof value.profile === 'object' ? value.profile : {}) as Partial<
@@ -135,6 +138,7 @@ export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = 
     viewerFont: oneOf(value.viewerFont, FONTS, defaults.viewerFont),
     viewerFontSize: clampFontSize(value.viewerFontSize, defaults.viewerFontSize),
     viewerJustified: flag('viewerJustified'),
+    viewerA4: flag('viewerA4'),
     viewerWidth:
       value.viewerWidth === 0
         ? 0

@@ -1127,6 +1127,16 @@ button:disabled {
   background: transparent;
   border-radius: 4px;
 }
+.paper-toggle {
+  flex: none;
+  font-size: 12px;
+  font-weight: 700;
+}
+.viewer-scale {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .viewer-option:hover,
 .viewer-option.active {
   color: var(--accent-strong);
@@ -1206,6 +1216,22 @@ button:disabled {
   --comment-lane-width: min(8em, calc(var(--viewer-side-padding) + var(--viewer-side-padding) - 0.47em));
   padding-right: var(--comment-lane-width);
   padding-left: max(0.47em, calc(var(--viewer-side-padding) + var(--viewer-side-padding) - 8em));
+}
+.right-scroll:has(> .preview.paper) {
+  background: var(--app-bg);
+}
+.preview.paper {
+  position: relative;
+  display: flow-root;
+  container-type: inline-size;
+  width: calc(100% - 32px);
+  max-width: 210mm;
+  min-height: 0;
+  margin: 18px auto;
+  padding: 0;
+}
+.right-scroll:has(> .preview.paper.has-comments) {
+  padding-right: min(105px, 20%);
 }
 .visual-editor.justified .visual-block p,
 .visual-editor.justified .visual-block li,
