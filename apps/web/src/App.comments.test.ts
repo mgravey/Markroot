@@ -3,13 +3,17 @@ import { act, createElement } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CommentStore } from '@markroot/comments';
 import { workspacePath } from '@markroot/core';
+import { defaultSettings, loadSettings } from '@markroot/settings';
 import type { MemoryWorkspace } from '@markroot/workspace';
 import { button, changeValue, element, field, mountUi } from '../test/ui-test-utils.js';
 import { App } from './App.js';
 import { Preview } from './components/Preview.js';
 import { SourceEditor } from './components/SourceEditor.js';
+import { deferred } from './hooks/hook-test-utils.js';
+import { ChromeVoiceCommentTranscriber } from './voice-comment.js';
 
 const path = workspacePath('paper.qmd');
+const otherPath = workspacePath('other.qmd');
 const source = '# Intro\n\nFirst paragraph.\n\nSecond paragraph.\n\nThird paragraph.\n';
 let workspace: MemoryWorkspace;
 
@@ -48,7 +52,7 @@ vi.mock('@markroot/workspace', async (original) => {
     FileSystemAccessWorkspace: class extends actual.MemoryWorkspace {
       readonly skippedEntries = new Set<string>();
       constructor() {
-        super({ [path]: source });
+        super({ [path]: source, [otherPath]: source.replace('First', 'Other') });
         workspace = this;
       }
     },
@@ -56,11 +60,12 @@ vi.mock('@markroot/workspace', async (original) => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
-it('auto-focuses the new comment box on selection and auto-validates a non-empty draft when selecting a new section', async () => {
+async function openPaper() {
   vi.useFakeTimers();
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   vi.stubGlobal('showDirectoryPicker', vi.fn());
@@ -72,6 +77,11 @@ it('auto-focuses the new comment box on selection and auto-validates a non-empty
   await flush();
   await click(element(host, 'button[title="paper.qmd"]'));
   await flush();
+  return { host, click, flush };
+}
+
+it('auto-focuses the new comment box on selection and auto-validates a non-empty draft when selecting a new section', async () => {
+  const { host, click, flush } = await openPaper();
 
   const first = { from: source.indexOf('First'), to: source.indexOf('First') + 'First'.length };
   const second = { from: source.indexOf('Second'), to: source.indexOf('Second') + 'Second'.length };
@@ -142,17 +152,7 @@ it('auto-focuses the new comment box on selection and auto-validates a non-empty
 });
 
 it('keeps text typed before any selection and validates it only after a subsequent section is selected', async () => {
-  vi.useFakeTimers();
-  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
-  vi.stubGlobal('showDirectoryPicker', vi.fn());
-
-  const { host } = mountUi(createElement(App));
-  const click = (target: HTMLElement) => act(async () => void target.click());
-  const flush = () => act(async () => void (await vi.advanceTimersByTimeAsync(100)));
-
-  await flush();
-  await click(element(host, 'button[title="paper.qmd"]'));
-  await flush();
+  const { host, click, flush } = await openPaper();
   await click(button(host, 'Comments'));
   await act(async () => void (await import('./panels/CommentsPanel.js')));
   await flush();
@@ -181,4 +181,78 @@ it('keeps text typed before any selection and validates it only after a subseque
   expect(threads[0]!.messages[0]!.body).toBe('Typed before selecting.');
   expect(textarea().value).toBe('');
   expect(document.activeElement).toBe(textarea());
+});
+
+it('keeps an unsent draft with its document when selecting passages in another file', async () => {
+  const { host, click, flush } = await openPaper();
+  await click(button(host, 'Comments'));
+  await act(async () => void (await import('./panels/CommentsPanel.js')));
+  await flush();
+  const textarea = () => field<HTMLTextAreaElement>(host, 'New comment');
+  const select = async (term: string) => {
+    const from = source.indexOf(term);
+    act(() => vi.mocked(Preview).mock.lastCall![0].onSelect({ from, to: from + term.length }));
+    await flush();
+  };
+  await select('First');
+  changeValue(textarea(), 'Only for paper.qmd');
+  await click(element(host, 'button[title="other.qmd"]'));
+  await flush();
+  expect(textarea().value).toBe('');
+  await select('Second');
+  await select('Third');
+  expect(await new CommentStore(workspace).load(otherPath)).toHaveLength(0);
+  changeValue(textarea(), 'Only for other.qmd');
+  await click(element(host, 'button[title="paper.qmd"]'));
+  await flush();
+  expect(textarea().value).toBe('Only for paper.qmd');
+  expect(await new CommentStore(workspace).load(path)).toHaveLength(0);
+});
+
+it('saves the retained editor text after Keep mine even when it started clean', async () => {
+  vi.mocked(loadSettings).mockResolvedValueOnce({ ...defaultSettings(), reloadExternalChanges: false });
+  const { host, click, flush } = await openPaper();
+  await workspace.writeFile(path, 'External edit');
+  await act(async () => void (await vi.advanceTimersByTimeAsync(1100)));
+  await click(button(host, 'Keep mine'));
+  await flush();
+  expect(await workspace.readFile(path)).toBe('External edit');
+  await click(button(host, 'Save'));
+  await flush();
+  expect(await workspace.readFile(path)).toBe(source);
+  expect(host.textContent).toContain('Saved paper.qmd.');
+});
+
+it('cancels a held voice shortcut released before microphone permission arrives', async () => {
+  vi.mocked(loadSettings).mockResolvedValueOnce({ ...defaultSettings(), aiVoiceComments: true });
+  const { host, flush } = await openPaper();
+  const permission = deferred<MediaStream>();
+  const getUserMedia = vi.fn(() => permission.promise);
+  const stop = vi.fn();
+  const start = vi.fn();
+  vi.stubGlobal('AudioContext', undefined);
+  vi.stubGlobal(
+    'MediaRecorder',
+    class {
+      start = start;
+    },
+  );
+  vi.stubGlobal('navigator', Object.create(navigator, { mediaDevices: { value: { getUserMedia } } }));
+  const transcribe = vi.fn();
+  vi.spyOn(ChromeVoiceCommentTranscriber.prototype, 'prepare').mockResolvedValue({ transcribe, destroy: vi.fn() });
+  const press = (type: string) =>
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent(type, { altKey: true, key: 'v', code: 'KeyV' }));
+    });
+  press('keydown');
+  await act(async () => void (await import('./panels/CommentsPanel.js')));
+  await act(async () => void (await vi.advanceTimersByTimeAsync(550)));
+  expect(getUserMedia).toHaveBeenCalledOnce();
+  press('keyup');
+  permission.resolve({ getTracks: () => [{ stop }] } as unknown as MediaStream);
+  await flush();
+  expect(stop).toHaveBeenCalledOnce();
+  expect(start).not.toHaveBeenCalled();
+  expect(transcribe).not.toHaveBeenCalled();
+  expect(host.textContent).toContain('Dictate');
 });

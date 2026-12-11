@@ -104,7 +104,7 @@ The outline button in the workspace header opens a panel over the file tree, pre
 While a document is open, Markroot checks its file once a second (and when the window regains focus or becomes visible) for changes made by other programs, such as AI writing tools, editors or `git checkout`. Only file metadata is read until the version (`mtime:size`) changes.
 
 - With no unsaved edits, the new text is applied in place as one minimal `external` edit: the editor keeps its cursor and scroll position, the rendered view updates, and the History tree records **Changed outside Markroot**, so Undo returns to the previous text.
-- With unsaved edits, nothing is overwritten. A banner offers **Load disk version** (the unsaved text stays reachable through Undo and History) or **Keep mine** (the next save replaces the disk version).
+- With unsaved edits, nothing is overwritten. A banner offers **Load disk version** (the unsaved text stays reachable through Undo and History) or **Keep mine**. Keeping the editor text marks it as unsaved even when the editor was previously clean. The next save, including autosave if enabled, checks the disk version before replacing it.
 - Settings → **Reload the open file when another app changes it** (on by default). When it is off, every external change shows the banner.
 - Checks pause during branch review, history previews and comment writes. A timestamp-only change is adopted silently. Files that still contain legacy embedded comments are not reloaded automatically; Markroot asks to reopen them.
 
@@ -149,6 +149,10 @@ The `review` tool uses `useReview`'s branch comparison and the same tracked chan
 With the channel active, **Ask AI agent** captures a source or rendered selection, and **Send to AI agent** includes the comment thread ID and its located source range when available. `AgentInbox` writes each request to `.markroot/agent/inbox/<uuid>.json`, using a temporary name and workspace move when available. Channel polls count valid items in `state.inbox` and update the status bar and Settings list. An item that disappears produces a brief pickup notice unless it was withdrawn in the tab. Pending files survive channel reconnects. The shared `inbox` and `inbox_done` tools list and acknowledge requests for file agents and for WebMCP in the active tab.
 
 ## Comments
+
+Unsent comment and reply drafts live in memory for the current tab, keyed by workspace ID and document path. Switching files cancels active dictation and clears the selection. Reopening the file restores the draft text for a new selection. If the browser cannot provide a stable workspace ID, leaving the folder discards that folder's drafts. Reloading the tab clears all unsent drafts.
+
+With voice comments enabled, tap Alt+V (Option+V on Mac) to start or stop recording, or hold the shortcut while speaking. Releasing a hold before microphone access is granted cancels the recording. The browser may still show its permission prompt. Markroot stops any stream that arrives after cancellation.
 
 Comments keep Markdown and QMD source free of application markers. A selection in either the source editor or rendered view creates a thread with an original anchor: document path, commit (when available), SHA-256 of the saved document, character offsets, selected text, and 32 characters of context on each side. The SHA-256 identifies uncommitted saved text too; the Git commit alone is not assumed to contain it.
 

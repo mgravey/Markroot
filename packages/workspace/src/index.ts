@@ -51,6 +51,14 @@ export interface GuardedWorkspace extends ProjectWorkspace {
   ): Promise<WorkspaceStat>;
 }
 
+/** Inspect disk text without making it the new baseline for a guarded write. */
+export async function readTextForComparison(
+  workspace: Pick<ProjectWorkspace, 'readBytes'>,
+  path: WorkspacePath,
+): Promise<string> {
+  return new TextDecoder().decode(await workspace.readBytes(path));
+}
+
 interface MutableNode {
   kind: WorkspaceEntryKind;
   bytes?: Uint8Array;
@@ -258,9 +266,23 @@ export class FileSystemAccessWorkspace implements GuardedWorkspace {
 
   /** Text reads (documents, sidecars) remember a content hash for guarded writes; binary/Git reads do not pay for it. */
   async readFile(path: WorkspacePath, context?: OperationContext): Promise<string> {
+    const candidate = await this.readFileCandidate(path, context);
+    candidate.adopt();
+    return candidate.source;
+  }
+
+  /** A watcher may discard a stale read or wait for the user before accepting its guarded-write baseline. */
+  async readFileCandidate(path: WorkspacePath, context?: OperationContext) {
     const { bytes, file } = await this.read(path, context);
-    this.knownContent.set(path, { version: fileVersion(file), hash: await contentHash(bytes) });
-    return new TextDecoder().decode(bytes);
+    const version = fileVersion(file);
+    const hash = await contentHash(bytes);
+    return {
+      source: new TextDecoder().decode(bytes),
+      version,
+      adopt: () => {
+        this.knownContent.set(path, { version, hash });
+      },
+    };
   }
 
   async readBytes(path: WorkspacePath, context?: OperationContext): Promise<Uint8Array> {

@@ -8,7 +8,9 @@ import { defaultSettings, deletePendingSession } from '@markroot/settings';
 import type { IsomorphicGitRepository } from '@markroot/git';
 import { ChromeCommitMessageGenerator } from '../commit-message.js';
 import { useAiCommit } from './useAiCommit.js';
+import { useComments } from './useComments.js';
 import { useDocumentSave } from './useDocumentSave.js';
+import { useExternalChanges } from './useExternalChanges.js';
 import { deferred, mountHook } from './hook-test-utils.js';
 
 vi.mock('@markroot/settings', async (original) => ({
@@ -48,41 +50,121 @@ async function setup(workspace: GuardedWorkspace = new MemoryWorkspace({ 'a.md':
   return { workspace, session, options, hook, gate, started, write };
 }
 
+async function setupFile() {
+  const disk = { text: 'first edit', lastModified: 1000 };
+  const file = {
+    async getFile() {
+      const bytes = new TextEncoder().encode(disk.text);
+      return { size: bytes.length, lastModified: disk.lastModified, arrayBuffer: async () => bytes.slice().buffer };
+    },
+    async createWritable() {
+      return {
+        write: async (bytes: Uint8Array) => {
+          disk.text = new TextDecoder().decode(bytes);
+        },
+        close: async () => undefined,
+        abort: async () => undefined,
+      };
+    },
+  };
+  const workspace = new FileSystemAccessWorkspace({
+    name: 'test',
+    getFileHandle: async () => file,
+  } as unknown as FileSystemDirectoryHandle);
+  const path = workspacePath('a.md');
+  await workspace.readFile(path); // Establish the real workspace's guarded-write baseline.
+  const { session, options, hook, write } = await setup(workspace);
+  write.mockRestore();
+  session.markSaved(session.snapshot().revision);
+  return { disk, workspace, session, options, hook, path };
+}
+
 describe('document saves', () => {
-  it('preserves the guarded-write baseline after rejecting a clean save with unchanged disk metadata', async () => {
-    let disk = 'first edit';
-    const file = {
-      async getFile() {
-        const bytes = new TextEncoder().encode(disk);
-        return { size: bytes.length, lastModified: 1000, arrayBuffer: async () => bytes.slice().buffer };
-      },
-      async createWritable() {
-        return {
-          write: async (bytes: Uint8Array) => {
-            disk = new TextDecoder().decode(bytes);
-          },
-          close: async () => undefined,
-          abort: async () => undefined,
-        };
-      },
-    };
-    const workspace = new FileSystemAccessWorkspace({
-      name: 'test',
-      getFileHandle: async () => file,
-    } as unknown as FileSystemDirectoryHandle);
-    const path = workspacePath('a.md');
-    await workspace.readFile(path); // Establish the real workspace's guarded-write baseline.
-    const { session, options, hook, write } = await setup(workspace);
-    write.mockRestore();
-    session.markSaved(session.snapshot().revision);
-    disk = 'disk edits'; // Same size and timestamp as the editor's saved source.
+  it.each(['clean save', 'comment', 'agent comment'])(
+    'preserves the guarded-write baseline after a failed %s with unchanged disk metadata',
+    async (action) => {
+      const { disk, workspace, session, options, hook, path } = await setupFile();
+      disk.text = 'disk edits'; // Same size and timestamp as the editor's saved source.
+      try {
+        if (action === 'clean save') {
+          expect(await hook.current()).toBeUndefined();
+        } else {
+          const profile = defaultSettings().profile;
+          const selection = { from: 0, to: 5 };
+          const comments = mountHook(useComments, {
+            workspace,
+            session,
+            snapshot: session.snapshot(),
+            selection,
+            reviewing: false,
+            git: undefined,
+            profile,
+            saveDocument: hook.current,
+            setNotice: vi.fn(),
+            reportError: options.reportError,
+            onCommentsWritten: vi.fn(),
+          });
+          try {
+            await act(async () => {
+              if (action === 'comment') {
+                await comments.current.add({ range: selection, body: 'Check this' });
+                expect(options.reportError).toHaveBeenCalledWith(
+                  expect.objectContaining({ message: expect.stringContaining('changed outside Markroot') }),
+                );
+              } else {
+                await expect(
+                  comments.current.createAgentComment(path, () => selection, 'Check this', profile),
+                ).rejects.toThrow(/changed/);
+              }
+            });
+          } finally {
+            comments.unmount();
+          }
+        }
+        session.replace('my next edit');
+        expect(await hook.current()).toBeUndefined();
+        expect(options.reportError).toHaveBeenCalledWith(expect.objectContaining({ code: 'CONFLICT' }));
+        expect(disk.text).toBe('disk edits');
+      } finally {
+        hook.unmount();
+      }
+    },
+  );
+
+  it.each([true, false])('guards the last accepted disk contents (Keep mine: %s)', async (keepMine) => {
+    const { disk, workspace, session, options, hook } = await setupFile();
+    const watcher = mountHook(useExternalChanges, {
+      workspace,
+      session,
+      fileVersionRef: options.fileVersionRef,
+      fileVersion: options.fileVersionRef.current,
+      setFileVersion: options.setFileVersion,
+      setNotice: options.setNotice,
+      autoReload: false,
+      paused: false,
+    });
     try {
-      expect(await hook.current()).toBeUndefined();
-      session.replace('my next edit');
+      disk.lastModified++;
+      disk.text = 'disk edits';
+      await act(async () => {
+        await watcher.current.checkNow();
+      });
+      expect(watcher.current.conflict?.source).toBe('disk edits');
+      if (keepMine) act(() => watcher.current.keepMine());
+      else {
+        // The intermediate change was never accepted. The file now has its original metadata again.
+        disk.lastModified--;
+        await act(async () => {
+          await watcher.current.checkNow();
+        });
+        session.replace('My edit');
+      }
+      disk.text = 'newer edit';
       expect(await hook.current()).toBeUndefined();
       expect(options.reportError).toHaveBeenCalledWith(expect.objectContaining({ code: 'CONFLICT' }));
-      expect(disk).toBe('disk edits');
+      expect(disk.text).toBe('newer edit');
     } finally {
+      watcher.unmount();
       hook.unmount();
     }
   });

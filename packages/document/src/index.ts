@@ -91,6 +91,14 @@ export class DocumentSession {
     return this.apply({ from: 0, to: this.source.length, insert: source, origin, baseRevision: this.revision });
   }
 
+  /** The user kept the current text over an external change. Publish the unsaved state without a text edit. */
+  markUnsaved(): void {
+    if (this.revision !== this.savedRevision) return;
+    this.revision += 1;
+    const snapshot = this.snapshot();
+    for (const subscriber of this.subscribers) subscriber(snapshot);
+  }
+
   /** Records `revision` as persisted. An older revision (edits arrived during the save) leaves the document dirty. */
   markSaved(revision = this.revision): DocumentSnapshot {
     if (!Number.isInteger(revision) || revision < 0 || revision > this.revision)

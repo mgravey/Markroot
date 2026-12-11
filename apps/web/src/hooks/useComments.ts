@@ -11,7 +11,7 @@ import {
   type CommentThread,
 } from '@markroot/comments';
 import type { IsomorphicGitRepository } from '@markroot/git';
-import type { GuardedWorkspace } from '@markroot/workspace';
+import { readTextForComparison, type GuardedWorkspace } from '@markroot/workspace';
 import { AgentToolError } from '../agent-channel.js';
 import { useEvent } from './useEvent.js';
 
@@ -21,8 +21,15 @@ type CommentOperation = (
   revision: Awaited<ReturnType<typeof commentRevision>>,
 ) => Promise<void>;
 
+interface CommentDraft {
+  body: string;
+  replies: Record<string, string>;
+}
+const emptyDraft: CommentDraft = { body: '', replies: {} };
+
 interface Options {
   readonly workspace: GuardedWorkspace | undefined;
+  readonly workspaceId?: string | undefined;
   readonly session: DocumentSession | undefined;
   readonly snapshot: DocumentSnapshot | undefined;
   readonly selection: SourceRange;
@@ -39,6 +46,7 @@ interface Options {
 /** Sidecar comment threads of the open document, including legacy embedded comments awaiting migration. */
 export function useComments({
   workspace,
+  workspaceId,
   session,
   snapshot,
   selection,
@@ -52,8 +60,21 @@ export function useComments({
 }: Options) {
   const store = useMemo(() => (workspace ? new CommentStore(workspace) : undefined), [workspace]);
   const [threads, setThreads] = useState<readonly CommentThread[]>([]);
-  const [body, setBody] = useState('');
-  const [replies, setReplies] = useState<Record<string, string>>({});
+  // Select the draft during render, so a selection in the new file can never submit the old file's text.
+  const [drafts, setDrafts] = useState(() => new Map<string | undefined, Map<WorkspacePath, CommentDraft>>());
+  const { body, replies } = (session && drafts.get(workspaceId)?.get(session.path)) ?? emptyDraft;
+  function updateDraft(change: (draft: CommentDraft) => CommentDraft) {
+    if (!session) return;
+    setDrafts((previous) => {
+      const folder = new Map(previous.get(workspaceId));
+      const draft = change(folder.get(session.path) ?? emptyDraft);
+      if (draft.body || Object.values(draft.replies).some(Boolean)) folder.set(session.path, draft);
+      else folder.delete(session.path);
+      return new Map(previous).set(workspaceId, folder);
+    });
+  }
+  const setBody = useEvent((body: string) => updateDraft((draft) => ({ ...draft, body })));
+  const setReplies = useEvent((replies: Record<string, string>) => updateDraft((draft) => ({ ...draft, replies })));
   const [activeId, setActiveId] = useState<string>();
   const [busy, setBusy] = useState(false);
   const writeBusy = useRef(false);
@@ -85,6 +106,13 @@ export function useComments({
   );
   const clear = useEvent(() => {
     loadRequest.current += 1;
+    // Without a stable folder ID we cannot safely restore a draft after switching folders.
+    if (!workspaceId)
+      setDrafts((previous) => {
+        const next = new Map(previous);
+        next.delete(undefined);
+        return next;
+      });
     legacy.current = [];
     setThreads([]);
     setActiveId(undefined);
@@ -167,7 +195,7 @@ export function useComments({
           // New anchors and resolutions refer to text that has actually been persisted.
           const current = session.snapshot().dirty ? await saveDocument() : session.snapshot();
           if (!current) return { result: undefined };
-          if ((await workspace.readFile(current.path)) !== current.source)
+          if ((await readTextForComparison(workspace, current.path)) !== current.source)
             throw new Error('The document changed outside Markroot. Reload it before commenting.');
           await operation(store, current, await revisionOf(current.source));
           return { path: current.path, result: undefined };
@@ -189,7 +217,7 @@ export function useComments({
   async function readSaved(path: WorkspacePath): Promise<string> {
     if (!workspace) throw new AgentToolError('not-found', 'No workspace is open.');
     try {
-      return await workspace.readFile(path);
+      return await readTextForComparison(workspace, path);
     } catch (error) {
       if (isMissing(error)) throw new AgentToolError('not-found', `${path} is not in the folder.`);
       throw error;
@@ -270,7 +298,7 @@ export function useComments({
         blockLevel,
       );
       setActiveId(id);
-      setBody((currentBody) => (currentBody === targetBody ? '' : currentBody));
+      updateDraft((draft) => (draft.body === targetBody ? { ...draft, body: '' } : draft));
     });
   });
   const repair = useEvent((id: string) => {
@@ -282,7 +310,7 @@ export function useComments({
     if (!replies[id]?.trim()) return;
     void change(async (commentStore, current) => {
       await commentStore.reply(current.path, id, replies[id]!, profile);
-      setReplies((all) => ({ ...all, [id]: '' }));
+      updateDraft((draft) => ({ ...draft, replies: { ...draft.replies, [id]: '' } }));
     });
   });
   const setStatus = useEvent((id: string, status: 'open' | 'resolved') => {

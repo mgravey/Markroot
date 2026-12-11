@@ -70,6 +70,7 @@ interface ActiveCapture {
   readonly controller: AbortController;
   readonly preparation: Promise<PreparedVoiceCommentTranscriber>;
   readonly selectedText: string;
+  awaitingMicrophone: boolean;
   stream?: MediaStream | undefined;
   recorder?: MediaRecorder | undefined;
   pcm?: PcmCapture | undefined;
@@ -274,6 +275,8 @@ export function useVoiceComment({
   const stopAndTranscribe = useEvent(() => {
     const active = capture.current;
     if (!active || active.stoppedByCancel) return;
+    // A held shortcut can be released before getUserMedia resolves. Discard its eventual stream.
+    if (active.awaitingMicrophone) return cancelVoice();
 
     if (active.pcm) {
       const pcm = active.pcm;
@@ -355,6 +358,7 @@ export function useVoiceComment({
       controller,
       preparation,
       selectedText,
+      awaitingMicrophone: true,
       chunks: [],
       stoppedByCancel: false,
       streamedPartial: false,
@@ -367,6 +371,7 @@ export function useVoiceComment({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
     } catch (error) {
+      if (capture.current !== active || active.stoppedByCancel) return;
       releaseCapture(active, true);
       if (isAbortError(error)) {
         setVoiceState(IDLE_STATE);
@@ -381,6 +386,7 @@ export function useVoiceComment({
       return;
     }
 
+    active.awaitingMicrophone = false;
     active.stream = stream;
 
     if (supportsPcmAudioCapture()) {

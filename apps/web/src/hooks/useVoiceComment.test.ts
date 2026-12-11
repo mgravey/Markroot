@@ -229,6 +229,28 @@ it('reports microphone permission errors and missing browser recording support c
   expect(second.prepared.destroy).toHaveBeenCalledOnce();
 });
 
+it('ignores a late permission rejection after release and a new recording', async () => {
+  const permission = deferred<MediaStream>();
+  const mic = stubMicrophone();
+  mic.request.mockReturnValueOnce(permission.promise);
+  const { hook } = setup();
+  let first!: Promise<void>;
+  act(() => {
+    first = hook.current.startRecording();
+    hook.current.stopAndTranscribe();
+  });
+  expect(hook.current.voiceState.phase).toBe('idle');
+  await act(async () => {
+    await hook.current.startRecording();
+  });
+  await act(async () => {
+    permission.reject(new Error('Delayed refusal'));
+    await first;
+  });
+  expect(hook.current.voiceState.phase).toBe('recording');
+  expect(mic.stop).not.toHaveBeenCalled();
+});
+
 it('cancels recording cleanly without invoking transcription or leaving mic tracks open', async () => {
   const mic = stubMicrophone();
   const { hook, onTranscript, prepared } = setup();

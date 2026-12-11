@@ -159,6 +159,12 @@ describe('useExternalChanges', () => {
     await tick();
     expect(t.session.snapshot().source).toBe('A\n');
     expect(t.hook.current.conflict?.source).toBe('B\n');
+    act(() => t.hook.current.keepMine());
+    expect(t.session.snapshot()).toMatchObject({ source: 'A\n', dirty: true });
+    expect(t.edits).toHaveLength(0);
+    t.write('C\n', 'v3');
+    await tick();
+    expect(t.hook.current.conflict?.source).toBe('C\n');
   });
 
   it('adopts a new version silently when only the timestamp changed', async () => {

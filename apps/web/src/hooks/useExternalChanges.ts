@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { parseComments } from '@markroot/comments';
 import type { WorkspacePath } from '@markroot/core';
 import type { DocumentSession } from '@markroot/document';
+import { readTextForComparison } from '@markroot/workspace';
 
-/** The two workspace calls the watcher needs; `stat` is cheap (file metadata only). */
+/** Only adapters with content-based write guards need to supply a deferred baseline. */
 export interface WatchedWorkspace {
   stat(path: WorkspacePath): Promise<{ readonly version?: string }>;
   readBytes(path: WorkspacePath): Promise<Uint8Array>;
+  readFileCandidate?(path: WorkspacePath): Promise<{ source: string; version: string; adopt(): void }>;
 }
 
 /** The file changed on disk while Markroot had unsaved edits (or automatic reload is off). */
@@ -14,6 +16,10 @@ export interface ExternalConflict {
   readonly path: WorkspacePath;
   readonly version: string;
   readonly source: string;
+}
+
+interface PendingChange extends ExternalConflict {
+  adopt?(): void;
 }
 
 interface Options {
@@ -46,7 +52,7 @@ export function useExternalChanges({
   intervalMs = 1000,
 }: Options) {
   const [conflict, setConflict] = useState<ExternalConflict>();
-  const conflictRef = useRef<ExternalConflict | undefined>(undefined);
+  const conflictRef = useRef<PendingChange | undefined>(undefined);
   const checkRef = useRef<(() => Promise<string | undefined>) | undefined>(undefined);
   const kept = useRef<{ session: DocumentSession; diskVersion: string; loadedVersion: string | undefined }>(undefined);
   /** Versions already reported but not loaded (for example files with legacy embedded comments). */
@@ -54,14 +60,15 @@ export function useExternalChanges({
   const latest = useRef({ setFileVersion, setNotice });
   latest.current = { setFileVersion, setNotice };
 
-  const showConflict = useCallback((next: ExternalConflict | undefined) => {
+  const showConflict = useCallback((next: PendingChange | undefined) => {
     conflictRef.current = next;
-    setConflict(next);
+    setConflict(next && { path: next.path, version: next.version, source: next.source });
   }, []);
 
   const adoptVersion = useCallback(
-    (version: string) => {
-      kept.current = undefined;
+    ({ version, adopt }: PendingChange, retained?: typeof kept.current) => {
+      adopt?.();
+      kept.current = retained;
       fileVersionRef.current = version;
       latest.current.setFileVersion(version);
     },
@@ -69,7 +76,7 @@ export function useExternalChanges({
   );
 
   const applyDisk = useCallback(
-    (target: DocumentSession, next: ExternalConflict) => {
+    (target: DocumentSession, next: PendingChange) => {
       const current = target.snapshot();
       if (current.path !== next.path) return;
       target.apply({
@@ -78,7 +85,7 @@ export function useExternalChanges({
         baseRevision: current.revision,
       });
       target.markSaved();
-      adoptVersion(next.version);
+      adoptVersion(next);
       showConflict(undefined);
     },
     [adoptVersion, showConflict],
@@ -104,13 +111,16 @@ export function useExternalChanges({
         }
         if (version === conflictRef.current?.version) return version;
         if (version === ignored.current) return;
-        const source = new TextDecoder().decode(await workspace.readBytes(path));
+        const next: PendingChange = workspace.readFileCandidate
+          ? { path, ...(await workspace.readFileCandidate(path)) }
+          : { path, version, source: await readTextForComparison(workspace, path) };
         const afterRead = await workspace.stat(path);
-        if (disposed || afterRead.version !== version) return;
+        if (disposed || next.version !== version || afterRead.version !== version) return;
+        const { source } = next;
         const current = session.snapshot();
         // A touch, or our own save landing between the write and its bookkeeping.
         if (source === current.source) {
-          adoptVersion(version);
+          adoptVersion(next);
           showConflict(undefined);
           return version;
         }
@@ -120,7 +130,6 @@ export function useExternalChanges({
           latest.current.setNotice(`${path} changed outside Markroot. Reopen it to load the new version.`);
           return;
         }
-        const next = { path, version, source };
         if (current.dirty || !autoReload) {
           showConflict(next);
           return version;
@@ -179,18 +188,17 @@ export function useExternalChanges({
     const next = conflictRef.current;
     if (!next || !session) return;
     const previous = kept.current;
-    kept.current = {
+    adoptVersion(next, {
       session,
       diskVersion: next.version,
       loadedVersion:
         previous?.session === session && previous.diskVersion === fileVersionRef.current
           ? previous.loadedVersion
           : fileVersionRef.current,
-    };
-    fileVersionRef.current = next.version;
-    latest.current.setFileVersion(next.version);
+    });
+    session.markUnsaved();
     showConflict(undefined);
-  }, [fileVersionRef, session, showConflict]);
+  }, [adoptVersion, fileVersionRef, session, showConflict]);
 
   const checkNow = useCallback(() => checkRef.current?.() ?? Promise.resolve(undefined), []);
   const acknowledged = kept.current;

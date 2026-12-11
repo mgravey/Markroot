@@ -3,7 +3,7 @@ import { commentRevision } from '@markroot/comments';
 import type { DocumentSession, DocumentSnapshot } from '@markroot/document';
 import type { IsomorphicGitRepository } from '@markroot/git';
 import { deletePendingSession } from '@markroot/settings';
-import type { GuardedWorkspace } from '@markroot/workspace';
+import { readTextForComparison, type GuardedWorkspace } from '@markroot/workspace';
 import type { useComments } from './useComments.js';
 import { useEvent } from './useEvent.js';
 
@@ -58,7 +58,7 @@ export function useDocumentSave({
       if (!current.dirty && !migration.length) {
         const stat = await workspace.stat(current.path);
         // Metadata misses same-size external edits. A byte read preserves the guarded-write baseline.
-        const source = new TextDecoder().decode(await workspace.readBytes(current.path));
+        const source = await readTextForComparison(workspace, current.path);
         if (
           context !== documentRequest.current ||
           session !== activeSession.current ||

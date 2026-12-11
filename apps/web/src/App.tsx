@@ -205,11 +205,13 @@ export function App() {
     reportError,
     saveBeforeSwitch: useEvent(() => saveDocument()),
     onDocumentLoading: useEvent(() => {
+      resetCommentSelection();
       documentHistory.flush();
       historyPreview.close();
       resetReview();
     }),
     onFolderReset: useEvent(() => {
+      resetCommentSelection();
       setAgentDraft(undefined);
       documentHistory.flush();
       historyPreview.close();
@@ -325,6 +327,7 @@ export function App() {
     (!trackChangesOpen && (gitBase?.path !== snapshot?.path || gitBase?.source === snapshot?.source));
   const commentState = useComments({
     workspace,
+    workspaceId: workspaceIdRef.current,
     session,
     snapshot,
     selection,
@@ -388,19 +391,14 @@ export function App() {
       setRightMode,
       setPreviewAnchor,
     });
-  const commentsInteractive = inspector === 'comments' && !review && !historyPreview.active;
+  const commentsInteractive = inspector === 'comments' && Boolean(session) && !review && !historyPreview.active;
   const syncCommentDraftOnOpen = useEvent(() => {
     if (commentState.body.trim() && selection.to > selection.from && !commentDraftRange.current) {
       commentDraftRange.current = selection;
     }
   });
   useEffect(() => {
-    if (!commentsInteractive) {
-      setCommentFocusRequest(0);
-      commentDraftRange.current = undefined;
-      return;
-    }
-    syncCommentDraftOnOpen();
+    if (commentsInteractive) syncCommentDraftOnOpen();
   }, [commentsInteractive, syncCommentDraftOnOpen]);
   useEffect(() => {
     commentDraftRange.current = undefined;
@@ -812,12 +810,16 @@ export function App() {
     voiceDraftPrefix.current = commentState.body.trim();
     void startVoiceCommentRaw();
   });
+  // Cancel while callbacks still refer to the outgoing document, including any partial transcript.
+  const resetCommentSelection = useEvent(() => {
+    voiceHoldStart.current = undefined;
+    cancelVoiceComment();
+    commentDraftRange.current = undefined;
+    setCommentFocusRequest(0);
+  });
   useEffect(() => {
-    if (!commentsInteractive) {
-      voiceHoldStart.current = undefined;
-      cancelVoiceComment();
-    }
-  }, [commentsInteractive, cancelVoiceComment]);
+    if (!commentsInteractive) resetCommentSelection();
+  }, [commentsInteractive, resetCommentSelection]);
   const voiceShortcut = useMemo(() => voiceShortcutHint(), []);
   const handleVoiceKeyDown = useEvent((event: KeyboardEvent) => {
     if (!settings.aiVoiceComments || !snapshotRef.current || review || historyPreview.active) return;
@@ -847,11 +849,10 @@ export function App() {
     if (startedAt === undefined) return;
     if (event.code !== 'KeyV' && event.key.toLowerCase() !== 'v' && event.key !== 'Alt') return;
     voiceHoldStart.current = undefined;
-    if (voiceState.phase === 'recording' && Date.now() - startedAt >= 350) {
-      stopVoiceComment();
-    }
+    if (Date.now() - startedAt >= 350) stopVoiceComment();
   });
   const handleVoiceWindowBlur = useEvent(() => {
+    if (voiceHoldStart.current !== undefined) stopVoiceComment();
     voiceHoldStart.current = undefined;
   });
   useEffect(() => {
@@ -1795,7 +1796,7 @@ export function App() {
                       void commentState.add().catch(reportError);
                     }}
                     onNavigate={navigateComment}
-                    busy={commentState.busy || Boolean(review) || historyPreview.active}
+                    busy={commentState.busy || !commentsInteractive}
                     onRepair={commentState.repair}
                     onReply={commentState.reply}
                     onStatus={commentState.setStatus}

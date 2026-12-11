@@ -3,7 +3,7 @@ import { throwIfAborted, type SourceRange, type WorkspacePath } from '@markroot/
 import { documentBlockAt, DocumentSession, type DocumentSnapshot } from '@markroot/document';
 import type { GitCommitSummary, IsomorphicGitRepository } from '@markroot/git';
 import { decideChange, materializeReview, materializeReviewPresentation, type ReviewDraft } from '@markroot/review';
-import type { GuardedWorkspace } from '@markroot/workspace';
+import { readTextForComparison, type GuardedWorkspace } from '@markroot/workspace';
 import { AgentToolError, type AgentReviewOutcome, type AgentReviewState } from '../agent-channel.js';
 import { blockProgress } from '../components/scroll-sync.js';
 import type { EditorTrackChange } from '../editor-track-changes.js';
@@ -287,7 +287,7 @@ export function useReview({
     try {
       if ((await git.fingerprint()) !== review.baseFingerprint)
         throw new Error('Repository state changed after this review started. Reopen the comparison.');
-      if ((await workspace.readFile(snapshot.path)) !== review.base)
+      if ((await readTextForComparison(workspace, snapshot.path)) !== review.base)
         throw new Error('The working file changed after this review started. Reopen the comparison.');
       if (context !== request.current) return;
       requireSaved(getSnapshot());

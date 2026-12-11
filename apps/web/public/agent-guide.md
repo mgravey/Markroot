@@ -362,6 +362,10 @@ Inline R expressions such as `` `r mean(x)` `` are shown as code, not evaluated.
 
 ## 8. Review comments
 
+Unsent comments and replies stay in the person's tab, separate for each workspace and file. They do not appear in
+sidecars or the `threads` tool. If Markroot reports that the saved document changed while adding a comment, check
+the current document state and confirm the intended passage before retrying.
+
 The person's review comments live in `.markroot/comments/`, one folder per thread. They are ordinary files committed
 with Git. When the tab is listening, prefer the `comment`, `reply` and `threads` tools in section 12 so Markroot can
 calculate anchors and update the Comments panel. When the tab is offline, use the sidecar templates below. Malformed

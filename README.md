@@ -24,13 +24,14 @@ The visual identity uses a rooted pilcrow, with a Lottie-ready After Effects sou
 - Persisted drag handles for resizing the file tree and balancing the source and viewer panes
 - Intent-locked pane synchronization that continuously follows whichever pane the user scrolls without feedback loops
 - Git-tracked YAML comment sidecars keep Markdown clean: one directory per thread and one file per reply, with branch-local resolution history, revision-aware anchors, and automatic migration of legacy embedded comments on save; selections and comment cards work in both source and rendered views
+- Unsent comments and replies stay with each file in the current tab. Optional on-device voice comments support tapping Alt+V (Option+V on Mac) to toggle dictation or holding it to speak.
 - Direct-folder local Git status/diff, staging, commits, history, branch create/rename/delete, checkout, inline tracked-change branch review with a bold and directly clickable active revision, stable cross-pane navigation after decisions, automatic next-pending navigation, and immediately rendered per-change or bulk decisions; initial review diffing runs off the UI thread, author attribution fills in asynchronously, and accept/reject updates reuse the existing rendered document
 - Opt-in Conventional Commit suggestions from Chrome's on-device Gemini Nano model after explicit saves, with editable review, large-diff reduction, and guarded one-click local commits
 - Worker-isolated HTML/DOCX export through Pandoc WASM and PDF export through Pandoc-to-Typst plus Typst WASM, with the preview's section, figure, table and equation numbers, resolved `@fig-`/`@tbl-`/`@eq-`/`@sec-` cross-references and chunk figures, including documents and resources stored in nested folders, header-selected DOCX/HTML/Typst templates, and setting-based paragraph justification when no template styling is supplied
 - Download, native Save As, and save-beside-source export targets with visible step-by-step progress and cancellation
 - Recent-project selector with one-click folder switching, browser-local bookmarks, and Ctrl/Cmd+Shift+O
 - Browser-only settings, local author profiles, and IndexedDB crash-recovery drafts
-- Live reload of the open file when another app (for example an AI writing tool) changes it, with Undo and a conflict prompt for unsaved edits
+- Live reload of the open file when another app changes it, with Undo and a conflict prompt. **Keep mine** marks the editor text as unsaved so the next save can replace the disk version you reviewed.
 - Live system/light/dark themes, global save/find shortcuts, folder-scoped async operations, and leased preview image URLs
 - App behavior composed from workspace, save, review, navigation, comment, preview, export, and Git hooks
 - Light and dark themes
@@ -58,7 +59,7 @@ Vitest includes deterministic jsdom tests for serialized saves, document replace
 
 `pnpm check` runs dependency boundaries, Prettier, ESLint, strict TypeScript checks, tests with coverage thresholds, and the production build. Use `pnpm format` to fix formatting, `pnpm lint` for type-aware promise/assertion checks and React hook rules, or `pnpm vitest run --coverage` for the per-file V8 text coverage table and HTML reports in `coverage/`. Workspace boundaries check imports, re-exports, private paths, cycles, and unused `@markroot/*` declarations.
 
-Open the local HTTPS/localhost URL in a Chromium desktop browser (Chrome, Edge, Opera, Vivaldi or Arc). Firefox and Safari lack the required directory picker. Chrome on Android exposes it, but Markroot's full workflow there is unverified. See `AGENTS.md` for the browser support check.
+Open the app over HTTPS or on localhost in a desktop Chromium browser (Chrome, Edge, Opera, Vivaldi or Arc). Firefox and Safari lack the required [directory picker](https://developer.mozilla.org/en-US/docs/Web/API/Window/showDirectoryPicker#browser_compatibility). Chrome on Android exposes it starting with version 132, but Markroot's full workflow there is unverified. See [AGENTS.md](./AGENTS.md) for the browser support check.
 
 AI commit suggestions additionally require the Chrome Prompt API, compatible desktop hardware, an unmetered connection, and at least 22 GB free on the volume containing the Chrome profile. The feature is disabled by default. Selecting it in Settings immediately asks Chrome to create a local session, which triggers Gemini Nano's browser-managed download when needed and reports preparation progress inline. Chrome API rejections are shown as red errors; a slow download is never treated as a failure based only on elapsed time. This browser component download may not appear in the page's DevTools Network panel; inspect `chrome://on-device-internals` for authoritative model status. Only the candidate Git diff is processed by the on-device model, and Markroot does not use a cloud fallback.
 
