@@ -4,7 +4,7 @@ import { engineLabel, routeRequest, scopePath, type OfflineManifest } from './of
 const scope = new URL('https://www.example.com/markroot/');
 const manifest: OfflineManifest = {
   version: 'v1',
-  shell: ['index.html', 'assets/index-abc.js', 'favicon.svg'],
+  shell: ['index.html', 'assets/index-abc.js', 'favicon.svg', 'agent-guide.md', 'llms.txt'],
   engines: [{ url: 'assets/pandoc-abc.wasm', bytes: 10, label: 'Pandoc' }],
 };
 const route = (url: string, init: Partial<{ method: string; mode: RequestMode; prefetch: boolean }> = {}) =>
@@ -15,6 +15,13 @@ it('resolves paths only inside the service-worker scope', () => {
   expect(scopePath(new URL('https://www.example.com/other/a.js'), scope)).toBeUndefined();
   expect(scopePath(new URL('https://cdn.example.com/markroot/a.js'), scope)).toBeUndefined();
 });
+
+it.each(['agent-guide.md', 'llms.txt', 'agent-guide.md?v=2'])(
+  'serves the precached file when navigating to %s',
+  (path) => {
+    expect(route(new URL(path, scope).href, { mode: 'navigate' })).toBe('shell');
+  },
+);
 
 it('routes navigations, shell assets, engines and everything else', () => {
   expect(route('https://www.example.com/markroot/', { mode: 'navigate' })).toBe('navigation');

@@ -26,7 +26,7 @@ change. `apps/web/src/agent-guide.test.ts` renders its examples and must keep pa
 ## Watch item: browser support (re-check periodically)
 
 Markroot needs the File System Access API's directory picker (`window.showDirectoryPicker`, plus writable file handles
-and handle permissions). Checked 2026-12-11. Desktop Chromium browsers ship it (Chrome, Edge, Opera, Vivaldi, Arc;
+and handle permissions). Checked 2026-12-12. Desktop Chromium browsers ship it (Chrome, Edge, Opera, Vivaldi, Arc;
 Brave behind `brave://flags/#file-system-access-api`). Chrome on Android also exposes the picker starting in version 132.
 Markroot's full workflow has yet to be verified on Android. Firefox and Safari only implement the Origin Private File
 System, which cannot open a real user folder.

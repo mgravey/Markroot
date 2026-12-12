@@ -44,9 +44,10 @@ export function routeRequest(
   if (request.method !== 'GET') return 'network';
   const path = scopePath(new URL(request.url), scope);
   if (path === undefined) return 'network';
+  // Direct links to precached files (including the agent guide) are navigations too.
+  if (manifest.shell.includes(path)) return 'shell';
   if (request.mode === 'navigate') return 'navigation';
   if (manifest.engines.some((engine) => engine.url === path)) return request.prefetch ? 'network' : 'engine';
-  if (manifest.shell.includes(path)) return 'shell';
   return 'network';
 }
 

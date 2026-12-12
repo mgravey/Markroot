@@ -88,3 +88,5 @@ Adobe After Effects Auto-Save/
 
 # Local viewer screenshots and Playwright sessions
 /output/playwright/
+# Local service worker test profile
+.markroot-offline-profile/
