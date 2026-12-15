@@ -7,6 +7,9 @@ import sourceSerifUrl from './assets/SourceSerif4-Regular.ttf?url';
 import justifiedReferenceDocxUrl from './assets/JustifiedReference.docx?url';
 import { CROSSREF_FILTER, CROSSREF_FILTER_FILE } from './crossref-filter.js';
 
+// The paper preview uses the same font metrics as the PDF compiler.
+export { sourceSerifUrl };
+
 type TypstSnippetInstance = InstanceType<typeof import('@myriaddreamin/typst.ts/contrib/snippet').TypstSnippet>;
 /** Lazily configured local Typst compiler; cleared when initialization fails so a later export can retry. */
 let typstCompiler: Promise<TypstSnippetInstance> | undefined;

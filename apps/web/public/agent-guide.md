@@ -92,6 +92,11 @@ Rules:
 
 ### Export settings
 
+PDF export defaults to A4 paper with 20 mm margins and 12 pt Source Serif 4. Override individual defaults with
+top-level YAML keys such as `papersize: us-letter`, `margin: {x: 25mm, y: 25mm}`, `mainfont: Libertinus Serif` or
+`fontsize: 11pt`. A custom Typst template controls its own layout. A4 preview size, spacing, zoom and line numbers
+are display preferences and do not change the PDF or Word file.
+
 Markroot reads these keys when the referenced local file exists:
 
 ```yaml

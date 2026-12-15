@@ -121,11 +121,57 @@ export const SettingsPanel = memo(function SettingsPanel({
             }
           />
         </label>
+        <label className="field">
+          <span>A4 font size (pt)</span>
+          <select
+            value={settings.viewerA4FontSize}
+            onChange={(event) => onChange({ ...settings, viewerA4FontSize: Number(event.target.value) })}
+          >
+            {Array.from({ length: 33 }, (_, index) => 8 + index / 2).map((size) => (
+              <option key={size} value={size}>
+                {size} pt
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
       <p className="microcopy">
-        Sizes scale each writing surface proportionally, including spacing and padding. They are display-only and never
-        change exported document typography.
+        A4 uses 12 pt by default. Choose a smaller size to fit more text or use − and + to zoom the whole page. Viewer
+        size applies to continuous and Visual views. These settings do not change exports.
       </p>
+      <div className="field viewer-width-field">
+        <label htmlFor="viewer-spacing">Viewer line spacing</label>
+        <div>
+          <input
+            id="viewer-spacing"
+            type="range"
+            min="1"
+            max="2.5"
+            step="0.01"
+            value={settings.viewerLineHeight || (settings.viewerA4 ? 1.32 : 1.72)}
+            onChange={(event) => onChange({ ...settings, viewerLineHeight: Number(event.target.value) })}
+          />
+          <output htmlFor="viewer-spacing">
+            {settings.viewerLineHeight ? settings.viewerLineHeight.toFixed(2) : 'Auto'}
+          </output>
+          <button
+            type="button"
+            aria-label="Reset viewer line spacing"
+            disabled={!settings.viewerLineHeight}
+            onClick={() => onChange({ ...settings, viewerLineHeight: 0 })}
+          >
+            Reset
+          </button>
+        </div>
+      </div>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={settings.viewerA4LineNumbers}
+          onChange={(event) => onChange({ ...settings, viewerA4LineNumbers: event.target.checked })}
+        />
+        <span>Show line numbers in A4 view</span>
+      </label>
       <label className="check">
         <input
           type="checkbox"
@@ -151,6 +197,7 @@ export const SettingsPanel = memo(function SettingsPanel({
           <output htmlFor="viewer-width">{settings.viewerWidth === 0 ? 'Fit' : `${settings.viewerWidth}%`}</output>
           <button
             type="button"
+            aria-label="Reset rendered width"
             disabled={settings.viewerWidth === 100}
             onClick={() => onChange({ ...settings, viewerWidth: 100 })}
           >

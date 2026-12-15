@@ -114,11 +114,23 @@ export function normalizeFrontmatterForPandoc(
   options: TitleBlockOptions = {},
 ): string {
   const frontmatter = findFrontmatter(source);
-  if (!frontmatter) return source;
-  const document = parseDocument(frontmatter.yaml);
+  if (!frontmatter && format !== 'typst') return source;
+  const document = parseDocument(frontmatter?.yaml ?? '{}');
   if (document.errors.length) return source;
   const meta = record(document.toJS());
   if (!meta) return source;
+  if (format === 'typst') {
+    // Pandoc's built-in Typst template otherwise uses Letter and Libertinus.
+    const defaults = {
+      papersize: 'a4',
+      margin: { x: '20mm', y: '20mm' },
+      mainfont: 'Source Serif 4',
+      fontsize: '12pt',
+    };
+    for (const [key, value] of Object.entries(defaults)) {
+      if (!document.has(key)) document.set(key, value);
+    }
+  }
   const block = readTitleBlock(meta, options);
   if (block.authors.length) {
     document.set(
@@ -141,7 +153,8 @@ export function normalizeFrontmatterForPandoc(
   }
   const newline = source.includes('\r\n') ? '\r\n' : '\n';
   const yaml = String(document).replace(/\n/g, newline);
-  return `---${newline}${yaml}---${newline}${source.slice(frontmatter.to)}`;
+  const body = frontmatter ? source.slice(frontmatter.to) : newline + source;
+  return `---${newline}${yaml}---${newline}${body}`;
 }
 
 /**

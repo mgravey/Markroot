@@ -18,6 +18,7 @@ interface Props {
   scrollAlignment: 'center' | 'reveal';
   fontFamily: ViewerFont;
   fontSize: number;
+  lineHeight?: number;
   justified: boolean;
   onApply(block: DocumentBlock, replacement: string): void;
   onNavigate(blockId: string, sourceOffset?: number): void;
@@ -32,6 +33,7 @@ export function VisualEditor({
   scrollAlignment,
   fontFamily,
   fontSize,
+  lineHeight,
   justified,
   onApply,
   onNavigate,
@@ -110,7 +112,13 @@ export function VisualEditor({
       className={`visual-editor ${justified ? 'justified' : ''}`}
       ref={host}
       aria-label="Visual Markdown editor"
-      style={{ '--viewer-font': fontStack(fontFamily), '--viewer-size': `${fontSize}px` } as CSSProperties}
+      style={
+        {
+          lineHeight: lineHeight || undefined,
+          '--viewer-font': fontStack(fontFamily),
+          '--viewer-size': `${fontSize}px`,
+        } as CSSProperties
+      }
     >
       {snapshot.blocks.map((block) => (
         <VisualBlock

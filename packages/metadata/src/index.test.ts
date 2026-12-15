@@ -195,8 +195,22 @@ describe('Pandoc normalization', () => {
     ]);
   });
 
-  it('leaves documents without front matter, invalid YAML or title fields untouched', () => {
-    expect(normalizeFrontmatterForPandoc('# Only body\n', 'typst')).toBe('# Only body\n');
+  it('defaults the built-in PDF layout and respects explicit overrides', () => {
+    const source = normalizeFrontmatterForPandoc('# Only body\n', 'typst');
+    expect(parseFrontmatter(source)).toEqual({
+      papersize: 'a4',
+      margin: { x: '20mm', y: '20mm' },
+      mainfont: 'Source Serif 4',
+      fontsize: '12pt',
+    });
+    expect(source.endsWith('---\n\n# Only body\n')).toBe(true);
+    const custom =
+      '---\npapersize: us-letter\nmargin: {left: 25mm}\nmainfont: Libertinus Serif\nfontsize: 11pt\n---\nBody';
+    expect(parseFrontmatter(normalizeFrontmatterForPandoc(custom, 'typst'))).toEqual(parseFrontmatter(custom));
+  });
+
+  it('leaves invalid YAML and non-PDF documents without front matter untouched', () => {
+    expect(normalizeFrontmatterForPandoc('# Only body\n', 'docx')).toBe('# Only body\n');
     const invalid = '---\ntitle: [x\n---\nBody';
     expect(normalizeFrontmatterForPandoc(invalid, 'typst')).toBe(invalid);
     const plain = '---\r\ntitle: A\r\ndate: 2026-01-02\r\n---\r\nBody';

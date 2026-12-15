@@ -130,6 +130,8 @@ describe('Preview', () => {
     render({ paper: true });
     const sheets = shadow.querySelector('.paper-sheets')!;
     expect(host.classList.contains('paper')).toBe(true);
+    expect(host.style.lineHeight).toBe('1.32');
+    expect(host.style.getPropertyValue('--viewer-font')).toContain('Markroot Paper Serif');
     expect(sheets.getAttribute('aria-hidden')).toBe('true');
     expect(sheets.childElementCount).toBe(2);
     expect(shadow.querySelector('p')).toBe(paragraph);
@@ -141,6 +143,38 @@ describe('Preview', () => {
     expect(shadow.contains(sheets)).toBe(false);
     unmount();
     expect(observers.size).toBe(0);
+  });
+
+  it('numbers wrapped prose outside the article and retains the selection target on zoom', () => {
+    Object.defineProperty(Range.prototype, 'getClientRects', {
+      configurable: true,
+      value() {
+        return [new DOMRect(10, 10, 20, 16), new DOMRect(30, 11, 30, 15), new DOMRect(10, 36, 60, 16)];
+      },
+    });
+    const { host, shadow, render } = mount({
+      paper: true,
+      lineNumbers: true,
+      lineHeight: 2,
+      html: '<p>Text</p><figure><p>Caption</p></figure>',
+    });
+    vi.advanceTimersByTime(20);
+    const article = shadow.querySelector('article');
+    const gutter = shadow.querySelector('.paper-lines')!;
+    expect(gutter.getAttribute('aria-hidden')).toBe('true');
+    expect(gutter.textContent).toBe('12');
+    expect(article?.textContent).toBe('TextCaption');
+    expect(host.style.lineHeight).toBe('2');
+    render({ paperZoom: 150 });
+    expect(host.style.getPropertyValue('--paper-zoom')).toBe('1.5');
+    expect(host.style.getPropertyValue('--viewer-size')).toBe('16pt');
+    expect(shadow.querySelector('article')).toBe(article);
+    render({ fontSize: 14 });
+    expect(host.style.getPropertyValue('--paper-zoom')).toBe('1.5');
+    expect(host.style.getPropertyValue('--viewer-size')).toBe('14pt');
+    expect(shadow.contains(gutter)).toBe(false);
+    render({ paper: false });
+    expect(shadow.querySelector('.paper-lines')).toBeNull();
   });
 
   it('keeps the paper background when search replaces the article without column support', () => {

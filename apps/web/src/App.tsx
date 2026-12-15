@@ -1134,6 +1134,7 @@ export function App() {
                   scrollAlignment={position.alignment}
                   fontFamily={settings.viewerFont}
                   fontSize={settings.viewerFontSize}
+                  lineHeight={settings.viewerLineHeight}
                   justified={settings.viewerJustified}
                   onApply={applyVisualBlock}
                   onNavigate={navigateFromRight}
@@ -1157,9 +1158,12 @@ export function App() {
                 anchorTarget={renderedSnapshot === previewSnapshot ? previewAnchor : undefined}
                 allowRemoteResources={settings.allowRemoteResources}
                 fontFamily={settings.viewerFont}
-                fontSize={settings.viewerFontSize}
+                fontSize={settings.viewerA4 ? settings.viewerA4FontSize : settings.viewerFontSize}
+                lineHeight={settings.viewerLineHeight}
                 justified={settings.viewerJustified}
                 paper={settings.viewerA4}
+                paperZoom={settings.viewerA4Zoom}
+                lineNumbers={settings.viewerA4LineNumbers}
                 trackChangesBaseHtml={trackedChangesVisible ? renderedBaseHtml : undefined}
                 activeTrackChange={activeTrackChange}
                 reviewChanges={renderedReviewChanges}
@@ -1250,9 +1254,35 @@ export function App() {
           Ask AI agent
         </button>
       )}
-      <span className="viewer-scale">
-        {Math.round((settings.viewerFontSize / 17) * 100)}% view · {rendered?.engine ?? 'source model'}
-      </span>
+      {settings.viewerA4 && (rightMode === 'preview' || review || historyPreview.active) ? (
+        <div className="segmented paper-zoom" role="group" aria-label="A4 zoom">
+          <button
+            aria-label="Zoom out"
+            disabled={settings.viewerA4Zoom <= 50}
+            onClick={() => updateSettings({ ...settings, viewerA4Zoom: settings.viewerA4Zoom - 10 })}
+          >
+            −
+          </button>
+          <button
+            aria-label="Reset A4 zoom"
+            title="Reset A4 zoom to fit the page width"
+            onClick={() => updateSettings({ ...settings, viewerA4Zoom: 100 })}
+          >
+            {settings.viewerA4Zoom}%
+          </button>
+          <button
+            aria-label="Zoom in"
+            disabled={settings.viewerA4Zoom >= 200}
+            onClick={() => updateSettings({ ...settings, viewerA4Zoom: settings.viewerA4Zoom + 10 })}
+          >
+            +
+          </button>
+        </div>
+      ) : (
+        <span className="viewer-scale">
+          {Math.round((settings.viewerFontSize / 17) * 100)}% view · {rendered?.engine ?? 'source model'}
+        </span>
+      )}
       <button
         className="viewer-option"
         onClick={detached ? reattachViewer : detachViewer}

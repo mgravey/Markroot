@@ -1132,6 +1132,17 @@ button:disabled {
   font-size: 12px;
   font-weight: 700;
 }
+.paper-zoom button {
+  padding: 0 5px;
+  font-variant-numeric: tabular-nums;
+}
+.paper-zoom button:hover:not(:disabled) {
+  background: var(--surface-strong);
+}
+.viewer-toolbar {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
 .viewer-scale {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1224,8 +1235,11 @@ button:disabled {
   position: relative;
   display: flow-root;
   container-type: inline-size;
-  width: calc(100% - 32px);
-  max-width: 210mm;
+  width: calc(min(100% - 32px, 210mm) * var(--paper-zoom, 1));
+  max-width: none;
+  overflow-anchor: none;
+  overflow: clip;
+  overflow-clip-margin: 250px;
   min-height: 0;
   margin: 18px auto;
   padding: 0;

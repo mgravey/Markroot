@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { observePaperLines, paperScale } from './paper-lines.js';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import type { ParsedComments } from '@markroot/comments';
 import type { SourceRange } from '@markroot/core';
 import { documentBlockAt, type DocumentBlock } from '@markroot/document';
@@ -38,9 +39,13 @@ interface Props {
   anchorTarget?: Readonly<{ id: string; request: number }> | undefined;
   allowRemoteResources: boolean;
   fontFamily: ViewerFont;
+  /** Points on A4 paper, CSS pixels in continuous view. */
   fontSize: number;
+  lineHeight?: number;
   justified: boolean;
   paper?: boolean;
+  paperZoom?: number;
+  lineNumbers?: boolean;
   trackChangesBaseHtml?: string | undefined;
   activeTrackChange?: Readonly<{ id: string; range: SourceRange; baseText: string }> | undefined;
   reviewChanges?: readonly RenderedReviewChange[] | undefined;
@@ -76,8 +81,11 @@ export function Preview({
   allowRemoteResources,
   fontFamily,
   fontSize,
+  lineHeight,
   justified,
   paper = false,
+  paperZoom = 100,
+  lineNumbers = false,
   trackChangesBaseHtml,
   activeTrackChange,
   reviewChanges,
@@ -184,11 +192,6 @@ export function Preview({
     const warningsKey = warnings.join('\0');
     const animatedSvgsKey = animatedSvgs ? [...animatedSvgs.keys()].join('\0') : '';
 
-    if (isHtmlElement(shadow.host)) {
-      shadow.host.style.setProperty('--viewer-font', fontStack(fontFamily));
-      shadow.host.style.setProperty('--viewer-size', `${fontSize}px`);
-    }
-
     const previous = renderedSections.current;
     const nextSections = !trackChangesBaseHtml && !search ? splitTopLevelSections(html) : undefined;
     if (
@@ -249,7 +252,10 @@ export function Preview({
     else {
       const style = ownerDocument.createElement('style');
       style.textContent = previewStyle;
-      shadow.append(style, article);
+      const layout = ownerDocument.createElement('div');
+      layout.className = 'preview-layout';
+      layout.append(article);
+      shadow.append(style, layout);
     }
 
     if (nextSections) {
@@ -279,7 +285,6 @@ export function Preview({
     regularExpression,
     allowRemoteResources,
     fontFamily,
-    fontSize,
     justified,
     trackChangesBaseHtml,
     reviewChanges,
@@ -288,6 +293,27 @@ export function Preview({
     const shadow = host.current?.shadowRoot;
     if (paper && shadow) return drawPaperSheets(shadow);
   }, [paper]);
+  useEffect(() => {
+    const layout = host.current?.shadowRoot?.querySelector<HTMLElement>('.preview-layout');
+    if (layout && paper && lineNumbers) return observePaperLines(layout);
+  }, [
+    paper,
+    lineNumbers,
+    fontSize,
+    html,
+    lineHeight,
+    fontFamily,
+    justified,
+    search,
+    regularExpression,
+    trackChangesBaseHtml,
+    reviewChanges,
+    reviewDecisions,
+    warnings,
+    animatedSvgs,
+    objectUrls,
+    allowRemoteResources,
+  ]);
   useEffect(() => {
     const hostElement = host.current;
     const shadow = hostElement?.shadowRoot;
@@ -323,14 +349,25 @@ export function Preview({
     const eventWindow = hostElement.ownerDocument.defaultView;
     const ResizeObserverClass = eventWindow?.ResizeObserver;
     const observer = ResizeObserverClass ? new ResizeObserverClass(draw) : undefined;
-    observer?.observe(hostElement);
+    if (!paper) observer?.observe(hostElement);
     return () => {
       unsubscribe();
       observer?.disconnect();
       shadow.querySelector('.paired-caret-layer')?.remove();
       shadow.querySelector('.paired-hover-layer')?.remove();
     };
-  }, [pointerStore, pairedPointerEnabled, html, blocks, fontFamily, fontSize, justified, paper, trackChangesBaseHtml]);
+  }, [
+    pointerStore,
+    pairedPointerEnabled,
+    html,
+    blocks,
+    fontFamily,
+    fontSize,
+    lineHeight,
+    justified,
+    paper,
+    trackChangesBaseHtml,
+  ]);
   useEffect(() => {
     const hostElement = host.current;
     const store = pointerStore;
@@ -405,7 +442,7 @@ export function Preview({
           draw();
         })
       : undefined;
-    observer?.observe(hostElement);
+    if (!paper) observer?.observe(hostElement);
     let cancelled = false;
     void hostElement.ownerDocument.fonts?.ready.then(() => {
       if (!cancelled) draw();
@@ -414,7 +451,18 @@ export function Preview({
       cancelled = true;
       observer?.disconnect();
     };
-  }, [html, comments, blocks, activeCommentId, fontFamily, fontSize, justified, paper, trackChangesBaseHtml]);
+  }, [
+    html,
+    comments,
+    blocks,
+    activeCommentId,
+    fontFamily,
+    fontSize,
+    lineHeight,
+    justified,
+    paper,
+    trackChangesBaseHtml,
+  ]);
   useEffect(() => {
     const target = scrollTarget
       ? host.current?.shadowRoot?.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(scrollTarget)}"]`)
@@ -594,6 +642,17 @@ export function Preview({
     <div
       className={`preview${paper ? ' paper' : ''}${comments?.threads.length ? ' has-comments' : ''}`}
       ref={host}
+      style={
+        {
+          '--paper-zoom': paperZoom / 100,
+          '--viewer-font':
+            paper && fontFamily === 'serif'
+              ? `"Markroot Paper Serif", ${fontStack(fontFamily)}`
+              : fontStack(fontFamily),
+          '--viewer-size': `${fontSize}${paper ? 'pt' : 'px'}`,
+          lineHeight: lineHeight || (paper ? 1.32 : 1.72),
+        } as CSSProperties
+      }
       onPointerMove={(event) => {
         if (!latestPairedPointerEnabled.current || !latestPointerStore.current || event.buttons !== 0) return;
         pendingHover.current = { x: event.clientX, y: event.clientY };
@@ -721,10 +780,23 @@ function drawPaperSheets(shadow: ShadowRoot) {
   const sheets = doc.createElement('div');
   sheets.className = 'paper-sheets';
   sheets.setAttribute('aria-hidden', 'true');
-  shadow.prepend(sheets);
+  const layout = shadow.querySelector<HTMLElement>('.preview-layout')!;
+  const host = shadow.host as HTMLElement;
+  layout.prepend(sheets);
+  let lastScale: number | undefined;
   const draw = () => {
     const article = shadow.querySelector('article');
     if (!article) return;
+    const scale = host.getBoundingClientRect().width / parseFloat(view?.getComputedStyle(layout).width ?? '') || 1;
+    const previousScale = lastScale ?? scale;
+    lastScale = scale;
+    const pane = host.parentElement;
+    const center = pane && pane.scrollTop > 0 ? pane.scrollTop + pane.clientHeight / 2 : 0;
+    layout.style.setProperty('--paper-scale', String(scale));
+    host.style.height = `${layout.getBoundingClientRect().height}px`;
+    if (pane && center && previousScale !== scale) {
+      pane.scrollTo({ top: (center * scale) / previousScale - pane.clientHeight / 2, behavior: 'instant' });
+    }
     const style = view?.getComputedStyle(article);
     const height = parseFloat(style?.getPropertyValue('column-height') ?? '');
     const gap = parseFloat(style?.getPropertyValue('row-gap') ?? '');
@@ -734,27 +806,41 @@ function drawPaperSheets(shadow: ShadowRoot) {
   };
   draw();
   const observer = view?.ResizeObserver ? new view.ResizeObserver(draw) : undefined;
-  observer?.observe(shadow.host);
+  // The host height changes during draw. Observe only its available width to avoid a resize loop.
+  const widthProbe = doc.createElement('div');
+  widthProbe.style.cssText = 'position: absolute; inset: 0 0 auto; height: 0';
+  shadow.prepend(widthProbe);
+  observer?.observe(widthProbe);
+  observer?.observe(layout);
   return () => {
     observer?.disconnect();
+    widthProbe.remove();
     sheets.remove();
+    layout.style.removeProperty('--paper-scale');
+    host.style.removeProperty('height');
   };
 }
 
 const previewStyle = `
   :host { color: var(--ink); }
-  article { position: relative; min-height: 100%; overflow-anchor: none; font-family: var(--viewer-font); font-size: var(--viewer-size); line-height: 1.72; }
-  :host(.paper) {
-    --paper-height: calc(100cqw * 297 / 210);
-    --paper-margin: calc(100cqw * 20 / 210);
+  article { position: relative; min-height: 100%; overflow-anchor: none; font-family: var(--viewer-font); font-size: var(--viewer-size); line-height: inherit; }
+  .preview-layout { display: contents; }
+  :host(.paper) .preview-layout {
+    position: relative;
+    display: flow-root;
+    width: 210mm;
+    font-size: var(--viewer-size);
+    transform-origin: top left;
+    transform: scale(var(--paper-scale, 1));
+    --paper-height: 297mm;
+    --paper-margin: 20mm;
     --paper-body: calc(var(--paper-height) - 2 * var(--paper-margin));
     --paper-gap: 18px;
   }
   :host(.paper) article {
     margin: var(--paper-margin);
     min-height: var(--paper-body);
-    font-size: clamp(.78em, calc(100cqw / 210mm * 1em), 1em);
-    line-height: 1.55;
+    font-size: inherit;
     overflow-wrap: anywhere;
     column-count: 1;
     column-height: var(--paper-body);
@@ -762,11 +848,14 @@ const previewStyle = `
     column-fill: auto;
     row-gap: calc(2 * var(--paper-margin) + var(--paper-gap));
   }
+  :host(.paper) article p { margin-block: .55em; }
   :host(.paper) :is(h1,h2,h3,h4,h5,h6) { break-after: avoid; }
   :host(.paper) section:has(> :is(h1,h2,h3,h4,h5,h6)) { break-after: avoid; }
   :host(.paper) :is(figure, pre, .math-display, .mr-authors, tr) { break-inside: avoid; }
   :host(.paper) :is(pre, .table-scroll) { max-height: calc(var(--paper-body) - 5em); overflow: auto; }
   :host(.paper) img { max-height: calc(var(--paper-body) - 5em); object-fit: contain; }
+  .paper-lines { position: absolute; inset: 0 auto 0 0; width: calc(var(--paper-margin) - 22px); pointer-events: none; user-select: none; color: var(--muted); font: 11px/1 Manrope, sans-serif; font-variant-numeric: tabular-nums; }
+  .paper-lines span { position: absolute; right: 0; transform: translateY(-50%); }
   .paper-sheets { position: absolute; inset: 0; display: grid; grid-auto-rows: 1fr; gap: var(--paper-gap); pointer-events: none; user-select: none; counter-reset: sheet; }
   .paper-sheets > div {
     position: relative;
@@ -1481,6 +1570,7 @@ function drawPreservedSelection(shadow: ShadowRoot, blocks: readonly DocumentBlo
   const article = shadow.querySelector<HTMLElement>('article');
   if (!article) return;
   const articleRect = article.getBoundingClientRect();
+  const scale = paperScale(article.parentElement!);
   const layer = article.ownerDocument.createElement('span');
   layer.className = 'preserved-selection-layer';
   layer.setAttribute('aria-hidden', 'true');
@@ -1490,10 +1580,10 @@ function drawPreservedSelection(shadow: ShadowRoot, blocks: readonly DocumentBlo
   for (const rectangle of rectangles) {
     const highlight = article.ownerDocument.createElement('span');
     highlight.className = 'preserved-selection-highlight';
-    highlight.style.left = `${rectangle.left - articleRect.left}px`;
-    highlight.style.top = `${rectangle.top - articleRect.top}px`;
-    highlight.style.width = `${rectangle.width}px`;
-    highlight.style.height = `${rectangle.height}px`;
+    highlight.style.left = `${(rectangle.left - articleRect.left) / scale}px`;
+    highlight.style.top = `${(rectangle.top - articleRect.top) / scale}px`;
+    highlight.style.width = `${rectangle.width / scale}px`;
+    highlight.style.height = `${rectangle.height / scale}px`;
     layer.append(highlight);
   }
   if (layer.childElementCount) article.append(layer);
@@ -1533,6 +1623,7 @@ function drawPairedCaretLayer(
   const article = shadow.querySelector<HTMLElement>('article');
   if (!article || !sourceRange) return;
   const articleRect = article.getBoundingClientRect();
+  const scale = paperScale(article.parentElement!);
   const ownerDocument = article.ownerDocument;
   const layer = ownerDocument.createElement('span');
   layer.className = 'paired-caret-layer';
@@ -1543,10 +1634,10 @@ function drawPairedCaretLayer(
     for (const rect of rects) {
       const mark = ownerDocument.createElement('span');
       mark.className = 'paired-selection-highlight';
-      mark.style.left = `${rect.left - articleRect.left}px`;
-      mark.style.top = `${rect.top - articleRect.top}px`;
-      mark.style.width = `${rect.width}px`;
-      mark.style.height = `${rect.height}px`;
+      mark.style.left = `${(rect.left - articleRect.left) / scale}px`;
+      mark.style.top = `${(rect.top - articleRect.top) / scale}px`;
+      mark.style.width = `${rect.width / scale}px`;
+      mark.style.height = `${rect.height / scale}px`;
       layer.append(mark);
     }
   } else {
@@ -1555,17 +1646,17 @@ function drawPairedCaretLayer(
       for (const wordRect of point.wordRects) {
         const tint = ownerDocument.createElement('span');
         tint.className = 'paired-caret-word';
-        tint.style.left = `${wordRect.left - articleRect.left}px`;
-        tint.style.top = `${wordRect.top - articleRect.top}px`;
-        tint.style.width = `${wordRect.width}px`;
-        tint.style.height = `${wordRect.height}px`;
+        tint.style.left = `${(wordRect.left - articleRect.left) / scale}px`;
+        tint.style.top = `${(wordRect.top - articleRect.top) / scale}px`;
+        tint.style.width = `${wordRect.width / scale}px`;
+        tint.style.height = `${wordRect.height / scale}px`;
         layer.append(tint);
       }
       const bar = ownerDocument.createElement('span');
       bar.className = 'paired-caret-bar';
-      bar.style.left = `${point.caretRect.left - articleRect.left}px`;
-      bar.style.top = `${point.caretRect.top - articleRect.top}px`;
-      bar.style.height = `${Math.max(14, point.caretRect.height)}px`;
+      bar.style.left = `${(point.caretRect.left - articleRect.left) / scale}px`;
+      bar.style.top = `${(point.caretRect.top - articleRect.top) / scale}px`;
+      bar.style.height = `${Math.max(14, point.caretRect.height / scale)}px`;
       layer.append(bar);
     }
   }
@@ -1623,19 +1714,20 @@ function drawPairedHoverLayer(
   }
 
   const articleRect = article.getBoundingClientRect();
+  const scale = paperScale(article.parentElement!);
   for (const rect of point.wordRects) {
     const highlight = ownerDocument.createElement('span');
     highlight.className = 'paired-hover-highlight';
-    highlight.style.left = `${rect.left - articleRect.left}px`;
-    highlight.style.top = `${rect.top - articleRect.top}px`;
-    highlight.style.width = `${rect.width}px`;
-    highlight.style.height = `${rect.height}px`;
+    highlight.style.left = `${(rect.left - articleRect.left) / scale}px`;
+    highlight.style.top = `${(rect.top - articleRect.top) / scale}px`;
+    highlight.style.width = `${rect.width / scale}px`;
+    highlight.style.height = `${rect.height / scale}px`;
     layer.insertBefore(highlight, pointer);
   }
 
-  const x = Math.round(point.caretRect.left - articleRect.left);
-  const y = Math.round(point.caretRect.top - articleRect.top);
-  const height = Math.max(14, Math.round(point.caretRect.height));
+  const x = Math.round((point.caretRect.left - articleRect.left) / scale);
+  const y = Math.round((point.caretRect.top - articleRect.top) / scale);
+  const height = Math.max(14, Math.round(point.caretRect.height / scale));
   pointer.style.setProperty('--pointer-x', `${x}px`);
   pointer.style.setProperty('--pointer-y', `${y}px`);
   pointer.style.setProperty('--pointer-h', `${height}px`);
@@ -1770,6 +1862,7 @@ function drawCommentGutter(
   if (!comments?.threads.length) return;
   const baseHeight = article.scrollHeight;
   const articleRect = article.getBoundingClientRect();
+  const scale = paperScale(article.parentElement!);
   const gutter = article.ownerDocument.createElement('aside');
   gutter.className = 'comment-gutter';
   gutter.setAttribute('aria-label', 'Document comments');
@@ -1788,10 +1881,10 @@ function drawCommentGutter(
       const highlight = article.ownerDocument.createElement('span');
       highlight.className = `comment-highlight${thread.id === activeCommentId ? ' active' : ''}`;
       highlight.dataset.commentId = thread.id;
-      highlight.style.left = `${rectangle.left - articleRect.left}px`;
-      highlight.style.top = `${rectangle.top - articleRect.top}px`;
-      highlight.style.width = `${rectangle.width}px`;
-      highlight.style.height = `${rectangle.height}px`;
+      highlight.style.left = `${(rectangle.left - articleRect.left) / scale}px`;
+      highlight.style.top = `${(rectangle.top - articleRect.top) / scale}px`;
+      highlight.style.width = `${rectangle.width / scale}px`;
+      highlight.style.height = `${rectangle.height / scale}px`;
       gutter.append(highlight);
     }
     const latest = thread.messages.at(-1);

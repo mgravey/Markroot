@@ -178,6 +178,28 @@ describe('settings', () => {
 });
 
 describe('viewer layout settings', () => {
+  it('defaults to automatic spacing and hides line numbers until enabled', () => {
+    expect(normalizeSettings({})).toMatchObject({ viewerLineHeight: 0, viewerA4LineNumbers: false });
+    expect(normalizeSettings({ viewerLineHeight: 1.85, viewerA4LineNumbers: true })).toMatchObject({
+      viewerLineHeight: 1.85,
+      viewerA4LineNumbers: true,
+    });
+    expect(normalizeSettings({ viewerLineHeight: 9 }).viewerLineHeight).toBe(2.5);
+    expect(normalizeSettings({ viewerLineHeight: 'bad' }).viewerLineHeight).toBe(0);
+  });
+
+  it('stores page zoom independently of the viewer font size', () => {
+    expect(normalizeSettings({ viewerFontSize: 14 })).toMatchObject({ viewerA4Zoom: 100, viewerA4FontSize: 12 });
+    expect(normalizeSettings({ viewerA4FontSize: 10.5 }).viewerA4FontSize).toBe(10.5);
+    expect(normalizeSettings({ viewerA4FontSize: 80 }).viewerA4FontSize).toBe(24);
+    expect(normalizeSettings({ viewerFontSize: 14, viewerA4Zoom: 130 })).toMatchObject({
+      viewerFontSize: 14,
+      viewerA4Zoom: 130,
+    });
+    expect(normalizeSettings({ viewerA4Zoom: 300 }).viewerA4Zoom).toBe(200);
+    expect(normalizeSettings({ viewerA4Zoom: 0 }).viewerA4Zoom).toBe(50);
+  });
+
   it('keeps A4 opt-in for existing profiles', () => {
     expect(normalizeSettings({}).viewerA4).toBe(false);
     expect(normalizeSettings({ viewerA4: 'false' }).viewerA4).toBe(false);

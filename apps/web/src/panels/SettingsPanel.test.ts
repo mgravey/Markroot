@@ -72,6 +72,8 @@ it('applies theme, typography, local identity and preference changes', () => {
     ['Source font', 'sans', { sourceFont: 'sans' }],
     ['Viewer font', 'mono', { viewerFont: 'mono' }],
     ['Source size', '8', { sourceFontSize: 12 }],
+    ['Viewer line spacing', '1.85', { viewerLineHeight: 1.85 }],
+    ['A4 font size (pt)', '10.5', { viewerA4FontSize: 10.5 }],
     ['Viewer size', '35', { viewerFontSize: 28 }],
     ['Viewer size', '19.6', { viewerFontSize: 20 }],
     ['Display name', 'Ada', { profile: { ...settings.profile, displayName: 'Ada' } }],
@@ -82,6 +84,7 @@ it('applies theme, typography, local identity and preference changes', () => {
   }
 
   for (const [label, key] of [
+    ['Show line numbers in A4 view', 'viewerA4LineNumbers'],
     ['Justify viewer paragraphs', 'viewerJustified'],
     ['Autosave documents', 'autosave'],
     ['Allow remote preview resources', 'allowRemoteResources'],
@@ -95,7 +98,7 @@ it('supports setting, fitting, and resetting the rendered width', () => {
   const { host, props, settings, render } = setup();
   const width = field<HTMLInputElement>(host, 'Rendered width');
   const fit = field<HTMLInputElement>(host, 'Fit the pane width');
-  const reset = button(host, 'Reset');
+  const reset = host.querySelector<HTMLButtonElement>('[aria-label="Reset rendered width"]')!;
   expect(width.getAttribute('aria-valuetext')).toBe('100% of the default width');
   expect(reset.disabled).toBe(true);
   changeValue(width, '125');
@@ -107,13 +110,13 @@ it('supports setting, fitting, and resetting the rendered width', () => {
   expect(fit.checked).toBe(true);
   expect(width.disabled).toBe(true);
   expect(width.getAttribute('aria-valuetext')).toBe('Fit pane');
-  expect(host.querySelector('output')?.textContent).toBe('Fit');
+  expect(host.querySelector('output[for="viewer-width"]')?.textContent).toBe('Fit');
   click(fit);
   expect(props.onChange).toHaveBeenLastCalledWith({ ...settings, viewerWidth: 100 });
 
   render({ settings: { ...settings, viewerWidth: 125 } });
   expect(width.disabled).toBe(false);
-  expect(host.querySelector('output')?.textContent).toBe('125%');
+  expect(host.querySelector('output[for="viewer-width"]')?.textContent).toBe('125%');
   click(reset);
   expect(props.onChange).toHaveBeenLastCalledWith({ ...settings, viewerWidth: 100 });
 });

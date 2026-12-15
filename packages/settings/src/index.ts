@@ -19,6 +19,10 @@ export interface MarkrootSettings {
   readonly viewerFont: PaneFont;
   readonly viewerFontSize: number;
   readonly viewerJustified: boolean;
+  readonly viewerLineHeight: number;
+  readonly viewerA4LineNumbers: boolean;
+  readonly viewerA4FontSize: number;
+  readonly viewerA4Zoom: number;
   readonly viewerA4: boolean;
   /** Rendered content width as a percentage of the default measure; 0 fits the pane. */
   readonly viewerWidth: number;
@@ -94,6 +98,10 @@ export function defaultSettings(): MarkrootSettings {
     viewerFontSize: 17,
     viewerWidth: 100,
     viewerJustified: false,
+    viewerLineHeight: 0,
+    viewerA4LineNumbers: false,
+    viewerA4FontSize: 12,
+    viewerA4Zoom: 100,
     viewerA4: false,
     filesPaneWidth: 250,
     sourcePaneRatio: 0.5,
@@ -117,6 +125,7 @@ export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = 
       | 'allowRemoteResources'
       | 'resolveRemoteCitations'
       | 'viewerJustified'
+      | 'viewerA4LineNumbers'
       | 'viewerA4'
       | 'outlineShowFigures',
   ) => (typeof value[key] === 'boolean' ? value[key] : defaults[key]);
@@ -138,6 +147,11 @@ export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = 
     viewerFont: oneOf(value.viewerFont, FONTS, defaults.viewerFont),
     viewerFontSize: clampFontSize(value.viewerFontSize, defaults.viewerFontSize),
     viewerJustified: flag('viewerJustified'),
+    viewerLineHeight:
+      value.viewerLineHeight === 0 ? 0 : clampNumber(value.viewerLineHeight, 1, 2.5, defaults.viewerLineHeight),
+    viewerA4LineNumbers: flag('viewerA4LineNumbers'),
+    viewerA4FontSize: Math.round(clampNumber(value.viewerA4FontSize, 8, 24, defaults.viewerA4FontSize) * 2) / 2,
+    viewerA4Zoom: 10 * Math.round(clampNumber(value.viewerA4Zoom, 50, 200, defaults.viewerA4Zoom) / 10),
     viewerA4: flag('viewerA4'),
     viewerWidth:
       value.viewerWidth === 0

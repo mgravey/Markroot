@@ -256,3 +256,16 @@ it('cancels a held voice shortcut released before microphone permission arrives'
   expect(transcribe).not.toHaveBeenCalled();
   expect(host.textContent).toContain('Dictate');
 });
+
+it('zooms only in A4 mode and resets to fit the pane', async () => {
+  const { host, click } = await openPaper();
+  const preview = () => vi.mocked(Preview).mock.lastCall![0];
+  expect(host.querySelector('[aria-label="Zoom in"]')).toBeNull();
+  await click(button(host, 'A4 paper view'));
+  await click(button(host, 'Zoom in'));
+  expect(preview()).toMatchObject({ fontSize: 12, paperZoom: 110 });
+  await click(button(host, 'Reset A4 zoom'));
+  expect(preview()).toMatchObject({ fontSize: 12, paperZoom: 100 });
+  await click(button(host, 'Zoom out'));
+  expect(preview()).toMatchObject({ fontSize: 12, paperZoom: 90 });
+});
