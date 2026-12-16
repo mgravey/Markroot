@@ -753,6 +753,35 @@ describe('Preview', () => {
     expect(themeStyle.textContent).toContain('#f5f5f5');
   });
 
+  it('hides playback when the SVG disables motion and restores it when the preference changes', () => {
+    const preference = Object.assign(new EventTarget(), { matches: true });
+    vi.stubGlobal('matchMedia', () => preference);
+    const url = 'blob:http://localhost/optional-motion';
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg"><style>
+      @media screen and (prefers-reduced-motion: no-preference) { circle { animation: grow 3s both; } }
+      @keyframes grow { from { opacity: 0; } to { opacity: 1; } }
+    </style><circle r="10"/></svg>`;
+    const { shadow, unmount } = mount({
+      html: paragraph(result, `<img src="${url}" alt="Chart">`),
+      objectUrls: [url],
+      animatedSvgs: new Map([[url, svg]]),
+    });
+    const stage = shadow.querySelector('.animated-svg-stage')!.shadowRoot!;
+    const button = shadow.querySelector<HTMLButtonElement>('.animated-svg-control')!;
+    Object.defineProperty(stage, 'getAnimations', { value: () => [] });
+    preference.dispatchEvent(new Event('change'));
+    advance(80);
+    expect(button.style.display).toBe('none');
+    preference.matches = false;
+    preference.dispatchEvent(new Event('change'));
+    advance(80);
+    expect(button.style.display).toBe('');
+    expect(button.getAttribute('aria-label')).toBe('Pause animation');
+    const remove = vi.spyOn(preference, 'removeEventListener');
+    unmount();
+    expect(remove).toHaveBeenCalledWith('change', expect.any(Function));
+  });
+
   it('does not clobber a focused textarea when restoring a finalized rendered selection', () => {
     const textarea = document.createElement('textarea');
     document.body.appendChild(textarea);

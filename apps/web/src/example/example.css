@@ -1,0 +1,100 @@
+/* The example uses the branch-review row until a comparison takes it over. */
+.welcome-actions,
+.example-bar,
+.example-bar button,
+.try-example {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.welcome-actions,
+.example-bar {
+  flex-wrap: wrap;
+}
+.welcome-actions {
+  gap: 10px;
+}
+.try-example,
+.example-bar button {
+  min-height: 34px;
+  padding: 0 14px;
+  font-weight: 600;
+  color: var(--accent-strong);
+  background: var(--surface-strong);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+}
+.try-example:hover,
+.example-bar button:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.example-label {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+.example-bar {
+  grid-area: review;
+  padding: 6px 12px;
+  background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface));
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.example-bar > span {
+  margin-right: auto;
+}
+.example-bar button {
+  min-height: 28px;
+  padding: 0 9px;
+}
+@media (max-width: 680px) {
+  .example-bar > span {
+    width: 100%;
+    text-align: center;
+  }
+  .example-label {
+    padding: 4px;
+    font-size: 11px;
+  }
+}
+
+/* Keep both sides of the demonstration visible on narrow screens. */
+@media (max-width: 1000px) {
+  .with-example .workspace:not(.viewer-detached) {
+    grid-auto-rows: minmax(0, 1fr);
+  }
+  .with-example .workspace:not(.source-hidden) .right-pane {
+    display: grid;
+    border-top: 1px solid var(--line-strong);
+  }
+  .with-example .reviewbar {
+    padding-left: 12px;
+  }
+}
+@media (max-width: 680px) {
+  .with-example .topbar,
+  .with-example .reviewbar-actions {
+    overflow-x: auto;
+  }
+  .with-example .topbar {
+    gap: 4px;
+    padding: 0 4px;
+  }
+  .with-example .top-actions button {
+    width: 28px;
+  }
+  .with-example .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .with-example .viewer-scale {
+    display: none;
+  }
+  .example-bar {
+    gap: 4px;
+    padding: 4px;
+  }
+}

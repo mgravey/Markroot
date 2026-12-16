@@ -22,6 +22,12 @@ Markroot is a pnpm workspace. Every package exposes contracts from its public `s
 
 The selected folder is the only repository source of truth. Folder handles, preferences, author profiles, and transient recovery drafts are stored in IndexedDB. A dirty document is checkpointed after edits and offered for recovery when that same workspace path is reopened; the checkpoint is deleted after a successful save or explicit discard. No repository mirror is maintained. Guarded document writes and browser Git mutations use one Web Lock per selected folder; native Git is still outside that lock, so every browser Git mutation performs a last-moment repository fingerprint check.
 
+## Example project
+
+The welcome screen and `?example` start an isolated session. The files under `apps/web/src/example/project/` are bundled as text in a lazy chunk that the service worker precaches. `createExample` seeds a new `MemoryWorkspace`, creates a comment with the normal YAML sidecar store and commits the files on `main`. A second commit on `suggestions` supplies two edits for branch review. Keep the comment quote and proposed changes in sync with `paper.qmd` when revising the paper.
+
+The example skips folder restore, bookmarks, recovery drafts, persistent undo history and the agent channel. It still uses browser preferences. Review saves edits to memory and applies the proposed differences to that working text if the passages still match. Reset remounts the workspace with a fresh copy. Exit returns to the normal startup flow, including any previously authorized folder. The ZIP includes the working files, saved comments and the active editor text. It omits Git history, unapplied suggestions and unsent drafts.
+
 ## Document model
 
 `DocumentSession` owns one source string and revision. Source and visual editors submit revision-guarded range edits. Untouched source is retained byte-for-byte. The visual pane edits recognized prose blocks and treats raw or unsupported blocks as atomic source-backed nodes.

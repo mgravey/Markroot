@@ -14,7 +14,7 @@ export function unsupportedReason(environment: {
   return environment.isSecureContext ? 'no-directory-picker' : 'insecure-context';
 }
 
-export function UnsupportedBrowser({ reason }: { reason: UnsupportedReason }) {
+export function UnsupportedBrowser({ reason, onExample }: { reason: UnsupportedReason; onExample?(): void }) {
   return (
     <main className="unsupported-browser">
       <BrandMark className="welcome-symbol" />
@@ -28,15 +28,19 @@ export function UnsupportedBrowser({ reason }: { reason: UnsupportedReason }) {
         </>
       ) : (
         <>
-          <h1>Please open Markroot in Chrome or Edge</h1>
+          <h1>Try Markroot without opening a folder</h1>
           <p>
-            Markroot edits the files in a real folder on your computer using the browser’s folder access API. Try
-            desktop Google Chrome, Microsoft Edge, Opera, Vivaldi or Arc.
+            Edit a sample paper, review suggestions and export a copy here. To work with your own folder, open Markroot
+            in desktop Google Chrome, Microsoft Edge, Opera, Vivaldi or Arc.
           </p>
+          {onExample && (
+            <button className="primary" onClick={onExample}>
+              Try an example
+            </button>
+          )}
           <p className="unsupported-detail">
-            Firefox and Safari do not offer it yet. In Brave it is turned off by default; enable{' '}
-            <code>brave://flags/#file-system-access-api</code>. Markroot does not upload your files, so there is no
-            upload-based fallback.
+            Firefox and Safari do not offer folder access yet. In Brave it is turned off by default. Enable{' '}
+            <code>brave://flags/#file-system-access-api</code> to open a folder.
           </p>
         </>
       )}

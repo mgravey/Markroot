@@ -63,6 +63,9 @@ export function mountAnimatedSvgFigure(
   let currentScheme = options.colorScheme;
   const initialSvg = parseSvgElement(ownerDocument, baseSvg);
   if (!initialSvg) return undefined;
+  const reducedMotion = /prefers-reduced-motion/i.test(baseSvg)
+    ? eventWindow.matchMedia?.('(prefers-reduced-motion: reduce)')
+    : undefined;
 
   const wrapper = ownerDocument.createElement('span');
   wrapper.className = 'animated-svg-figure';
@@ -251,6 +254,10 @@ export function mountAnimatedSvgFigure(
           rafId = 0;
           inspect(attempt + 1);
         });
+      } else if (reducedMotion?.matches && !svgEl.querySelector('animate, animateMotion, animateTransform, set')) {
+        // The figure's own media rules turned off all CSS animations. There is nothing to pause or replay.
+        button.style.display = 'none';
+        markFinished();
       }
     };
 
@@ -309,6 +316,7 @@ export function mountAnimatedSvgFigure(
     if (!freshSvg) return;
     currentSvg.replaceWith(freshSvg);
     currentSvg = freshSvg;
+    button.style.removeProperty('display');
     setState('playing');
     watchCompletion(runId, currentSvg);
   };
@@ -330,6 +338,7 @@ export function mountAnimatedSvgFigure(
   updateControlButton(button, ownerDocument, 'playing');
   wrapper.append(stage, button);
   image.replaceWith(wrapper);
+  reducedMotion?.addEventListener('change', reload);
   watchCompletion(runId, currentSvg);
 
   const controller: AnimatedSvgController = {
@@ -341,6 +350,7 @@ export function mountAnimatedSvgFigure(
     },
     destroy() {
       destroyed = true;
+      reducedMotion?.removeEventListener('change', reload);
       runId += 1;
       clearTimers();
       clearAnimationEndListener();

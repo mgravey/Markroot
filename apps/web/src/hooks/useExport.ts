@@ -187,7 +187,7 @@ interface SaveFilePickerOptions {
   types?: readonly { description: string; accept: Record<string, readonly string[]> }[];
 }
 
-function download(blob: Blob, filename: string): void {
+export function download(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;

@@ -4,6 +4,7 @@ Markroot can be distributed with the following independently maintained componen
 
 - Pandoc and `pandoc-wasm`, GPL-2.0-or-later.
 - isomorphic-git, MIT.
+- fflate, MIT.
 - CodeMirror, MIT.
 - KaTeX, MIT.
 - ProseMirror, MIT.

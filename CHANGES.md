@@ -1,5 +1,12 @@
 # Changes
 
+## Interactive example project
+
+- Open **Try an example** or `?example` to edit a sample paper, reply to a comment, review two changes and export without granting folder access.
+- Animate the three cooling curves together in the preview and HTML. Show the complete chart for reduced motion, print, PDF and Word.
+- Download the current project as a ZIP or reset the temporary workspace to the bundled paper.
+- Open the example offline after the app shell is cached, including on hosts serving modules with `Vary: Origin`.
+
 ## Export file names and placed bibliography
 
 - Name downloaded and Save As exports after the document title (else the file name) plus a compact local timestamp, for example `My Paper 20261129-1549.pdf`. Exports written beside the source keep their stable name.

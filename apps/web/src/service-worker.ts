@@ -53,13 +53,13 @@ self.addEventListener('fetch', (event) => {
     manifest,
   );
   if (route === 'network') return;
-  if (route === 'navigation') event.respondWith(fromShell(new Request(absolute('index.html')), request));
-  else if (route === 'shell') event.respondWith(fromShell(request, request));
+  if (route === 'navigation') event.respondWith(fromShell(absolute('index.html'), request));
+  else if (route === 'shell') event.respondWith(fromShell(request.url, request));
   else event.respondWith(engine(event));
 });
 
-/** Cache first, so the app opens instantly and offline; updates arrive through a new service worker version. */
-async function fromShell(key: Request, request: Request): Promise<Response> {
+/** Match the URL used at install. Module requests can carry Origin on hosts serving Vary: Origin. */
+async function fromShell(key: string, request: Request): Promise<Response> {
   const cached = await caches.match(key, { cacheName: shellCache, ignoreSearch: true });
   return cached ?? fetch(request);
 }

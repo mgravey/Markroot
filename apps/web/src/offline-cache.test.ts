@@ -34,6 +34,31 @@ const manifest: OfflineManifest = {
   ],
 };
 
+it('matches precached example modules by their install URL even when the host varies on Origin', async () => {
+  const scope = 'https://example.test/markroot/';
+  const url = new URL('assets/example.js', scope).href;
+  const cached = new Response('example', { headers: { Vary: 'Origin' } });
+  const match = vi.fn(async (key: Request | string) => (key === url ? cached : undefined));
+  const network = vi.fn(async () => {
+    throw new Error('offline');
+  });
+  const worker = new EventTarget();
+  vi.stubGlobal('self', Object.assign(worker, { registration: { scope } }));
+  vi.stubGlobal('__MARKROOT_OFFLINE_MANIFEST__', { ...manifest, shell: ['assets/example.js'] });
+  vi.stubGlobal('caches', { match });
+  vi.stubGlobal('fetch', network);
+  try {
+    await import('./service-worker.js');
+    const request = new Request(url, { headers: { Origin: new URL(scope).origin } });
+    const respondWith = vi.fn<(response: Promise<Response>) => void>();
+    worker.dispatchEvent(Object.assign(new Event('fetch'), { request, respondWith }));
+    await expect(respondWith.mock.calls[0]?.[0]).resolves.toBe(cached);
+    expect(network).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('loads the manifest and reports which engines are stored', async () => {
   const fetcher = vi.fn(async () => Response.json(manifest)) as unknown as typeof fetch;
   expect(await loadOfflineManifest(fetcher)).toEqual(manifest);

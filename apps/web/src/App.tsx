@@ -56,6 +56,8 @@ import { DocumentOutline } from './components/DocumentOutline.js';
 import { PaneResizer } from './components/PaneResizer.js';
 import { PaneErrorBoundary } from './components/PaneErrorBoundary.js';
 import { UnsupportedBrowser, unsupportedReason } from './components/UnsupportedBrowser.js';
+import { ExampleBar } from './example/ExampleBar.js';
+import { projectSuggestions, suggestionBranch } from './example/project.js';
 import { applyUpdate, useOfflineState } from './offline.js';
 import { BrandMark } from './components/BrandMark.js';
 import { blockProgress } from './components/scroll-sync.js';
@@ -127,6 +129,25 @@ type RightMode = 'visual' | 'preview';
 const EMPTY_WARNINGS: readonly string[] = [];
 
 export function App() {
+  // A new component tree gives each example its own editor, drafts, Git state and undo history.
+  const [exampleSession, setExampleSession] = useState(() =>
+    new URLSearchParams(window.location.search).has('example') ? 1 : 0,
+  );
+  const example = exampleSession !== 0;
+  const changeMode = (open: boolean) => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('example');
+    if (open) url.search += url.search ? '&example' : '?example';
+    window.history.replaceState(window.history.state, '', url);
+    setExampleSession(open ? exampleSession + 1 : 0);
+  };
+  const unsupported = unsupportedReason(window);
+  if (unsupported && (!example || unsupported === 'insecure-context'))
+    return <UnsupportedBrowser reason={unsupported} onExample={() => changeMode(true)} />;
+  return <WorkspaceApp key={exampleSession} example={example} changeMode={changeMode} />;
+}
+
+function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(open: boolean): void }) {
   const [settings, setSettings] = useState<MarkrootSettings>(defaultSettings);
   const [rightMode, setRightMode] = useState<RightMode>('preview');
   const [inspector, setInspector] = useState<Inspector>();
@@ -197,6 +218,7 @@ export function App() {
     refreshWorkspace,
     addAgentInstructions,
   } = useWorkspaceDocuments({
+    example,
     comments: () => commentState,
     repository: () => repo,
     settingsRef,
@@ -289,6 +311,7 @@ export function App() {
   });
   const hideInspector = useCallback(() => setInspector(undefined), []);
   const reviewState = useReview({
+    projectChanges: example ? projectSuggestions : undefined,
     git,
     workspace,
     snapshot,
@@ -355,7 +378,7 @@ export function App() {
     commentState,
     documentRequest,
     fileVersionRef,
-    pendingWorkspace: pendingWorkspace(),
+    pendingWorkspace: example ? undefined : pendingWorkspace(),
     setFileVersion,
     setNotice,
     reportError,
@@ -490,7 +513,7 @@ export function App() {
   }, [settings.autosave, snapshot, workspace, fileVersion, commentState.busy, saveDocument, reportError]);
 
   useEffect(() => {
-    if (!snapshot?.dirty || rootName === 'No folder open') return;
+    if (example || !snapshot?.dirty || rootName === 'No folder open') return;
     const timer = window.setTimeout(() => {
       void savePendingSession({
         workspaceName: rootName,
@@ -502,17 +525,19 @@ export function App() {
       }).catch(() => setNotice('Could not keep a browser-local recovery copy of unsaved edits.'));
     }, 500);
     return () => window.clearTimeout(timer);
-  }, [snapshot, rootName, fileVersion, workspaceIdRef]);
+  }, [example, snapshot, rootName, fileVersion, workspaceIdRef]);
 
+  const temporaryChanges =
+    example && (gitStatus.some((entry) => entry.state !== 'unmodified') || repo.history.length > 1);
   useEffect(() => {
-    if (!snapshot?.dirty) return;
+    if (!snapshot?.dirty && !temporaryChanges) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [snapshot?.dirty]);
+  }, [snapshot?.dirty, temporaryChanges]);
 
   const externalChanges = useExternalChanges({
     workspace,
@@ -521,7 +546,7 @@ export function App() {
     fileVersionRef,
     setFileVersion,
     autoReload: settings.reloadExternalChanges,
-    paused: Boolean(review) || historyPreview.active || commentState.busy,
+    paused: example || Boolean(review) || historyPreview.active || commentState.busy,
     setNotice,
   });
 
@@ -654,7 +679,7 @@ export function App() {
       ...agentTools.filter((tool) => agent.active || !tool.requiresAgentChannel),
       agentStateTool(() => ({ ...agentState, inbox: agent.inbox.length })),
     ],
-    Boolean(workspace),
+    Boolean(workspace) && !example,
     workspace,
   );
   const canAskAgent = agent.active && Boolean(snapshot) && !review && !historyPreview.active;
@@ -1307,8 +1332,24 @@ export function App() {
     </div>
   );
 
-  const unsupported = unsupportedReason(window);
-  if (unsupported) return <UnsupportedBrowser reason={unsupported} />;
+  const leaveExample = (reset: boolean) => {
+    if (
+      (reset || snapshot?.dirty || temporaryChanges) &&
+      !window.confirm(
+        `${reset ? 'Reset' : 'Exit'} the example? All changes in this tab will be lost. Download the project first to keep a copy.`,
+      )
+    )
+      return;
+    changeMode(reset);
+  };
+  const reviewExample = async () => {
+    if (!git || !repo.branches.includes(suggestionBranch) || repo.currentBranch === suggestionBranch) {
+      setNotice('Reset the example to restore the original review branches.');
+      return;
+    }
+    if (snapshot?.dirty && !(await saveDocument())) return;
+    if (activeSession.current === session) await reviewState.compare(suggestionBranch);
+  };
 
   const inspectorToggle = (panel: Exclude<Inspector, undefined>, label: string, icon: ReactNode) => (
     <button
@@ -1325,7 +1366,7 @@ export function App() {
   return (
     <>
       <div
-        className={`app ${inspector ? 'with-inspector' : ''}`}
+        className={`app ${inspector ? 'with-inspector' : ''} ${example ? 'with-example' : ''}`}
         style={{ '--files-width': `${settings.filesPaneWidth}px` } as CSSProperties}
       >
         <header className="topbar">
@@ -1333,15 +1374,19 @@ export function App() {
             <BrandMark className="brand-mark" />
             <strong>Markroot</strong>
           </div>
-          <ProjectSwitcher
-            projects={recentProjects}
-            currentId={workspace ? workspaceIdRef.current : undefined}
-            rootName={rootName}
-            onSelect={(project) => void selectProject(project).catch(reportError)}
-            onRemove={(id) => void removeProject(id).catch(reportError)}
-            onRename={(id, name) => void renameProject(id, name).catch(reportError)}
-            onOpen={() => void chooseFolder().catch(reportError)}
-          />
+          {example ? (
+            <strong className="example-label">Example project</strong>
+          ) : (
+            <ProjectSwitcher
+              projects={recentProjects}
+              currentId={workspace ? workspaceIdRef.current : undefined}
+              rootName={rootName}
+              onSelect={(project) => void selectProject(project).catch(reportError)}
+              onRemove={(id) => void removeProject(id).catch(reportError)}
+              onRename={(id, name) => void renameProject(id, name).catch(reportError)}
+              onOpen={() => void chooseFolder().catch(reportError)}
+            />
+          )}
           <div className="document-title">
             <FileCode2 size={16} />
             <span>{snapshot?.path ?? 'Open a Markdown or QMD file'}</span>
@@ -1377,6 +1422,17 @@ export function App() {
           </div>
         </header>
 
+        {example && !review && (
+          <ExampleBar
+            workspace={workspace}
+            snapshot={snapshot}
+            busy={commentState.busy || exports.busy}
+            onReview={() => void reviewExample().catch(reportError)}
+            onReset={() => leaveExample(true)}
+            onExit={() => leaveExample(false)}
+            reportError={reportError}
+          />
+        )}
         {review && reviewState.reviewProgress && (
           <div className="reviewbar" role="region" aria-label="Branch review controls">
             <GitCompare size={15} />
@@ -1600,16 +1656,18 @@ export function App() {
             />
           )}
           {!workspace ? (
-            <div className="empty-files">
-              <div className="folder-illustration">
-                <Files size={28} />
+            example ? null : (
+              <div className="empty-files">
+                <div className="folder-illustration">
+                  <Files size={28} />
+                </div>
+                <h2>Open a working folder</h2>
+                <p>Markroot reads and writes the folder directly. Nothing is uploaded.</p>
+                <button className="primary" onClick={() => void chooseFolder().catch(reportError)}>
+                  Choose folder
+                </button>
               </div>
-              <h2>Open a working folder</h2>
-              <p>Markroot reads and writes the folder directly. Nothing is uploaded.</p>
-              <button className="primary" onClick={() => void chooseFolder().catch(reportError)}>
-                Choose folder
-              </button>
-            </div>
+            )
           ) : (
             <WorkspaceTree
               key={workspaceIdRef.current ?? rootName}
@@ -1643,26 +1701,36 @@ export function App() {
           ref={workspacePane}
           style={{ '--source-width': `${settings.sourcePaneRatio * 100}%` } as CSSProperties}
         >
-          {!presentedSnapshot ? (
+          {!presentedSnapshot && example ? (
+            <div className="welcome" role="status">
+              {notice ? 'Could not open the example. Try resetting it.' : 'Opening example…'}
+            </div>
+          ) : !presentedSnapshot ? (
             <div className="welcome">
               <BrandMark className="welcome-symbol" />
               <h1>Your local writing workspace</h1>
               <p>
-                Choose a folder, then open a Markdown or QMD file. Source, preview, comments, and Git stay together on
-                this device.
+                {workspace
+                  ? 'Choose a Markdown or QMD file from the workspace.'
+                  : 'Open a folder to work on your files, or try an editable paper without granting folder access.'}
               </p>
-              {!workspace && (
-                <>
+              <div className="welcome-actions">
+                {!workspace && (
                   <button className="primary" onClick={() => void chooseFolder().catch(reportError)}>
                     Open folder
                   </button>
-                  <RecentProjects
-                    projects={recentProjects}
-                    onSelect={(project) => void selectProject(project).catch(reportError)}
-                    onRemove={(id) => void removeProject(id).catch(reportError)}
-                    onRename={(id, name) => void renameProject(id, name).catch(reportError)}
-                  />
-                </>
+                )}
+                <button className="try-example" onClick={() => changeMode(true)}>
+                  <BookOpen size={16} /> Try an example
+                </button>
+              </div>
+              {!workspace && (
+                <RecentProjects
+                  projects={recentProjects}
+                  onSelect={(project) => void selectProject(project).catch(reportError)}
+                  onRemove={(id) => void removeProject(id).catch(reportError)}
+                  onRename={(id, name) => void renameProject(id, name).catch(reportError)}
+                />
               )}
               <footer className="welcome-footer">
                 <AgentGuideLink />
@@ -1911,7 +1979,7 @@ export function App() {
                     settings={settings}
                     aiModelSetup={aiModelSetup}
                     voiceModelSetup={voiceModelSetup}
-                    agentFolder={workspace ? { name: rootName, id: agentFolderId } : undefined}
+                    agentFolder={workspace && !example ? { name: rootName, id: agentFolderId } : undefined}
                     allowedAgentFolders={agentConsent.folders}
                     onChange={updateSettings}
                     onAiCommitSuggestionsChange={updateAiCommitSuggestions}
@@ -1939,7 +2007,9 @@ export function App() {
             {presentedSnapshot
               ? presentedSnapshot.dirty
                 ? 'Unsaved changes'
-                : 'Saved locally'
+                : example
+                  ? 'Saved in this tab'
+                  : 'Saved locally'
               : 'Local writing workspace'}
           </span>
           <span className="spacer" />

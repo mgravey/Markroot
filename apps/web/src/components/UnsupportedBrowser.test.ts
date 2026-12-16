@@ -16,8 +16,8 @@ it('names the browsers to use', () => {
   const container = document.createElement('div');
   const root = createRoot(container);
   act(() => root.render(createElement(UnsupportedBrowser, { reason: 'no-directory-picker' })));
-  expect(container.querySelector('h1')?.textContent).toBe('Please open Markroot in Chrome or Edge');
-  expect(container.textContent).toContain('Firefox and Safari do not offer it yet');
+  expect(container.textContent).toContain('Google Chrome, Microsoft Edge');
+  expect(container.textContent).toContain('Firefox and Safari do not offer folder access yet');
   act(() => root.render(createElement(UnsupportedBrowser, { reason: 'insecure-context' })));
   expect(container.querySelector('h1')?.textContent).toBe('Markroot needs a secure connection');
   act(() => root.unmount());

@@ -25,6 +25,8 @@ it.each(['agent-guide.md', 'llms.txt', 'agent-guide.md?v=2'])(
 
 it('routes navigations, shell assets, engines and everything else', () => {
   expect(route('https://www.example.com/markroot/', { mode: 'navigate' })).toBe('navigation');
+  expect(route('https://www.example.com/markroot/?example', { mode: 'navigate' })).toBe('navigation');
+  expect(route('https://www.example.com/markroot/index.html?example', { mode: 'navigate' })).toBe('shell');
   expect(route('https://www.example.com/markroot/assets/index-abc.js')).toBe('shell');
   expect(route('https://www.example.com/markroot/assets/index-abc.js?v=2')).toBe('shell');
   expect(route('https://www.example.com/markroot/assets/pandoc-abc.wasm')).toBe('engine');
