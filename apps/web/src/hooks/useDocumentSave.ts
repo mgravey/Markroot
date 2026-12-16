@@ -15,7 +15,7 @@ interface Options {
   commentState: Pick<ReturnType<typeof useComments>, 'legacy' | 'store' | 'adopt'>;
   documentRequest: RefObject<number>;
   fileVersionRef: RefObject<string | undefined>;
-  pendingWorkspace: string | { id: string; name: string };
+  pendingWorkspace: string | { id: string; name: string } | undefined;
   setFileVersion(version: string | undefined): void;
   setNotice(notice: string | undefined): void;
   reportError(error: unknown): void;
@@ -98,7 +98,8 @@ export function useDocumentSave({
       }
       setFileVersion(stat.version);
       session.markSaved(current.revision);
-      if (!session.snapshot().dirty) await deletePendingSession(pendingWorkspace, current.path).catch(() => undefined);
+      if (pendingWorkspace && !session.snapshot().dirty)
+        await deletePendingSession(pendingWorkspace, current.path).catch(() => undefined);
       if (/\.(?:bib|bibtex)$/i.test(current.path)) await onCitationsChanged();
       if (context !== documentRequest.current) return undefined;
       setNotice(brokenNotice ? `Saved ${current.path}. ${brokenNotice}` : `Saved ${current.path}.`);

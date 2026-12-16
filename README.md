@@ -4,6 +4,12 @@
 
 Markroot is a fully static, browser-only Markdown and non-executable Quarto workspace. It opens a real local folder through the File System Access API and keeps document contents on the device.
 
+## Try an example
+
+Select **Try an example** on the welcome screen or open [The sipping window](https://www.mgravey.com/markroot/?example). The paper opens without folder access. Pause or replay the animated cooling chart to compare all three cups at the same moment. Change the title, follow a cross-reference, or select **Review suggestions** to accept or reject two edits. Open `tips.md` for more ideas.
+
+**Save** keeps edits in this tab. Choose **Download project** to keep a ZIP with the current source, bibliography, figure, tips and comments. Unzip it and open the folder to continue working. Resetting, leaving or reloading the example starts it over. For a finished paper, choose **Export** and select PDF, HTML or DOCX.
+
 The visual identity uses a rooted pilcrow, with a Lottie-ready After Effects source and SVG/favicon assets documented in [brand/README.md](./brand/README.md).
 
 ## Current implementation (0.1 technical preview)

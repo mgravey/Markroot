@@ -8,6 +8,7 @@ import {
   deleteBranch,
   getConfig,
   hashBlob,
+  init,
   isIgnored,
   listBranches,
   listFiles,
@@ -30,7 +31,7 @@ import {
 } from 'isomorphic-git';
 import { createTwoFilesPatch } from 'diff';
 import { MarkrootError, workspacePath, type AuthorIdentity, type WorkspacePath } from '@markroot/core';
-import type { ProjectWorkspace, WorkspaceStat } from '@markroot/workspace';
+import type { MemoryWorkspace, ProjectWorkspace, WorkspaceStat } from '@markroot/workspace';
 
 const DIR = '/repo';
 const INDEX_LOCK = workspacePath('.git/index.lock');
@@ -95,6 +96,12 @@ export interface GitRepository {
 }
 
 export class IsomorphicGitRepository implements GitRepository {
+  static async initializeInMemory(workspace: MemoryWorkspace, defaultBranch: string) {
+    const repository = new IsomorphicGitRepository(workspace);
+    await init({ fs: repository.fs, dir: DIR, defaultBranch });
+    return repository;
+  }
+
   private readonly fs: FsClient;
   /** Index modes other than 0o100644, so staging through FSA never drops the executable bit. */
   private modes = new Map<string, number>();

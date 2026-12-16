@@ -1,0 +1,189 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 400" width="720" height="400" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">
+<title id="t">Tea cooling curves for three vessels</title>
+<desc id="d">Illustrative synthetic data. Temperature falls from 90 °C toward a 21 °C room over 60 minutes. The open ceramic mug cools fastest, the double-walled glass is intermediate and the lidded steel tumbler cools slowest. A shaded band marks the 50 to 65 °C sipping window.</desc>
+<style>
+text, tspan { fill: #202124; stroke: #ffffff; stroke-width: 0.65px; paint-order: stroke fill; }
+.axis-line, .tick-line { stroke: #202124; }
+.grid { stroke: #202124; stroke-opacity: 0.12; }
+.neutral-ref { stroke: #5f6368; }
+.muted { fill: #5f6368; }
+.band { fill: #e8a33d; fill-opacity: 0.22; }
+.band-label { fill: #8a5a00; font-weight: 600; }
+.dot, .tracker circle { stroke: #ffffff; stroke-width: 1.2; }
+@media screen and (prefers-color-scheme: dark) {
+  text, tspan { fill: #f5f5f5; stroke: #202124; }
+  .axis-line, .tick-line, .neutral-ref { stroke: #dedede; }
+  .grid { stroke: #dedede; stroke-opacity: 0.16; }
+  .muted { fill: #c4c7c5; }
+  .band { fill-opacity: 0.28; }
+  .band-label { fill: #f2c46d; }
+  .dot, .tracker circle { stroke: #202124; }
+}
+.tracker { opacity: 0; }
+.tracker circle { stroke-width: 2.5; }
+.vessel { font-size: 15px; font-weight: 650; }
+.duration { font-size: 14px; font-variant-numeric: tabular-nums; }
+@media screen and (prefers-reduced-motion: no-preference) {
+  /* Sweep the mask and all three markers along the same 60-minute axis. */
+  .readings { mask: url(#elapsed); }
+  .sweep { animation: elapsed 4.8s linear 1 both; }
+  .tracker { animation: guide 4.8s linear 1 both; }
+  .mug { animation: mug 4.8s linear 1 both; }
+  .glass { animation: glass 4.8s linear 1 both; }
+  .tumbler { animation: tumbler 4.8s linear 1 both; }
+  @keyframes elapsed {
+    from { transform: translateX(58px); }
+    to { transform: translateX(552px); }
+  }
+  @keyframes guide {
+    0%, 96% { opacity: 1; }
+    100% { opacity: 0; }
+  }
+  /* Marker heights sample the fitted curves at six-minute intervals. */
+  @keyframes mug {
+    0% { transform: translateY(47.5px); }
+    10% { transform: translateY(110.7px); }
+    20% { transform: translateY(160.4px); }
+    30% { transform: translateY(199.5px); }
+    40% { transform: translateY(230.3px); }
+    50% { transform: translateY(254.5px); }
+    60% { transform: translateY(273.5px); }
+    70% { transform: translateY(288.5px); }
+    80% { transform: translateY(300.3px); }
+    90% { transform: translateY(309.5px); }
+    100% { transform: translateY(316.8px); }
+  }
+  @keyframes glass {
+    0% { transform: translateY(47.5px); }
+    10% { transform: translateY(88.7px); }
+    20% { transform: translateY(124.2px); }
+    30% { transform: translateY(154.8px); }
+    40% { transform: translateY(181.1px); }
+    50% { transform: translateY(203.8px); }
+    60% { transform: translateY(223.3px); }
+    70% { transform: translateY(240.0px); }
+    80% { transform: translateY(254.5px); }
+    90% { transform: translateY(266.9px); }
+    100% { transform: translateY(277.6px); }
+  }
+  @keyframes tumbler {
+    0% { transform: translateY(47.5px); }
+    10% { transform: translateY(73.0px); }
+    20% { transform: translateY(96.3px); }
+    30% { transform: translateY(117.6px); }
+    40% { transform: translateY(137.0px); }
+    50% { transform: translateY(154.8px); }
+    60% { transform: translateY(171.1px); }
+    70% { transform: translateY(185.9px); }
+    80% { transform: translateY(199.5px); }
+    90% { transform: translateY(211.9px); }
+    100% { transform: translateY(223.3px); }
+  }
+}
+</style>
+<defs>
+  <mask id="elapsed" maskUnits="userSpaceOnUse" x="0" y="0" width="720" height="400">
+    <rect width="720" height="400" fill="white" opacity="0.16"/>
+    <rect class="sweep" x="-715" width="720" height="400" fill="white"/>
+  </mask>
+</defs>
+<rect class="band" x="58.0" y="154.8" width="494" height="64.4"/>
+<line class="grid" x1="58.0" x2="552.0" y1="348.0" y2="348.0"/>
+<text x="48" y="352.5" text-anchor="end">20</text>
+<line class="grid" x1="58.0" x2="552.0" y1="305.1" y2="305.1"/>
+<text x="48" y="309.6" text-anchor="end">30</text>
+<line class="grid" x1="58.0" x2="552.0" y1="262.1" y2="262.1"/>
+<text x="48" y="266.6" text-anchor="end">40</text>
+<line class="grid" x1="58.0" x2="552.0" y1="219.2" y2="219.2"/>
+<text x="48" y="223.7" text-anchor="end">50</text>
+<line class="grid" x1="58.0" x2="552.0" y1="176.3" y2="176.3"/>
+<text x="48" y="180.8" text-anchor="end">60</text>
+<line class="grid" x1="58.0" x2="552.0" y1="133.3" y2="133.3"/>
+<text x="48" y="137.8" text-anchor="end">70</text>
+<line class="grid" x1="58.0" x2="552.0" y1="90.4" y2="90.4"/>
+<text x="48" y="94.9" text-anchor="end">80</text>
+<line class="grid" x1="58.0" x2="552.0" y1="47.5" y2="47.5"/>
+<text x="48" y="52.0" text-anchor="end">90</text>
+<line class="tick-line" x1="58.0" x2="58.0" y1="348.0" y2="353.0"/>
+<text x="58.0" y="368.0" text-anchor="middle">0</text>
+<line class="tick-line" x1="140.3" x2="140.3" y1="348.0" y2="353.0"/>
+<text x="140.3" y="368.0" text-anchor="middle">10</text>
+<line class="tick-line" x1="222.7" x2="222.7" y1="348.0" y2="353.0"/>
+<text x="222.7" y="368.0" text-anchor="middle">20</text>
+<line class="tick-line" x1="305.0" x2="305.0" y1="348.0" y2="353.0"/>
+<text x="305.0" y="368.0" text-anchor="middle">30</text>
+<line class="tick-line" x1="387.3" x2="387.3" y1="348.0" y2="353.0"/>
+<text x="387.3" y="368.0" text-anchor="middle">40</text>
+<line class="tick-line" x1="469.7" x2="469.7" y1="348.0" y2="353.0"/>
+<text x="469.7" y="368.0" text-anchor="middle">50</text>
+<line class="tick-line" x1="552.0" x2="552.0" y1="348.0" y2="353.0"/>
+<text x="552.0" y="368.0" text-anchor="middle">60</text>
+<line class="axis-line" x1="58.0" x2="552.0" y1="348.0" y2="348.0"/>
+<text x="305.0" y="390" text-anchor="middle">Time since pouring (min)</text>
+<text transform="translate(16 187.0) rotate(-90)" text-anchor="middle">Tea temperature (°C)</text>
+<line class="neutral-ref" x1="58.0" x2="552.0" y1="343.7" y2="343.7" stroke-dasharray="5 4"/>
+<text class="muted" x="66.2" y="337.7" font-size="13">Room · 21 °C</text>
+<text class="band-label" x="546.2" y="173" text-anchor="end" font-size="14">Sipping window · 50–65 °C</text>
+<g class="readings">
+<polyline fill="none" stroke="#d9622b" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" points="58.0,47.5 62.1,53.3 66.2,59.1 70.3,64.7 74.5,70.2 78.6,75.7 82.7,81.0 86.8,86.2 90.9,91.3 95.0,96.3 99.2,101.2 103.3,106.0 107.4,110.7 111.5,115.3 115.6,119.8 119.8,124.2 123.9,128.6 128.0,132.9 132.1,137.0 136.2,141.1 140.3,145.1 144.4,149.1 148.6,152.9 152.7,156.7 156.8,160.4 160.9,164.0 165.0,167.6 169.2,171.1 173.3,174.5 177.4,177.8 181.5,181.1 185.6,184.3 189.7,187.5 193.9,190.6 198.0,193.6 202.1,196.6 206.2,199.5 210.3,202.4 214.4,205.2 218.6,207.9 222.7,210.6 226.8,213.2 230.9,215.8 235.0,218.3 239.1,220.8 243.2,223.3 247.4,225.6 251.5,228.0 255.6,230.3 259.7,232.5 263.8,234.7 267.9,236.9 272.1,239.0 276.2,241.1 280.3,243.1 284.4,245.1 288.5,247.0 292.6,249.0 296.8,250.8 300.9,252.7 305.0,254.5 309.1,256.2 313.2,258.0 317.4,259.7 321.5,261.3 325.6,263.0 329.7,264.6 333.8,266.1 337.9,267.7 342.0,269.2 346.2,270.7 350.3,272.1 354.4,273.5 358.5,274.9 362.6,276.3 366.8,277.6 370.9,278.9 375.0,280.2 379.1,281.5 383.2,282.7 387.3,283.9 391.5,285.1 395.6,286.2 399.7,287.4 403.8,288.5 407.9,289.6 412.0,290.7 416.1,291.7 420.3,292.7 424.4,293.7 428.5,294.7 432.6,295.7 436.7,296.7 440.9,297.6 445.0,298.5 449.1,299.4 453.2,300.3 457.3,301.1 461.4,302.0 465.5,302.8 469.7,303.6 473.8,304.4 477.9,305.2 482.0,305.9 486.1,306.7 490.2,307.4 494.4,308.1 498.5,308.9 502.6,309.5 506.7,310.2 510.8,310.9 515.0,311.5 519.1,312.2 523.2,312.8 527.3,313.4 531.4,314.0 535.5,314.6 539.6,315.2 543.8,315.7 547.9,316.3 552.0,316.8"/>
+<circle class="dot" cx="58.0" cy="47.5" r="3.6" fill="#d9622b"/>
+<circle class="dot" cx="99.2" cy="101.6" r="3.6" fill="#d9622b"/>
+<circle class="dot" cx="140.3" cy="144.1" r="3.6" fill="#d9622b"/>
+<circle class="dot" cx="181.5" cy="181.4" r="3.6" fill="#d9622b"/>
+<circle class="dot" cx="222.7" cy="211.5" r="3.6" fill="#d9622b"/>
+<circle class="dot" cx="263.8" cy="236.8" r="3.6" fill="#d9622b"/>
+<circle class="dot" cx="305.0" cy="254.8" r="3.6" fill="#d9622b"/>
+<circle class="dot" cx="346.2" cy="268.1" r="3.6" fill="#d9622b"/>
+<circle class="dot" cx="387.3" cy="283.2" r="3.6" fill="#d9622b"/>
+<circle class="dot" cx="428.5" cy="292.6" r="3.6" fill="#d9622b"/>
+<circle class="dot" cx="469.7" cy="302.9" r="3.6" fill="#d9622b"/>
+<circle class="dot" cx="510.8" cy="310.2" r="3.6" fill="#d9622b"/>
+<circle class="dot" cx="552.0" cy="316.2" r="3.6" fill="#d9622b"/>
+<polyline fill="none" stroke="#1f9e8f" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" points="58.0,47.5 62.1,51.1 66.2,54.8 70.3,58.4 74.5,61.9 78.6,65.4 82.7,68.9 86.8,72.3 90.9,75.7 95.0,79.0 99.2,82.3 103.3,85.5 107.4,88.7 111.5,91.9 115.6,95.0 119.8,98.1 123.9,101.2 128.0,104.2 132.1,107.2 136.2,110.1 140.3,113.0 144.4,115.9 148.6,118.7 152.7,121.5 156.8,124.2 160.9,127.0 165.0,129.7 169.2,132.3 173.3,134.9 177.4,137.5 181.5,140.1 185.6,142.6 189.7,145.1 193.9,147.6 198.0,150.0 202.1,152.4 206.2,154.8 210.3,157.2 214.4,159.5 218.6,161.8 222.7,164.0 226.8,166.3 230.9,168.5 235.0,170.6 239.1,172.8 243.2,174.9 247.4,177.0 251.5,179.1 255.6,181.1 259.7,183.1 263.8,185.1 267.9,187.1 272.1,189.1 276.2,191.0 280.3,192.9 284.4,194.7 288.5,196.6 292.6,198.4 296.8,200.2 300.9,202.0 305.0,203.8 309.1,205.5 313.2,207.2 317.4,208.9 321.5,210.6 325.6,212.3 329.7,213.9 333.8,215.5 337.9,217.1 342.0,218.7 346.2,220.2 350.3,221.7 354.4,223.3 358.5,224.8 362.6,226.2 366.8,227.7 370.9,229.1 375.0,230.6 379.1,232.0 383.2,233.4 387.3,234.7 391.5,236.1 395.6,237.4 399.7,238.7 403.8,240.0 407.9,241.3 412.0,242.6 416.1,243.9 420.3,245.1 424.4,246.3 428.5,247.5 432.6,248.7 436.7,249.9 440.9,251.1 445.0,252.2 449.1,253.4 453.2,254.5 457.3,255.6 461.4,256.7 465.5,257.8 469.7,258.8 473.8,259.9 477.9,260.9 482.0,262.0 486.1,263.0 490.2,264.0 494.4,265.0 498.5,265.9 502.6,266.9 506.7,267.9 510.8,268.8 515.0,269.7 519.1,270.7 523.2,271.6 527.3,272.5 531.4,273.3 535.5,274.2 539.6,275.1 543.8,275.9 547.9,276.8 552.0,277.6"/>
+<circle class="dot" cx="58.0" cy="47.5" r="3.6" fill="#1f9e8f"/>
+<circle class="dot" cx="99.2" cy="85.7" r="3.6" fill="#1f9e8f"/>
+<circle class="dot" cx="140.3" cy="111.0" r="3.6" fill="#1f9e8f"/>
+<circle class="dot" cx="181.5" cy="138.9" r="3.6" fill="#1f9e8f"/>
+<circle class="dot" cx="222.7" cy="163.0" r="3.6" fill="#1f9e8f"/>
+<circle class="dot" cx="263.8" cy="188.7" r="3.6" fill="#1f9e8f"/>
+<circle class="dot" cx="305.0" cy="207.6" r="3.6" fill="#1f9e8f"/>
+<circle class="dot" cx="346.2" cy="222.2" r="3.6" fill="#1f9e8f"/>
+<circle class="dot" cx="387.3" cy="235.9" r="3.6" fill="#1f9e8f"/>
+<circle class="dot" cx="428.5" cy="246.7" r="3.6" fill="#1f9e8f"/>
+<circle class="dot" cx="469.7" cy="259.1" r="3.6" fill="#1f9e8f"/>
+<circle class="dot" cx="510.8" cy="267.7" r="3.6" fill="#1f9e8f"/>
+<circle class="dot" cx="552.0" cy="278.9" r="3.6" fill="#1f9e8f"/>
+<polyline fill="none" stroke="#7a5cd6" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" points="58.0,47.5 62.1,49.7 66.2,51.9 70.3,54.1 74.5,56.2 78.6,58.4 82.7,60.5 86.8,62.6 90.9,64.7 95.0,66.8 99.2,68.9 103.3,70.9 107.4,73.0 111.5,75.0 115.6,77.0 119.8,79.0 123.9,81.0 128.0,82.9 132.1,84.9 136.2,86.8 140.3,88.7 144.4,90.6 148.6,92.5 152.7,94.4 156.8,96.3 160.9,98.1 165.0,100.0 169.2,101.8 173.3,103.6 177.4,105.4 181.5,107.2 185.6,108.9 189.7,110.7 193.9,112.4 198.0,114.1 202.1,115.9 206.2,117.6 210.3,119.3 214.4,120.9 218.6,122.6 222.7,124.2 226.8,125.9 230.9,127.5 235.0,129.1 239.1,130.7 243.2,132.3 247.4,133.9 251.5,135.5 255.6,137.0 259.7,138.6 263.8,140.1 267.9,141.6 272.1,143.1 276.2,144.6 280.3,146.1 284.4,147.6 288.5,149.1 292.6,150.5 296.8,152.0 300.9,153.4 305.0,154.8 309.1,156.2 313.2,157.6 317.4,159.0 321.5,160.4 325.6,161.8 329.7,163.1 333.8,164.5 337.9,165.8 342.0,167.1 346.2,168.5 350.3,169.8 354.4,171.1 358.5,172.4 362.6,173.6 366.8,174.9 370.9,176.2 375.0,177.4 379.1,178.7 383.2,179.9 387.3,181.1 391.5,182.3 395.6,183.5 399.7,184.7 403.8,185.9 407.9,187.1 412.0,188.3 416.1,189.4 420.3,190.6 424.4,191.7 428.5,192.9 432.6,194.0 436.7,195.1 440.9,196.2 445.0,197.3 449.1,198.4 453.2,199.5 457.3,200.6 461.4,201.7 465.5,202.7 469.7,203.8 473.8,204.8 477.9,205.9 482.0,206.9 486.1,207.9 490.2,208.9 494.4,209.9 498.5,210.9 502.6,211.9 506.7,212.9 510.8,213.9 515.0,214.9 519.1,215.8 523.2,216.8 527.3,217.7 531.4,218.7 535.5,219.6 539.6,220.5 543.8,221.4 547.9,222.4 552.0,223.3"/>
+<circle class="dot" cx="58.0" cy="47.5" r="3.6" fill="#7a5cd6"/>
+<circle class="dot" cx="99.2" cy="68.1" r="3.6" fill="#7a5cd6"/>
+<circle class="dot" cx="140.3" cy="87.8" r="3.6" fill="#7a5cd6"/>
+<circle class="dot" cx="181.5" cy="108.4" r="3.6" fill="#7a5cd6"/>
+<circle class="dot" cx="222.7" cy="120.5" r="3.6" fill="#7a5cd6"/>
+<circle class="dot" cx="263.8" cy="138.9" r="3.6" fill="#7a5cd6"/>
+<circle class="dot" cx="305.0" cy="152.2" r="3.6" fill="#7a5cd6"/>
+<circle class="dot" cx="346.2" cy="169.8" r="3.6" fill="#7a5cd6"/>
+<circle class="dot" cx="387.3" cy="182.7" r="3.6" fill="#7a5cd6"/>
+<circle class="dot" cx="428.5" cy="193.4" r="3.6" fill="#7a5cd6"/>
+<circle class="dot" cx="469.7" cy="204.2" r="3.6" fill="#7a5cd6"/>
+<circle class="dot" cx="510.8" cy="212.3" r="3.6" fill="#7a5cd6"/>
+<circle class="dot" cx="552.0" cy="222.6" r="3.6" fill="#7a5cd6"/>
+</g>
+<g class="tracker" aria-hidden="true">
+  <g class="sweep">
+    <path class="neutral-ref" d="M0 39V348" stroke-width="1.5" stroke-dasharray="4 5" opacity=".65"/>
+    <circle class="mug" r="7" fill="#d9622b"/>
+    <circle class="glass" r="7" fill="#1f9e8f"/>
+    <circle class="tumbler" r="7" fill="#7a5cd6"/>
+  </g>
+</g>
+<g class="vessel">
+  <text x="564" y="225"><tspan style="fill:#7a5cd6">●</tspan> Lidded tumbler</text>
+  <text x="564" y="280"><tspan style="fill:#1f9e8f">●</tspan> Double-wall glass</text>
+  <text x="564" y="319"><tspan style="fill:#d9622b">●</tspan> Ceramic mug</text>
+</g>
+<g class="duration">
+  <text class="muted" x="582" y="243">27.8 min in band</text>
+  <text class="muted" x="582" y="298">16.7 min in band</text>
+  <text class="muted" x="582" y="337">10.4 min in band</text>
+</g>
+</svg>

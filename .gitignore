@@ -34,6 +34,10 @@ vite.config.*.timestamp-*
 .DS_Store
 # Local export outputs
 *.markroot-export.tmp
+# Downloaded copies of the bundled example and its standalone animated chart
+/markroot-example.zip
+/markroot-example/
+/tea-cooling.svg
 # Local visual-regression artifacts
 .visual-regression/
 # Local synchronized tracked-changes captures

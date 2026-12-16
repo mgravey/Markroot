@@ -13,6 +13,8 @@ import type { ScrollStore } from './scroll-store.js';
 import { useEvent } from './useEvent.js';
 
 interface Options {
+  /** Optionally reapply a branch diff to a saved working copy before review. */
+  readonly projectChanges?: ((head: string, branch: string, current: string) => string) | undefined;
   readonly git: IsomorphicGitRepository | undefined;
   readonly workspace: GuardedWorkspace | undefined;
   readonly snapshot: DocumentSnapshot | undefined;
@@ -32,6 +34,7 @@ type ReviewTarget = Pick<AgentReviewState, 'id' | 'branch' | 'path'>;
 
 /** Branch comparison as inline tracked changes: diffing and author lookup run in a worker, decisions stay in memory. */
 export function useReview({
+  projectChanges,
   git,
   workspace,
   snapshot,
@@ -169,12 +172,14 @@ export function useReview({
     setAttributionBusy(false);
     setNotice('Computing branch changes…');
     try {
-      const [base, compared, fingerprint] = await Promise.all([
+      const [head, branchSource, fingerprint] = await Promise.all([
         git.readFileAtRef(snapshot.path, 'HEAD'),
         git.readFileAtRef(snapshot.path, ref),
         git.fingerprint(),
       ]);
       throwIfAborted({ signal });
+      const base = projectChanges ? snapshot.source : head;
+      const compared = projectChanges && base !== head ? projectChanges(head, branchSource, base) : branchSource;
       const nextReview = await createReviewDraftInWorker(base, compared, fingerprint, { signal });
       const latest = getSnapshot();
       if (!current() || latest?.path !== snapshot.path) throw cancelledReview();

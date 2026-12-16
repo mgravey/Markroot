@@ -25,6 +25,7 @@ import {
 import type { useComments } from './useComments.js';
 import type { useGitRepository } from './useGitRepository.js';
 import { useEvent } from './useEvent.js';
+import { examplePaper } from '../example/project.js';
 import {
   AGENTS_PATH,
   SKILL_PATH,
@@ -34,6 +35,7 @@ import {
 } from '../agent-instructions.js';
 
 interface Options {
+  example?: boolean;
   comments(): ReturnType<typeof useComments>;
   repository(): ReturnType<typeof useGitRepository>;
   settingsRef: RefObject<MarkrootSettings>;
@@ -54,6 +56,7 @@ interface Options {
 
 /** Owns folder generations, document loads and the live session subscription. */
 export function useWorkspaceDocuments({
+  example = false,
   comments,
   repository,
   settingsRef,
@@ -86,6 +89,25 @@ export function useWorkspaceDocuments({
   const connectFolderEvent = useEvent((handle: FileSystemDirectoryHandle, generation: number) =>
     connectFolder(handle, generation),
   );
+  const connectExample = useEvent(async (superseded: () => boolean) => {
+    const { createExample } = await import('../example/create.js');
+    if (superseded()) return;
+    const { workspace: next, git } = await createExample();
+    const nextEntries = await documentEntries(next);
+    const records = await new LocalCitationProvider(next).index(bibliographies(nextEntries));
+    if (superseded()) return;
+    await repository().connect(git, superseded);
+    if (superseded()) return;
+    setRootName('Example project');
+    setEntries(nextEntries);
+    setCitations(records);
+    setWorkspace(next);
+  });
+  // Wait for the new workspace's comment store and repository to be bound before opening the paper.
+  const openExamplePaper = useEvent(() => openFile(examplePaper));
+  useEffect(() => {
+    if (example && workspace) void openExamplePaper().catch(reportError);
+  }, [example, workspace, openExamplePaper, reportError]);
   const reportProjectError = useEvent((error: unknown, project?: RecentProject) => {
     if (project && (errorName(error) === 'NotFoundError' || errorName(error) === 'NotAllowedError')) {
       setUnavailableProject(project);
@@ -104,8 +126,10 @@ export function useWorkspaceDocuments({
         }
       })
       .catch(() => undefined)
-      .then(() => loadRecentWorkspace())
-      .then(async (handle) => {
+      .then(async () => {
+        if (disposed || folderGeneration.current !== generation) return;
+        if (example) return connectExample(() => disposed || folderGeneration.current !== generation);
+        const handle = await loadRecentWorkspace();
         const projects = await listRecentProjects();
         if (disposed || folderGeneration.current !== generation) return;
         setRecentProjects(projects);
@@ -128,7 +152,7 @@ export function useWorkspaceDocuments({
       documentRequest.current += 1;
       sessionSubscription.current?.();
     };
-  }, [settingsRef, setSettings, connectFolderEvent, reportProjectError]);
+  }, [settingsRef, setSettings, connectFolderEvent, reportProjectError, example, connectExample]);
   function canSwitchFolder(): boolean {
     if (comments().writeBusy.current) {
       setNotice('Wait for the comment to finish saving.');
@@ -296,9 +320,7 @@ export function useWorkspaceDocuments({
       setRootName(project.name);
       setRecentProjects((projects) => [project, ...projects.filter((item) => item.id !== project.id)].slice(0, 12));
     }
-    const bibliographyPaths = nextEntries
-      .filter((entry) => entry.kind === 'file' && /\.(?:bib|bibtex)$/i.test(entry.path))
-      .map((entry) => entry.path);
+    const bibliographyPaths = bibliographies(nextEntries);
     timing('recent projects');
     const records = await new LocalCitationProvider(next).index(bibliographyPaths).catch(() => []);
     timing(`citations (${bibliographyPaths.length} .bib)`);
@@ -338,7 +360,7 @@ export function useWorkspaceDocuments({
     if (current?.dirty) {
       if (!interactive) return;
       if (!window.confirm('Discard unsaved edits and open another file?')) return;
-      await deletePendingSession(pendingWorkspace(), current.path).catch(() => undefined);
+      if (!example) await deletePendingSession(pendingWorkspace(), current.path).catch(() => undefined);
     }
     onDocumentLoading();
     sessionSubscription.current?.();
@@ -355,9 +377,8 @@ export function useWorkspaceDocuments({
       const git = repository().git;
       const base = git ? await git.readFileAtRef(path, 'HEAD').catch(() => '') : undefined;
       if (context !== documentRequest.current) return;
-      const pending = interactive
-        ? await loadPendingSession(pendingWorkspace(), path).catch(() => undefined)
-        : undefined;
+      const pending =
+        interactive && !example ? await loadPendingSession(pendingWorkspace(), path).catch(() => undefined) : undefined;
       if (context !== documentRequest.current) return;
       const diskChanged = pending?.baseVersion !== undefined && pending.baseVersion !== stat.version;
       const restore =
@@ -394,8 +415,8 @@ export function useWorkspaceDocuments({
       activeSession.current = next;
       setSession(next);
       if (legacy.cleanSource !== source) next.replace(legacy.cleanSource, 'system');
-      const firstBlock =
-        next.snapshot().blocks.find((block) => block.kind !== 'frontmatter') ?? next.snapshot().blocks[0];
+      const { blocks } = next.snapshot();
+      const firstBlock = example ? blocks[0] : (blocks.find((block) => block.kind !== 'frontmatter') ?? blocks[0]);
       fileVersionRef.current = stat.version;
       setFileVersion(stat.version);
       onDocumentOpened(path, base, firstBlock?.id, fragment);
@@ -466,9 +487,7 @@ export function useWorkspaceDocuments({
 
   async function loadCitations() {
     if (!workspace) return;
-    const paths = entries
-      .filter((entry) => entry.kind === 'file' && /\.(?:bib|bibtex)$/i.test(entry.path))
-      .map((entry) => entry.path);
+    const paths = bibliographies(entries);
     const provider = new LocalCitationProvider(workspace);
     const generation = folderGeneration.current;
     try {
@@ -505,6 +524,12 @@ export function useWorkspaceDocuments({
     refreshWorkspace,
     addAgentInstructions,
   };
+}
+
+function bibliographies(entries: readonly WorkspaceEntry[]) {
+  return entries
+    .filter((entry) => entry.kind === 'file' && /\.(?:bib|bibtex)$/i.test(entry.path))
+    .map((entry) => entry.path);
 }
 
 const SKIPPED_DIRECTORIES = new Set(['.git', '.markroot', 'node_modules', '.quarto', '_freeze']);

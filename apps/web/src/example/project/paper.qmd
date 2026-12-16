@@ -1,0 +1,68 @@
+---
+title: "The sipping window"
+subtitle: "How long does tea stay just right?"
+author: Ada Example
+bibliography: references.bib
+number-sections: true
+---
+
+::: {.callout-tip}
+**Try it.** Review the suggestions in @sec-results, or edit the title and watch the preview update.
+:::
+
+A cup of tea is too hot, then briefly perfect, then forgotten. How long does that middle part last?
+
+![Tea cooling in three vessels. The shaded band marks the sipping window.](figures/tea-cooling.svg){#fig-cooling fig-alt="The ceramic mug cools fastest, followed by the glass, then the lidded tumbler."}
+
+# The window {#sec-intro}
+
+We chose 50–65 °C as an illustrative range. In @fig-cooling, the ceramic mug spends just 10.4 minutes in that band.
+The lidded tumbler manages 27.8 minutes. The dots are simulated readings [@example2026tea]. The curves follow @eq-cooling.
+
+# Methods {#sec-methods}
+
+We simulated pouring tea at $T_0 = 90$ °C into each vessel in a room at $T_\mathrm{room} = 21$ °C.
+We recorded the temperature every five minutes for an hour.
+
+Newton's law of cooling [@newton1701] says that the tea approaches room temperature exponentially, at a rate $k$ that
+depends on the vessel:
+
+$$
+T(t) = T_\mathrm{room} + (T_0 - T_\mathrm{room})\, e^{-kt}
+$$ {#eq-cooling}
+
+Solving @eq-cooling for the times at which the tea passes 65 °C and 50 °C, and subtracting them, gives the length
+of the sipping window:
+
+$$
+W = k^{-1} \ln\left[(65 - T_\mathrm{room}) / (50 - T_\mathrm{room})\right] \approx 0.417 / k
+$$ {#eq-window}
+
+The pouring temperature $T_0$ cancels out. Hotter tea makes you wait longer for the first sip, but the window
+itself is no longer.
+
+# Results {#sec-results}
+
+@tbl-window lists the fitted cooling rate of each vessel and the sipping window that follows from @eq-window. The
+open ceramic mug is ready first, after 11.2 min, but its window also closes first. The lidded steel tumbler makes you
+wait half an hour and then stays pleasant for 27.8 min, about 2.7 times as long as the mug.
+
+| Vessel                | $k$ (min⁻¹) | Start | End  | Window |
+|:----------------------|------------:|------:|-----:|-------:|
+| Open ceramic mug      |       0.040 |  11.2 | 21.7 |   10.4 |
+| Double-walled glass   |       0.025 |  18.0 | 34.7 |   16.7 |
+| Lidded steel tumbler  |       0.015 |  30.0 | 57.8 |   27.8 |
+: Cooling rates and sipping windows. Times in minutes, rounded independently. {#tbl-window}
+
+We wondered whether a lid matters more than the material of the vessel.
+
+# Discussion {#sec-discussion}
+
+In this model, a slower cooling rate extends the window. A hotter starting temperature only delays it.
+A follow-up study could repeat each run with and without lids and ask a tasting panel what "pleasant" means.
+We leave that to readers with real thermometers.
+
+# References {.unnumbered}
+
+::: {#refs}
+:::

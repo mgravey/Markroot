@@ -7,6 +7,9 @@ write standard Pandoc Markdown.
 
 ## 1. How Markroot works
 
+- **Try an example** opens a temporary project in the browser. To work with its files on disk, use **Download project**,
+  extract the ZIP and open that folder. The ZIP includes the current editor text and saved comment sidecars. Git
+  history and pending review decisions stay in the example session.
 - Markroot opens a real folder on the person's computer. The files in that folder are the only source of truth: there
   is no server, database or hidden copy. Edit the files directly.
 - While a document is open, Markroot checks it about once a second. If you change it and the person has no unsaved
@@ -207,6 +210,9 @@ text, tspan {
 - Both **one-shot animations** (`animation: … 1 both` or `1 forwards`, which play once and settle on the final frame)
   and **looping animations** (`infinite`) work. Only animated SVGs show a single **Pause / Play / Reload** control in
   Markroot's preview (Pause while playing, Play while paused, Reload once a finite animation finishes).
+- For a static fallback, draw the finished figure first and put the animation rules inside
+  `@media screen and (prefers-reduced-motion: no-preference)`. The preview hides the playback button when reduced
+  motion turns off all animations. See `figures/tea-cooling.svg` in the downloadable example.
 - **Static export frame (PDF & DOCX):**
   - By default, PDF and DOCX exports automatically advance animated SVGs to their **finished (`100%`) frame** in
     light/print mode.
