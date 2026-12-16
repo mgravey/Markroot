@@ -134,7 +134,7 @@ Citations written with the [pandoc-smart-cite](https://github.com/mgravey/pandoc
 
 ### Agent guide
 
-`apps/web/public/agent-guide.md` is a self-contained guide for AI agents that edit a Markroot project. Vite copies it unchanged to the site root (`https://www.mgravey.com/markroot/agent-guide.md`), and `apps/web/public/llms.txt` points to it. The service worker precaches both, like every other non-WASM build file. The welcome screen and Settings link to it through `AgentGuideLink`, which also copies the absolute address resolved against `document.baseURI`.
+`apps/web/public/agent-guide.md` is a self-contained guide for AI agents that edit a Markroot project. Vite copies it unchanged to the site root (`https://mgravey.com/Markroot/agent-guide.md`), and `apps/web/public/llms.txt` points to it. The service worker precaches both, like every other non-WASM build file. The welcome screen and Settings link to it through `AgentGuideLink`, which also copies the absolute address resolved against `document.baseURI`.
 
 The guide documents behavior, not intentions: what the mapped preview renders, how chunk figures and images resolve, the comment sidecar schema, and the few places where Pandoc exports still differ from the preview. `apps/web/src/agent-guide.test.ts` renders the guide's complete example, its table-caption example and its comment templates through the real packages (`BasicDocumentEngine`, `parseBibTeX`, `CommentStore` over `MemoryWorkspace`), so a change that breaks a documented construct fails `pnpm check`. Update the guide whenever document syntax, metadata, citation, comment or export behavior changes. The guide is excluded from Prettier (`.prettierignore`), because Prettier rewrites its embedded examples: it turns a table caption line into a table row and requotes YAML.
 
@@ -275,20 +275,20 @@ Production builds register a module service worker (`dist/sw.js`, scope `./`). T
 
 ## GitHub Pages
 
-The deployment target is `https://www.mgravey.com/markroot/`. This arrangement depends on `www.mgravey.com` already being the custom domain of the GitHub Pages user site owned by the same GitHub account. GitHub then exposes a project repository named `markroot` below that domain automatically.
+The deployment target is `https://mgravey.com/Markroot/`. This arrangement depends on `mgravey.com` already being the custom domain of the GitHub Pages user site owned by the same GitHub account. GitHub then exposes a project repository named `Markroot` below that domain automatically.
 
-Repository-side deployment is defined in `.github/workflows/deploy-pages.yml`. A push to `master`, or a manual workflow dispatch, installs the pinned pnpm version on Node.js 22, runs `pnpm check`, uploads only `apps/web/dist`, and deploys it through the `github-pages` environment. The Vite build uses relative asset URLs, and the web-app manifest uses a relative start URL, scope, and icon URLs so installation stays within `/markroot/`.
+Repository-side deployment is defined in `.github/workflows/deploy-pages.yml`. A push to `master`, or a manual workflow dispatch, installs the pinned pnpm version on Node.js 22, runs `pnpm check`, uploads only `apps/web/dist`, and deploys it through the `github-pages` environment. The Vite build uses relative asset URLs, and the web-app manifest uses a relative start URL, scope, and icon URLs so installation stays within `/Markroot/`.
 
 Complete these steps on GitHub:
 
-1. Create or use a repository named exactly `markroot` under the account that owns the `www.mgravey.com` user site, and push this repository's `master` branch.
+1. Create or use a repository named exactly `Markroot` under the account that owns the `mgravey.com` user site, and push this repository's `master` branch.
 2. Open the Markroot repository's **Settings → Pages** page.
 3. Under **Build and deployment**, set **Source** to **GitHub Actions**.
 4. Leave **Custom domain** empty for the Markroot project repository. Do not add a `CNAME` file and do not change DNS for this project path.
 5. Open **Actions → Deploy Markroot to GitHub Pages** and run the workflow if the initial push did not already start it.
-6. After the deploy job succeeds, verify `https://www.mgravey.com/markroot/` in a current Chromium desktop browser. Check that the app shell, icons, local-folder picker, Pandoc HTML/DOCX export, and Typst PDF export load successfully. Then go offline in DevTools, reload, and confirm the app still opens and Settings → Offline reports it as available offline.
+6. After the deploy job succeeds, verify `https://mgravey.com/Markroot/` in a current Chromium desktop browser. Check that the app shell, icons, local-folder picker, Pandoc HTML/DOCX export, and Typst PDF export load successfully. Then go offline in DevTools, reload, and confirm the app still opens and Settings → Offline reports it as available offline.
 
-If the repository uses a default branch other than `master`, either keep `master` as the deployment branch or update the workflow's `on.push.branches` value. If `www.mgravey.com` is hosted outside the same account's GitHub Pages user site, a separate project-site deployment cannot claim that URL path; the root site's host or reverse proxy must serve the Markroot build instead.
+If the repository uses a default branch other than `master`, either keep `master` as the deployment branch or update the workflow's `on.push.branches` value. If `mgravey.com` is hosted outside the same account's GitHub Pages user site, a separate project-site deployment cannot claim that URL path; the root site's host or reverse proxy must serve the Markroot build instead.
 
 ## Release gates still open
 

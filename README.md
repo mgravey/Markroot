@@ -6,7 +6,7 @@ Markroot is a fully static, browser-only Markdown and non-executable Quarto work
 
 ## Try an example
 
-Select **Try an example** on the welcome screen or open [The sipping window](https://www.mgravey.com/markroot/?example). The paper opens without folder access. Pause or replay the animated cooling chart to compare all three cups at the same moment. Change the title, follow a cross-reference, or select **Review suggestions** to accept or reject two edits. Open `tips.md` for more ideas.
+Select **Try an example** on the welcome screen or open [The sipping window](https://mgravey.com/Markroot/?example). The paper opens without folder access. Pause or replay the animated cooling chart to compare all three cups at the same moment. Change the title, follow a cross-reference, or select **Review suggestions** to accept or reject two edits. Open `tips.md` for more ideas.
 
 **Save** keeps edits in this tab. Choose **Download project** to keep a ZIP with the current source, bibliography, figure, tips and comments. Unzip it and open the folder to continue working. Resetting, leaving or reloading the example starts it over. For a finished paper, choose **Export** and select PDF, HTML or DOCX.
 
@@ -47,7 +47,7 @@ The visual identity uses a rooted pilcrow, with a Lottie-ready After Effects sou
 - UTC build-date identity (with timestamp and optional Git revision) in the status bar, Settings, and welcome footer; development servers display `dev`
 - Debounced document and selection statistics with text-only/citation-label counts, caption inclusion, scholarly object totals, and clickable H1 word breakdowns
 - Automatic lookup of `[@doi:…]` and `[@arxiv:…]` citations (pandoc-smart-cite syntax) on doi.org, cached in the browser only
-- A guide for AI agents, served with the app at [`agent-guide.md`](https://www.mgravey.com/markroot/agent-guide.md) (and linked from `llms.txt`), explaining how to structure a project folder, documents, citations and review comments for Markroot
+- A guide for AI agents, served with the app at [`agent-guide.md`](https://mgravey.com/Markroot/agent-guide.md) (and linked from `llms.txt`), explaining how to structure a project folder, documents, citations and review comments for Markroot
 
 Markroot deliberately does not execute QMD code cells, upload files or document contents, provide accounts, or connect to Git remotes. The only outside requests are the optional DOI/arXiv citation lookups, which send just the identifier.
 
@@ -77,9 +77,9 @@ For a browser-level export check during development, open `/export-smoke.html` f
 
 ## GitHub Pages deployment
 
-The repository includes a GitHub Actions workflow that checks, builds, and deploys `apps/web/dist` whenever `master` is pushed. The static app and its install manifest are configured to work below the `/markroot/` project path.
+The repository includes a GitHub Actions workflow that checks, builds, and deploys `apps/web/dist` whenever `master` is pushed. The static app and its install manifest are configured to work below the `/Markroot/` project path.
 
-For `https://www.mgravey.com/markroot/`, create or use a repository named `markroot` under the same GitHub account that owns the GitHub Pages user site for `www.mgravey.com`. In that repository, open **Settings → Pages** and select **GitHub Actions** as the source. Leave the Markroot repository's **Custom domain** field empty: the custom domain belongs to the user site and GitHub applies it to project sites as `/<repository-name>/`. No extra `CNAME` file or DNS record is required for Markroot.
+For `https://mgravey.com/Markroot/`, create or use a repository named `Markroot` under the same GitHub account that owns the GitHub Pages user site for `mgravey.com`. In that repository, open **Settings → Pages** and select **GitHub Actions** as the source. Leave the Markroot repository's **Custom domain** field empty: the custom domain belongs to the user site and GitHub applies it to project sites as `/<repository-name>/`. No extra `CNAME` file or DNS record is required for Markroot.
 
 Push `master`, then follow the **Actions → Deploy Markroot to GitHub Pages** run. The workflow can also be started manually with **Run workflow**. See [DOCUMENTATION.md](./DOCUMENTATION.md#github-pages) for the full checklist and troubleshooting notes.
 
@@ -87,7 +87,7 @@ Commit `.markroot/comments/` alongside your documents to share comments across b
 
 ## Working with AI agents
 
-Use **Settings → Add agent instructions to this folder** to help a writing agent discover Markroot. After you review the proposed text, Markroot adds or updates a `## Markroot` section in the folder's `AGENTS.md` and creates a `CLAUDE.md` import if the file is absent. You can also use **Guide for AI agents** on the welcome screen or in Settings to copy the guide link. Once Markroot is ready offline, you can open the guide and `llms.txt` directly even without a connection. The guide covers project layout, document syntax, review comments, and preview and export behavior. Markroot reloads files the agent changes while they are open. [Agent guide](https://www.mgravey.com/markroot/agent-guide.md)
+Use **Settings → Add agent instructions to this folder** to help a writing agent discover Markroot. After you review the proposed text, Markroot adds or updates a `## Markroot` section in the folder's `AGENTS.md` and creates a `CLAUDE.md` import if the file is absent. You can also use **Guide for AI agents** on the welcome screen or in Settings to copy the guide link. Once Markroot is ready offline, you can open the guide and `llms.txt` directly even without a connection. The guide covers project layout, document syntax, review comments, and preview and export behavior. Markroot reloads files the agent changes while they are open. [Agent guide](https://mgravey.com/Markroot/agent-guide.md)
 
 Turn on **Settings → Let AI agents talk to this tab for _folder name_** to let an agent in that folder see which document and selection you have open and ask Markroot to open, save or export a document (PDF, HTML, DOCX) through `.markroot/agent/`. Every folder starts with the channel off, including after an upgrade from the former browser-wide setting. Revoke access from the allowed-folders list in Settings; **Agent channel on** in the status bar opens it.
 
