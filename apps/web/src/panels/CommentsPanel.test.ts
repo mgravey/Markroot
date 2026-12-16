@@ -19,7 +19,10 @@ const resolved: CommentThread = { ...detached, id: 'resolved', status: 'resolved
 const parsed: ParsedComments = {
   cleanSource: 'New text.',
   threads: [detached, resolved, { ...resolved, id: 'ambiguous', status: 'open' }],
-  ranges: new Map([[resolved.id, selection]]),
+  ranges: new Map([
+    [resolved.id, selection],
+    ['ambiguous', selection],
+  ]),
   orphans: [detached.id],
   needsReview: ['ambiguous'],
 };
@@ -29,6 +32,10 @@ function setup(overrides: Partial<ComponentProps<typeof CommentsPanel>> = {}) {
     busy: false,
     parsed,
     activeId: detached.id,
+    actorId: 'ada',
+    edits: new Map(),
+    setEdit: vi.fn(),
+    onSaveEdit: vi.fn(),
     selection,
     body: 'Review this claim.',
     setBody: vi.fn(),
@@ -50,10 +57,10 @@ function setup(overrides: Partial<ComponentProps<typeof CommentsPanel>> = {}) {
   };
 }
 
-it('can compose a new comment only with a selection and nonblank text', () => {
-  const { host, props, render } = setup({ parsed: undefined, selection: { from: 2, to: 2 } });
+it('can compose a new comment only with a target and nonblank text', () => {
+  const { host, props, render } = setup({ parsed: undefined, selection: undefined });
   const add = button(host, 'Add comment');
-  expect(host.textContent).toContain('Selected range: 2–2');
+  expect(host.textContent).toContain('Click a spot or select text');
   expect(host.querySelector('article')).toBeNull();
   expect(add.disabled).toBe(true);
 
@@ -79,14 +86,14 @@ it('shows thread status and routes navigation, repair, reply, resolve, reopen, a
   const resolvedThread = element(host, 'article.resolved');
   expect(detachedThread.textContent).toContain('Ada');
   expect(detachedThread.textContent).toContain('Check this source.');
-  expect(host.textContent).toContain('1 thread(s) are detached');
+  expect(host.textContent).toContain('1 detached thread');
   expect(button(host, 'needs review')).toBeDefined();
 
   click(button(detachedThread, 'detached'));
   expect(props.onNavigate).toHaveBeenCalledExactlyOnceWith(detached.id);
 
   const repair = button(detachedThread, 'Attach to selection');
-  render({ selection: { from: 0, to: 0 } });
+  render({ selection: undefined });
   expect(repair.disabled).toBe(true);
   render({ selection });
   click(repair);
@@ -110,6 +117,59 @@ it('shows thread status and routes navigation, repair, reply, resolve, reopen, a
   ]);
   click(button(detachedThread, 'Delete comment thread'));
   expect(props.onDelete).toHaveBeenCalledExactlyOnceWith(detached.id);
+});
+
+it('distinguishes an explicit point at the start from an unset target, including for reattachment', () => {
+  const { host, props } = setup({ selection: { from: 0, to: 0 }, onAskAgent: vi.fn() });
+  expect(element(host, '.comment-context .point-marker').getAttribute('aria-label')).toBe('Insertion point');
+  expect(element(host, '.comment-context').textContent).toBe('New text.');
+  expect(button(host, 'Ask AI agent').disabled).toBe(true);
+  click(button(host, 'Attach at cursor'));
+  expect(props.onRepair).toHaveBeenCalledWith(detached.id);
+  click(button(host, 'Add comment'));
+  expect(props.onAdd).toHaveBeenCalledOnce();
+});
+
+it('reveals a newly loaded active thread and leaves manual scrolling alone when typing', () => {
+  const { host, render } = setup({ activeId: 'new' });
+  const list = element(host, '.thread-list');
+  Object.defineProperty(list, 'clientHeight', { value: 200 });
+  const article = element(host, 'article.resolved');
+  Object.defineProperties(article, { offsetTop: { value: 520 }, offsetHeight: { value: 150 } });
+  const loaded = { ...parsed, threads: [...parsed.threads, { ...resolved, id: 'new' }] };
+  // Keep the new thread out of the viewport when its article first appears.
+  const top = vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(720);
+  try {
+    render({ parsed: loaded });
+    expect(list.scrollTop).toBe(528);
+    list.scrollTop = 42;
+    render({ parsed: loaded, body: 'Keep my place' });
+    expect(list.scrollTop).toBe(42);
+    render({ parsed: loaded, activeId: resolved.id });
+    expect(list.scrollTop).toBe(478);
+    list.scrollTop = 0;
+    render({ parsed: loaded, activeId: resolved.id, revealRequest: 1 });
+    expect(list.scrollTop).toBe(478);
+  } finally {
+    top.mockRestore();
+  }
+});
+
+it('keeps edits on the original author and prevents stale or empty saves', () => {
+  const { host, render, props } = setup({ actorId: 'someone-else' });
+  expect(host.querySelector('.message-header button')).toBeNull();
+  const editing = (original: string, body: string) =>
+    render({ actorId: 'ada', edits: new Map([['detached/note', { original, body }]]) });
+  const original = detached.messages[0]!.body;
+  editing(original, original);
+  expect(button(host, 'Save edit').disabled).toBe(true);
+  editing(original, '   ');
+  expect(button(host, 'Save edit').disabled).toBe(true);
+  editing('Earlier text', 'Unsaved changes');
+  expect(element(host, '[role="alert"]').textContent).toContain(original);
+  expect(button(host, 'Save edit').disabled).toBe(true);
+  click(button(host, 'Cancel'));
+  expect(props.setEdit).toHaveBeenCalledWith('detached/note', undefined);
 });
 
 it('offers agent actions for the selected text and each comment thread while enabled', () => {

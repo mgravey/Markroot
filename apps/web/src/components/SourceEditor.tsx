@@ -125,7 +125,11 @@ export function SourceEditor(props: Props) {
           )
         ) {
           const selection = update.state.selection.main;
-          latest.current.onSelection({ from: selection.from, to: selection.to });
+          const source = emitted.current ?? latest.current.value;
+          latest.current.onSelection({
+            from: cmToSourceOffset(source, selection.from),
+            to: cmToSourceOffset(source, selection.to),
+          });
         }
       }),
       EditorView.domEventHandlers({
@@ -273,8 +277,11 @@ export function SourceEditor(props: Props) {
         selectionCompleteTimer = 0;
         if (pointerEdited) return;
         const selection = editor.state.selection.main;
-        if (selection.to > selection.from)
-          latest.current.onSelectionComplete?.({ from: selection.from, to: selection.to });
+        const source = emitted.current ?? latest.current.value;
+        latest.current.onSelectionComplete?.({
+          from: cmToSourceOffset(source, selection.from),
+          to: cmToSourceOffset(source, selection.to),
+        });
       }, 0);
     };
     const cancelContentPointer = () => {

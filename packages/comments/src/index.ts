@@ -9,6 +9,7 @@ export interface CommentMessage {
   readonly author: AuthorIdentity;
   readonly body: string;
   readonly createdAt: string;
+  readonly editedAt?: string;
 }
 export interface CommentSelector extends SourceRange {
   readonly exact: string;
@@ -50,22 +51,22 @@ export function createSelector(source: string, range: SourceRange, blockLevel = 
     !Number.isInteger(range.from) ||
     !Number.isInteger(range.to) ||
     range.from < 0 ||
-    range.to <= range.from ||
+    range.to < range.from ||
     range.to > source.length
   )
-    throw new RangeError('Select a non-empty comment range.');
+    throw new RangeError('Choose a position or range inside the document.');
   return {
     ...range,
     exact: source.slice(range.from, range.to),
     prefix: source.slice(Math.max(0, range.from - 32), range.from),
     suffix: source.slice(range.to, range.to + 32),
-    blockLevel,
+    blockLevel: blockLevel && range.to > range.from,
   };
 }
 
 /** Never guess between repeated passages or attach deleted text to an old offset. */
 export function locateSelector(source: string, selector: CommentSelector): SourceRange | undefined {
-  if (!selector.exact) return undefined;
+  if (!selector.exact) return locatePoint(source, selector);
   const candidates: number[] = [];
   let cursor = 0;
   while ((cursor = source.indexOf(selector.exact, cursor)) >= 0) {
@@ -76,6 +77,26 @@ export function locateSelector(source: string, selector: CommentSelector): Sourc
   const matches = contextual.length === 1 ? contextual : candidates;
   if (matches.length !== 1) return undefined;
   return { from: matches[0]!, to: matches[0]! + selector.exact.length };
+}
+/** A point is the seam between two pieces of context. Keep it just before text inserted there. */
+function locatePoint(source: string, { from, to, prefix, suffix }: CommentSelector): SourceRange | undefined {
+  if (from !== to) return undefined;
+  if (!prefix && !suffix) return !source && from === 0 ? { from: 0, to: 0 } : undefined;
+  const context = prefix + suffix;
+  const start = source.indexOf(context);
+  if (start >= 0) {
+    if (source.indexOf(context, start + 1) >= 0) return undefined;
+    const position = start + prefix.length;
+    return { from: position, to: position };
+  }
+  // After an insertion both sides must still be unique and in their original order.
+  if (!prefix || !suffix) return undefined;
+  const left = source.indexOf(prefix);
+  const right = source.indexOf(suffix);
+  const position = left + prefix.length;
+  if (left < 0 || right < position || source.lastIndexOf(prefix) !== left || source.lastIndexOf(suffix) !== right)
+    return undefined;
+  return { from: position, to: position };
 }
 function matchesContext(source: string, from: number, selector: CommentSelector): boolean {
   const to = from + selector.exact.length;

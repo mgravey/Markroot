@@ -51,6 +51,7 @@ interface Props {
   reviewChanges?: readonly RenderedReviewChange[] | undefined;
   reviewDecisions?: readonly Readonly<{ id: string; decision: 'pending' | 'accept' | 'reject' }>[] | undefined;
   comments?: ParsedComments | undefined;
+  commenting?: boolean;
   activeCommentId?: string | undefined;
   onNavigate(id: string, sourceOffset?: number): void;
   onSelect(range: SourceRange): void;
@@ -91,6 +92,7 @@ export function Preview({
   reviewChanges,
   reviewDecisions,
   comments,
+  commenting = false,
   activeCommentId,
   onNavigate,
   onSelect,
@@ -333,7 +335,11 @@ export function Preview({
         shadow.querySelector('.preserved-selection-layer')?.remove();
       }
       const currentBlocks = latestBlocks.current;
-      const sourceSel = state.selection?.origin === 'source' ? mapRange(state.selection.range) : undefined;
+      const sourceSel =
+        state.selection &&
+        (state.selection.origin === 'source' || (commenting && state.selection.range.from === state.selection.range.to))
+          ? mapRange(state.selection.range)
+          : undefined;
       drawPairedCaretLayer(shadow, currentBlocks, sourceSel);
       const sourceHover =
         latestPairedPointerEnabled.current && state.hover?.origin === 'source'
@@ -358,6 +364,7 @@ export function Preview({
     };
   }, [
     pointerStore,
+    commenting,
     pairedPointerEnabled,
     html,
     blocks,
@@ -760,6 +767,10 @@ export function Preview({
         const timer = eventWindow.setTimeout(() => {
           pendingNavigation.current = undefined;
           if (finalizeRenderedSelection()) return;
+          if (commenting && sourceOffset !== undefined) {
+            latestOnSelect.current({ from: sourceOffset, to: sourceOffset });
+            return;
+          }
           onNavigate(blockId, sourceOffset);
         }, 400);
         pendingNavigation.current = () => eventWindow.clearTimeout(timer);
@@ -890,6 +901,9 @@ const previewStyle = `
   .paired-ghost-arrow { position: absolute; top: calc(var(--pointer-h, 18px) - 2px); left: -1px; fill: var(--orange); stroke: var(--surface-strong); stroke-width: 1.5; stroke-linejoin: round; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .22)); }
   .comment-highlight { position: absolute; z-index: 1; border-radius: .18em; background: color-mix(in srgb, var(--accent) 13%, transparent); box-shadow: inset 0 -.1em 0 color-mix(in srgb, var(--accent) 48%, transparent); transition: background-color 120ms ease, box-shadow 120ms ease; }
   .comment-highlight.active, .comment-highlight.hovered { background: color-mix(in srgb, var(--accent) 30%, transparent); box-shadow: inset 0 -.14em 0 var(--accent); }
+  .comment-highlight.point { width: 2px; background: var(--accent); border-radius: 1px; }
+  .comment-highlight.point::before { content: ''; position: absolute; top: -4px; left: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px var(--surface-strong); }
+  .comment-highlight.point:is(.active, .hovered)::before { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent); }
   .comment-card { position: absolute; z-index: 2; left: calc(100% + .65em); width: min(11em, 34%); padding: .7em .75em; pointer-events: auto; color: var(--ink); background: color-mix(in srgb, var(--surface-strong) 96%, transparent); border: max(1px, .07em) solid var(--line); border-left: .22em solid var(--accent); border-radius: .45em; box-shadow: 0 .3em 1.1em color-mix(in srgb, #000 12%, transparent); text-align: left; cursor: pointer; transition: border-color 120ms ease, box-shadow 120ms ease, transform 120ms ease; }
   .comment-card:hover, .comment-card.active { border-color: var(--accent); box-shadow: 0 .4em 1.25em color-mix(in srgb, #000 17%, transparent); transform: translateX(-.12em); }
   .comment-card.resolved { opacity: .62; border-left-color: var(--muted); }
@@ -1871,11 +1885,14 @@ function drawCommentGutter(
   for (const thread of comments.threads) {
     const sourceRange = comments.ranges.get(thread.id);
     if (!sourceRange) continue;
-    const domRanges = renderedDomRanges(shadow, blocks, sourceRange);
-    if (!domRanges.length) continue;
-    const rectangles = domRanges
-      .flatMap((range) => [...range.getClientRects()])
-      .filter((rect) => rect.width > 0 && rect.height > 0);
+    const point = sourceRange.from === sourceRange.to;
+    const rectangles: DOMRect[] = [];
+    if (point) {
+      const geometry = renderedPointGeometry(shadow, blocks, sourceRange.from);
+      if (geometry) rectangles.push(geometry.caretRect);
+    } else {
+      rectangles.push(...renderedDomRanges(shadow, blocks, sourceRange).flatMap(rangeClientRects));
+    }
     if (!rectangles.length) continue;
     for (const rectangle of rectangles) {
       const highlight = article.ownerDocument.createElement('span');
@@ -1883,7 +1900,8 @@ function drawCommentGutter(
       highlight.dataset.commentId = thread.id;
       highlight.style.left = `${(rectangle.left - articleRect.left) / scale}px`;
       highlight.style.top = `${(rectangle.top - articleRect.top) / scale}px`;
-      highlight.style.width = `${rectangle.width / scale}px`;
+      if (point) highlight.classList.add('point');
+      else highlight.style.width = `${rectangle.width / scale}px`;
       highlight.style.height = `${rectangle.height / scale}px`;
       gutter.append(highlight);
     }
@@ -1915,7 +1933,7 @@ function drawCommentGutter(
       onActivate(thread.id);
     });
     gutter.append(card);
-    placements.push({ card, anchorTop: Math.max(0, rectangles[0]!.top - articleRect.top) });
+    placements.push({ card, anchorTop: Math.max(0, (rectangles[0]!.top - articleRect.top) / scale) });
   }
 
   if (!placements.length) {

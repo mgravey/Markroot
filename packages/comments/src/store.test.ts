@@ -62,6 +62,90 @@ describe('Git-friendly YAML comment storage', () => {
     );
   });
 
+  it('revises messages and replies without rewriting files, moving messages or reopening the thread', async () => {
+    const { workspace, store, id, revision } = await fixture();
+    const first = (await store.load(path))[0]!.messages[0]!;
+    await store.reply(path, id, 'Reply', author);
+    await store.setStatus(path, id, 'resolved', {
+      revision,
+      selector: createSelector(source, range),
+      author,
+      at: '2026-01-01',
+    });
+    const before = await files(workspace);
+    const original = (await store.load(path))[0]!;
+    const reply = original.messages.find((message) => message.id !== first.id)!;
+    await store.edit(path, id, first.id, first.body, '  Updated\nclaim. ', { ...author, displayName: 'Renamed' });
+    await store.edit(path, id, reply.id, reply.body, 'Updated reply', author);
+    const after = await files(workspace);
+    expect(after).toMatchObject(before);
+    expect(Object.keys(after)).toHaveLength(Object.keys(before).length + 2);
+    expect(await store.paths(path)).toHaveLength(Object.keys(after).length - 1);
+    const thread = (await new CommentStore(workspace).load(path))[0]!;
+    expect(thread).toMatchObject({ status: 'resolved', selector: original.selector, resolution: original.resolution });
+    expect(thread.messages.map(({ id }) => id)).toEqual(original.messages.map(({ id }) => id));
+    expect(thread.messages).toEqual(
+      expect.arrayContaining([
+        { ...first, body: 'Updated\nclaim.', editedAt: expect.any(String) },
+        { ...reply, body: 'Updated reply', editedAt: expect.any(String) },
+      ]),
+    );
+    expect(thread.updatedAt).toBe(thread.messages.find(({ id }) => id === reply.id)!.editedAt);
+  });
+
+  it('rejects invalid, stale and cross-author edits without touching the latest revision', async () => {
+    const { store, workspace, id } = await fixture();
+    const message = (await store.load(path))[0]!.messages[0]!;
+    const edit = (body: string, actor = author) => store.edit(path, id, message.id, message.body, body, actor);
+    const before = await files(workspace);
+    await expect(edit('   ')).rejects.toThrow('body');
+    await expect(edit('Other', { ...author, actorId: 'other' })).rejects.toThrow('own comments');
+    await expect(store.edit(path, id, 'missing', 'old', 'new', author)).rejects.toThrow('not found');
+    await edit(message.body);
+    expect(await files(workspace)).toEqual(before);
+    await edit('New revision');
+    await expect(edit('Stale edit')).rejects.toThrow('changed elsewhere');
+    expect((await store.load(path))[0]!.messages[0]!.body).toBe('New revision');
+    await store.delete(path, id);
+    await expect(edit('After deletion')).rejects.toThrow('not found');
+  });
+
+  it('merges concurrent edits deterministically and applies a later edit even with clock skew', async () => {
+    const { store, workspace, id } = await fixture();
+    const message = (await store.load(path))[0]!.messages[0]!;
+    const branch = new MemoryWorkspace(await files(workspace));
+    await store.edit(path, id, message.id, message.body, 'Main', author);
+    await new CommentStore(branch).edit(path, id, message.id, message.body, 'Branch', author);
+    const merged = { ...(await files(workspace)), ...(await files(branch)) };
+    const forward = new CommentStore(new MemoryWorkspace(merged));
+    const reverse = new CommentStore(new MemoryWorkspace(Object.fromEntries(Object.entries(merged).reverse())));
+    const [thread] = await forward.load(path);
+    expect(await reverse.load(path)).toEqual([thread]);
+    expect(thread!.messages).toHaveLength(1);
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2020-01-01'));
+      await forward.edit(path, id, message.id, thread!.messages[0]!.body, 'After merge', author);
+      expect((await forward.load(path))[0]?.messages[0]?.body).toBe('After merge');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('round-trips point anchors, reattachment and resolution without marker text', async () => {
+    const { store, workspace, revision } = await fixture();
+    const point = { from: range.from, to: range.from };
+    const id = await store.create(path, source, point, 'Add a word', author, revision);
+    const locate = async () => locateComments(source, await new CommentStore(workspace).load(path));
+    expect((await locate()).ranges.get(id)).toEqual(point);
+    const end = { from: source.length, to: source.length };
+    await store.reattach(path, id, source, end, revision);
+    await store.setStatus(path, id, 'resolved', { revision, selector: createSelector(source, end), author, at: 'now' });
+    expect((await locate()).ranges.get(id)).toEqual(end);
+    expect((await locate()).needsReview).toEqual([]);
+    expect(await workspace.readFile(path)).toBe(source);
+  });
+
   it('stores revision-aware resolutions and uses deletion tombstones', async () => {
     const { workspace, store, id, revision } = await fixture();
     await store.setStatus(path, id, 'resolved', {

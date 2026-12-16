@@ -127,6 +127,7 @@ type Inspector =
   'statistics' | 'history' | 'git' | 'review' | 'comments' | 'citations' | 'export' | 'settings' | undefined;
 type RightMode = 'visual' | 'preview';
 const EMPTY_WARNINGS: readonly string[] = [];
+const INITIAL_POSITION: SourceRange = { from: 0, to: 0 };
 
 export function App() {
   // A new component tree gives each example its own editor, drafts, Git state and undo history.
@@ -159,8 +160,11 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
   const [findOpen, setFindOpen] = useState(false);
   const [lineInput, setLineInput] = useState('');
   const [goToLine, setGoToLine] = useState<number>();
-  const [selection, setSelection] = useState<SourceRange>({ from: 0, to: 0 });
+  // An explicit caret at offset zero is a valid comment target. An unopened selection isn't.
+  const [selectedRange, setSelection] = useState<SourceRange>();
+  const selection = selectedRange ?? INITIAL_POSITION;
   const [commentFocusRequest, setCommentFocusRequest] = useState(0);
+  const [threadRevealRequest, setThreadRevealRequest] = useState(0);
   const [agentSelection, setAgentSelection] = useState<SourceRange>();
   const [sourceCursorTarget, setSourceCursorTarget] = useState<number>();
   const [sourceSelectionTarget, setSourceSelectionTarget] = useState<SourceRange>();
@@ -246,13 +250,13 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
       setPreviewAnchor(undefined);
       setSourceCursorTarget(undefined);
       setAgentSelection(undefined);
-      setSelection({ from: 0, to: 0 });
+      setSelection(undefined);
       scroll.set({ target: undefined, progress: 0, origin: 'command', alignment: 'reveal' });
       reattachViewer();
     }),
     onDocumentOpened: useEvent(
       (path: WorkspacePath, base: string | undefined, firstBlock: string | undefined, fragment?: string) => {
-        setSelection({ from: 0, to: 0 });
+        setSelection(undefined);
         setAgentSelection(undefined);
         setGitBase(base === undefined ? undefined : { path, source: base });
         setTrackChangesOpen(false);
@@ -354,7 +358,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
     workspaceId: workspaceIdRef.current,
     session,
     snapshot,
-    selection,
+    selection: selectedRange,
     reviewing: Boolean(review) || historyPreview.active,
     git,
     profile: settings.profile,
@@ -436,7 +440,12 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
     }
   });
   const handleCommentSelection = useEvent((range: SourceRange) => {
-    if (!commentsInteractive || range.to <= range.from) return;
+    if (!commentsInteractive) return;
+    // Placing or adjusting a caret must never post a draft.
+    if (range.from === range.to) {
+      commentDraftRange.current = undefined;
+      return;
+    }
     const draftBody = commentState.body;
     const previousRange = commentDraftRange.current;
     if (
@@ -459,9 +468,13 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
   const selectPreview = useEvent((range: SourceRange) => {
     selectFromRight(range);
     handleCommentSelection(range);
+    if (commentsInteractive && range.from === range.to) {
+      if (detachedViewerRoot) window.focus();
+      setCommentFocusRequest((current) => current + 1);
+    }
   });
   const completeSourceSelection = useEvent((range: SourceRange) => {
-    setSelection((current) => (current.from === range.from && current.to === range.to ? current : range));
+    setSelection((current) => (current?.from === range.from && current.to === range.to ? current : range));
     handleCommentSelection(range);
   });
   const { rendered, renderedAnimatedSvgs, renderedSnapshot, renderedCurrent, renderedBaseHtml } = usePreviewRender({
@@ -1008,17 +1021,17 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
   const navigateComment = useEvent((threadId: string) => {
     if (!snapshot || !comments) return;
     setActiveCommentId(threadId);
-    const range = comments.ranges.get(threadId) ?? comments.threads.find((thread) => thread.id === threadId)?.selector;
+    const range = comments.ranges.get(threadId);
     if (!range) return;
     const line = lineAt(snapshot.source, range.from);
     commentDraftRange.current = undefined;
     setSelection({ from: range.from, to: range.to });
     setLineInput(String(line));
     setGoToLine(undefined);
-    window.setTimeout(() => setGoToLine(line), 0);
     setSourceCursorTarget(undefined);
-    window.setTimeout(() => setSourceCursorTarget(range.from), 0);
-    const block = snapshot.blocks.find((candidate) => range.from >= candidate.from && range.from <= candidate.to);
+    setSourceSelectionTarget({ ...range });
+    pointerStore.setSelection({ origin: 'source', range });
+    const block = documentBlockAt(snapshot.blocks, range.from);
     if (block)
       scroll.set({
         origin: 'command',
@@ -1029,6 +1042,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
   });
   const activateComment = useEvent((id: string) => {
     setInspector('comments');
+    setThreadRevealRequest((request) => request + 1);
     navigateComment(id);
   });
 
@@ -1195,6 +1209,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
                 reviewChanges={renderedReviewChanges}
                 reviewDecisions={renderedReviewDecisions}
                 comments={review || historyPreview.active ? undefined : comments}
+                commenting={commentsInteractive}
                 activeCommentId={review || historyPreview.active ? undefined : activeCommentId}
                 onNavigate={navigateFromRight}
                 documentPath={presentedSnapshot.path}
@@ -1914,7 +1929,12 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
                   <CommentsPanel
                     parsed={comments}
                     activeId={activeCommentId}
-                    selection={selection}
+                    revealRequest={threadRevealRequest}
+                    selection={selectedRange}
+                    actorId={settings.profile.actorId}
+                    edits={commentState.edits}
+                    setEdit={commentState.setEdit}
+                    onSaveEdit={commentState.saveEdit}
                     body={commentState.body}
                     setBody={setCommentBody}
                     focusRequest={commentFocusRequest}

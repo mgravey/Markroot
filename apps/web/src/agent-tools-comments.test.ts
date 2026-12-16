@@ -240,6 +240,35 @@ describe('agent comment tools', () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
+  it('reports the current point offset and latest text without counting edits as replies', async () => {
+    const { handlers, hook, session } = setup();
+    const store = hook.current.store!;
+    const from = source.indexOf('Second');
+    const id = await store.create(
+      paper,
+      source,
+      { from, to: from },
+      'Draft',
+      profile,
+      await commentRevision(source, null),
+    );
+    const message = (await store.load(paper))[0]!.messages[0]!;
+    await store.edit(paper, id, message.id, message.body, 'Insert here.', profile);
+    session.replace('Intro\n' + source);
+    expect(await handlers.threads!({})).toMatchObject({
+      threads: [
+        {
+          id,
+          point: from + 6,
+          exact: '',
+          line: 5,
+          messageCount: 1,
+          messages: [{ body: 'Insert here.', editedAt: expect.any(String) }],
+        },
+      ],
+    });
+  });
+
   it('caps the listed threads, messages, and text while returning full counts', async () => {
     const { handlers, hook, workspace } = setup();
     const longText = 'x'.repeat(1_100);

@@ -312,7 +312,7 @@ describe('SourceEditor', () => {
     expect(focusSpy).not.toHaveBeenCalled();
   });
 
-  it('emits onSelectionComplete after a non-empty pointer selection in the editor', () => {
+  it('emits onSelectionComplete after a pointer selection or click in the editor', () => {
     const onSelectionComplete = vi.fn();
     const { view } = mount({ onSelectionComplete });
     const betaFrom = value.indexOf('beta');
@@ -326,14 +326,14 @@ describe('SourceEditor', () => {
     vi.advanceTimersByTime(10);
     expect(onSelectionComplete).toHaveBeenCalledExactlyOnceWith({ from: betaFrom, to: betaTo });
 
-    // Collapsed pointer click does not emit onSelectionComplete.
+    // An explicit click can anchor a point comment, including at the first character.
     act(() => {
       view.contentDOM.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
-      view.dispatch({ selection: { anchor: betaFrom, head: betaFrom } });
+      view.dispatch({ selection: { anchor: 0, head: 0 } });
       window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, button: 0 }));
     });
     vi.advanceTimersByTime(10);
-    expect(onSelectionComplete).toHaveBeenCalledTimes(1);
+    expect(onSelectionComplete).toHaveBeenLastCalledWith({ from: 0, to: 0 });
 
     // Dragging/editing text during the gesture does not emit onSelectionComplete.
     act(() => {
@@ -343,7 +343,7 @@ describe('SourceEditor', () => {
       window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, button: 0 }));
     });
     vi.advanceTimersByTime(10);
-    expect(onSelectionComplete).toHaveBeenCalledTimes(1);
+    expect(onSelectionComplete).toHaveBeenCalledTimes(2);
   });
 
   it('decorates pending and errored remote citations and clears them once resolved', () => {

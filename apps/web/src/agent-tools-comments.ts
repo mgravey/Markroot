@@ -117,11 +117,13 @@ export function createAgentCommentTools(
               status: thread.status,
               detached: !range,
               exact: thread.selector.exact.slice(0, MAX_PREVIEW),
+              ...(thread.selector.from === thread.selector.to ? { point: range?.from ?? null } : {}),
               line: range ? lineAndColumn(cleanSource, range.from).line : null,
               messageCount: thread.messages.length,
-              messages: thread.messages.slice(-MAX_MESSAGES).map(({ author, createdAt, body }) => ({
+              messages: thread.messages.slice(-MAX_MESSAGES).map(({ author, createdAt, editedAt, body }) => ({
                 author: author.displayName.slice(0, MAX_AUTHOR),
                 createdAt: createdAt.slice(0, MAX_AUTHOR),
+                ...(editedAt ? { editedAt: editedAt.slice(0, MAX_AUTHOR) } : {}),
                 body: body.slice(0, MAX_PREVIEW),
               })),
             };

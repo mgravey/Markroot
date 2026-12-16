@@ -73,7 +73,16 @@ async function openPaper() {
 
   const { host } = mountUi(createElement(App));
   const click = (target: HTMLElement) => act(async () => void target.click());
-  const flush = () => act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+  const flush = async () => {
+    await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+    // The Web Crypto digest runs outside fake timers. Wait for the write and sidecar reload to finish.
+    if (host.querySelector('.comments-panel:disabled')) {
+      await vi.waitFor(async () => {
+        await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+        expect(host.querySelector('.comments-panel:disabled')).toBeNull();
+      });
+    }
+  };
 
   await flush();
   await click(element(host, 'button[title="paper.qmd"]'));
@@ -104,7 +113,7 @@ it('auto-focuses the new comment box on selection and auto-validates a non-empty
   act(() => vi.mocked(Preview).mock.lastCall![0].onSelect(first));
   await flush();
   expect(document.activeElement).toBe(textarea());
-  expect(host.textContent).toContain(`Selected range: ${first.from}–${first.to}`);
+  expect(element(host, '.comment-context').textContent).toBe('First');
 
   // Dictate a comment for the first selection.
   changeValue(textarea(), 'Clarify the opening claim.');
@@ -129,7 +138,7 @@ it('auto-focuses the new comment box on selection and auto-validates a non-empty
   expect(threads[0]!.messages[0]!.body).toBe('Clarify the opening claim.');
   expect(textarea().value).toBe('');
   expect(document.activeElement).toBe(textarea());
-  expect(host.textContent).toContain(`Selected range: ${second.from}–${second.to}`);
+  expect(element(host, '.comment-context').textContent).toBe('Second');
 
   // Dictate a second comment, then drag-select a third section in SourceEditor (starting with collapsed pointerdown).
   changeValue(textarea(), 'Add a reference here.');
@@ -149,7 +158,7 @@ it('auto-focuses the new comment box on selection and auto-validates a non-empty
   expect(secondThread?.messages[0]?.body).toBe('Add a reference here.');
   expect(textarea().value).toBe('');
   expect(document.activeElement).toBe(textarea());
-  expect(host.textContent).toContain(`Selected range: ${third.from}–${third.to}`);
+  expect(element(host, '.comment-context').textContent).toBe('Third');
 });
 
 it('keeps text typed before any selection and validates it only after a subsequent section is selected', async () => {
@@ -162,7 +171,7 @@ it('keeps text typed before any selection and validates it only after a subseque
   const second = { from: source.indexOf('Second'), to: source.indexOf('Second') + 'Second'.length };
   const textarea = () => field<HTMLTextAreaElement>(host, 'New comment');
 
-  // Type before selecting anything (range is 0–0).
+  // Type before placing the cursor or selecting any text.
   changeValue(textarea(), 'Typed before selecting.');
   textarea().blur();
 
@@ -182,6 +191,63 @@ it('keeps text typed before any selection and validates it only after a subseque
   expect(threads[0]!.messages[0]!.body).toBe('Typed before selecting.');
   expect(textarea().value).toBe('');
   expect(document.activeElement).toBe(textarea());
+});
+
+it('posts at a caret, then edits the note and its reply without affecting a new draft', async () => {
+  const { host, click, flush } = await openPaper();
+  await click(button(host, 'Comments'));
+  await act(async () => void (await import('./panels/CommentsPanel.js')));
+  await flush();
+  const panel = element(host, '.comments-panel');
+  const composer = field<HTMLTextAreaElement>(panel, 'New comment');
+  changeValue(composer, 'Add a transition here.');
+  expect(button(panel, 'Add comment').disabled).toBe(true);
+  const at = source.indexOf('Second');
+  act(() => vi.mocked(Preview).mock.lastCall![0].onSelect({ from: at, to: at }));
+  expect(document.activeElement).toBe(composer);
+  expect(element(panel, '.comment-context .point-marker')).toBeDefined();
+  act(() => vi.mocked(SourceEditor).mock.lastCall![0].onSelectionComplete?.({ from: at + 1, to: at + 1 }));
+  await flush();
+  const load = () => new CommentStore(workspace).load(path);
+  expect(await load()).toHaveLength(0);
+  await click(button(panel, 'Add comment'));
+  await flush();
+  const [thread] = await load();
+  expect(thread!.selector).toMatchObject({ from: at + 1, to: at + 1, exact: '', blockLevel: false });
+  expect(element(panel, 'article.active .point-marker')).toBeDefined();
+  changeValue(composer, 'Another draft');
+  await click(button(panel, 'Edit'));
+  const edit = () => field<HTMLTextAreaElement>(panel, 'Edit comment');
+  expect(edit().value).toBe('Add a transition here.');
+  changeValue(edit(), 'Discard this.');
+  act(() => {
+    edit().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  });
+  expect(document.activeElement).toBe(button(panel, 'Edit'));
+  await click(button(panel, 'Edit'));
+  expect(edit().value).toBe('Add a transition here.');
+  changeValue(edit(), 'Please add a reference.');
+  act(() => {
+    edit().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
+  });
+  await flush();
+  expect(element(panel, '.message').textContent).toContain('edited');
+  expect((await load())[0]!.messages[0]!.body).toBe('Please add a reference.');
+  changeValue(field<HTMLInputElement>(panel, 'Reply'), 'See appendix.');
+  await click(button(panel, 'Send'));
+  await flush();
+  await click(button(element(panel, '.message + .message'), 'Edit'));
+  changeValue(edit(), 'See Appendix A.');
+  const failure = vi.spyOn(workspace, 'writeFileGuarded').mockRejectedValueOnce(new Error('Disk full'));
+  await click(button(panel, 'Save edit'));
+  await flush();
+  expect(edit().value).toBe('See Appendix A.');
+  failure.mockRestore();
+  await click(button(panel, 'Save edit'));
+  await flush();
+  expect((await load())[0]!.messages.map(({ body }) => body)).toEqual(['Please add a reference.', 'See Appendix A.']);
+  expect(composer.value).toBe('Another draft');
+  expect(await workspace.readFile(path)).toBe(source);
 });
 
 it('keeps an unsent draft with its document when selecting passages in another file', async () => {

@@ -1,7 +1,8 @@
-import { memo, useEffect, useId, useRef } from 'react';
-import { MessageSquare, Mic, RefreshCw, Square, X } from 'lucide-react';
+import { memo, useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { MapPin, MessageSquare, Mic, Pencil, RefreshCw, Square, TextQuote, X } from 'lucide-react';
 import type { SourceRange } from '@markroot/core';
-import type { locateComments } from '@markroot/comments';
+import type { CommentMessage, ParsedComments } from '@markroot/comments';
+import { editKey, type CommentEdit } from '../hooks/useComments.js';
 import type { VoiceCommentUiState } from '../hooks/useVoiceComment.js';
 
 export interface CommentsPanelVoiceProps {
@@ -14,9 +15,14 @@ export interface CommentsPanelVoiceProps {
 
 interface Props {
   busy: boolean;
-  parsed: ReturnType<typeof locateComments> | undefined;
+  parsed: ParsedComments | undefined;
   activeId: string | undefined;
-  selection: SourceRange;
+  revealRequest?: number;
+  selection: SourceRange | undefined;
+  actorId: string;
+  edits: ReadonlyMap<string, CommentEdit>;
+  setEdit(key: string, edit: CommentEdit | undefined): void;
+  onSaveEdit(threadId: string, messageId: string): void;
   body: string;
   setBody(value: string): void;
   focusRequest?: number | undefined;
@@ -37,7 +43,12 @@ export const CommentsPanel = memo(function CommentsPanel({
   busy,
   parsed,
   activeId,
+  revealRequest,
   selection,
+  actorId,
+  edits,
+  setEdit,
+  onSaveEdit,
   body,
   setBody,
   focusRequest,
@@ -56,123 +67,266 @@ export const CommentsPanel = memo(function CommentsPanel({
   const newCommentInput = useRef<HTMLTextAreaElement>(null);
   const handledFocusRequest = useRef(0);
   const commentInputId = useId();
+  const targetId = useId();
+  const activeThread = useRef<HTMLElement>(null);
+  const activePresent = parsed?.threads.some((thread) => thread.id === activeId);
+  const canPost = Boolean(selection && body.trim());
+
+  // A new ID may arrive before the sidecars have reloaded. Leave manual scrolling alone on other renders.
+  useLayoutEffect(() => {
+    const card = activeThread.current;
+    const list = card?.parentElement;
+    if (!card || !list) return;
+    const top = card.offsetTop - 8;
+    const bottom = card.offsetTop + card.offsetHeight + 8;
+    if (top < list.scrollTop || bottom - top > list.clientHeight) list.scrollTop = top;
+    else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+  }, [activeId, activePresent, revealRequest]);
 
   useEffect(() => {
     if (!focusRequest || focusRequest === handledFocusRequest.current || busy) return;
     handledFocusRequest.current = focusRequest;
     const input = newCommentInput.current;
     if (!input) return;
-    input.focus();
+    input.focus({ preventScroll: true });
     const end = input.value.length;
     input.setSelectionRange(end, end);
   }, [focusRequest, busy]);
 
   return (
-    <fieldset disabled={busy} className="inspector-body" style={{ border: 0, margin: 0, minWidth: 0 }}>
-      <div className="selection-chip">
-        Selected range: {selection.from}–{selection.to}
-      </div>
-      <div className="field">
-        <div className="comment-field-header">
-          <label htmlFor={commentInputId}>New comment</label>
-          {voice && <VoiceCommentControls voice={voice} />}
-        </div>
-        <textarea
-          id={commentInputId}
-          ref={newCommentInput}
-          value={body}
-          onChange={(event) => setBody(event.target.value)}
-          onKeyDown={(event) => {
-            if (
-              (event.metaKey || event.ctrlKey) &&
-              event.key === 'Enter' &&
-              selection.to > selection.from &&
-              body.trim()
-            ) {
-              event.preventDefault();
-              onAdd();
-            }
-          }}
-          placeholder="Add a precise note…"
-          rows={3}
-        />
-        {voice?.state.phase === 'transcribing' && voice.state.message && (
-          <p className="microcopy voice-comment-status" role="status" aria-live="polite">
-            {voice.state.message}
-          </p>
-        )}
-        {voice?.state.error && (
-          <p className="voice-comment-error" role="alert">
-            {voice.state.error}
-          </p>
-        )}
-      </div>
-      <button className="primary wide" disabled={selection.to <= selection.from || !body.trim()} onClick={onAdd}>
-        <MessageSquare size={15} />
-        Add comment
-      </button>
-      {onAskAgent && (
-        <button className="wide comment-agent-action" disabled={selection.to <= selection.from} onClick={onAskAgent}>
-          Ask AI agent
-        </button>
-      )}
-      <div className="thread-list">
-        {parsed?.threads.map((thread) => {
-          const orphan = parsed.orphans.includes(thread.id);
-          return (
-            <article
-              key={thread.id}
-              className={`${thread.status === 'resolved' ? 'resolved' : ''}${thread.id === activeId ? ' active' : ''}`}
-            >
-              <header>
-                <button onClick={() => onNavigate(thread.id)}>
-                  {orphan ? 'detached' : parsed.needsReview?.includes(thread.id) ? 'needs review' : thread.status}
-                </button>
-                {orphan && (
-                  <button disabled={selection.to <= selection.from} onClick={() => onRepair(thread.id)}>
-                    Attach to selection
+    <fieldset disabled={busy} className="inspector-body comments-panel">
+      <div className="comments-layout">
+        <div className="thread-list" role="region" aria-label="Comment threads">
+          {parsed?.orphans.length ? (
+            <p className="warning">
+              {parsed.orphans.length} detached {parsed.orphans.length === 1 ? 'thread' : 'threads'}. Place the cursor or
+              select text to reattach.
+            </p>
+          ) : null}
+          {!parsed?.threads.length && <p className="comments-empty">No comments yet</p>}
+          {parsed?.threads.map((thread) => {
+            const range = parsed.ranges.get(thread.id);
+            const orphan = !range;
+            const active = thread.id === activeId;
+            return (
+              <article
+                key={thread.id}
+                ref={active ? activeThread : undefined}
+                className={`${thread.status === 'resolved' ? 'resolved' : ''}${active ? ' active' : ''}`}
+              >
+                <header>
+                  <button onClick={() => onNavigate(thread.id)}>
+                    {orphan ? 'detached' : parsed.needsReview?.includes(thread.id) ? 'needs review' : thread.status}
+                  </button>
+                  {orphan && (
+                    <button disabled={!selection} onClick={() => onRepair(thread.id)}>
+                      {selection && selection.from === selection.to ? 'Attach at cursor' : 'Attach to selection'}
+                    </button>
+                  )}
+                  <button onClick={() => onStatus(thread.id, thread.status === 'open' ? 'resolved' : 'open')}>
+                    {thread.status === 'open' ? 'Resolve' : 'Reopen'}
+                  </button>
+                  <button onClick={() => onDelete(thread.id)} title="Delete thread" aria-label="Delete comment thread">
+                    <X size={13} />
+                  </button>
+                </header>
+                {range && (
+                  <button className="thread-anchor" onClick={() => onNavigate(thread.id)} title="Go to comment">
+                    <CommentTarget source={parsed.cleanSource} range={range} />
                   </button>
                 )}
-                <button onClick={() => onStatus(thread.id, thread.status === 'open' ? 'resolved' : 'open')}>
-                  {thread.status === 'open' ? 'Resolve' : 'Reopen'}
-                </button>
-                <button onClick={() => onDelete(thread.id)} title="Delete thread" aria-label="Delete comment thread">
-                  <X size={13} />
-                </button>
-              </header>
-              {thread.messages.map((message) => (
-                <div className="message" key={message.id}>
-                  <strong>{message.author.displayName}</strong>
-                  <p>{message.body}</p>
-                  <time>{new Date(message.createdAt).toLocaleString()}</time>
+                {thread.messages.map((message) => (
+                  <ThreadMessage
+                    key={message.id}
+                    message={message}
+                    editable={message.author.actorId === actorId}
+                    edit={edits.get(editKey(thread.id, message.id))}
+                    onChange={(edit) => setEdit(editKey(thread.id, message.id), edit)}
+                    onSave={() => onSaveEdit(thread.id, message.id)}
+                  />
+                ))}
+                <div className="reply">
+                  <input
+                    aria-label="Reply"
+                    value={replies[thread.id] ?? ''}
+                    onChange={(event) => setReplies({ ...replies, [thread.id]: event.target.value })}
+                    placeholder="Reply…"
+                  />
+                  <button onClick={() => onReply(thread.id)}>Send</button>
                 </div>
-              ))}
-              <div className="reply">
-                <input
-                  aria-label="Reply"
-                  value={replies[thread.id] ?? ''}
-                  onChange={(event) => setReplies({ ...replies, [thread.id]: event.target.value })}
-                  placeholder="Reply…"
-                />
-                <button onClick={() => onReply(thread.id)}>Send</button>
-              </div>
-              {onSendThreadToAgent && (
-                <button className="comment-agent-action" onClick={() => onSendThreadToAgent(thread.id)}>
-                  Send to AI agent
-                </button>
+                {onSendThreadToAgent && (
+                  <button className="comment-agent-action" onClick={() => onSendThreadToAgent(thread.id)}>
+                    Send to AI agent
+                  </button>
+                )}
+              </article>
+            );
+          })}
+        </div>
+        <div className="comment-composer">
+          <div className="field">
+            <div className="comment-field-header">
+              <label htmlFor={commentInputId}>New comment</label>
+              {voice && <VoiceCommentControls voice={voice} />}
+            </div>
+            <div id={targetId} className="comment-context">
+              {selection && parsed ? (
+                <CommentTarget source={parsed.cleanSource} range={selection} />
+              ) : (
+                'Click a spot or select text in the document.'
               )}
-            </article>
-          );
-        })}
+            </div>
+            <textarea
+              id={commentInputId}
+              aria-describedby={targetId}
+              ref={newCommentInput}
+              value={body}
+              onChange={(event) => setBody(event.target.value)}
+              onKeyDown={(event) => {
+                if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && canPost) {
+                  event.preventDefault();
+                  onAdd();
+                }
+              }}
+              placeholder="Write a comment…"
+              rows={2}
+            />
+            {voice?.state.phase === 'transcribing' && voice.state.message && (
+              <p className="microcopy voice-comment-status" role="status" aria-live="polite">
+                {voice.state.message}
+              </p>
+            )}
+            {voice?.state.error && (
+              <p className="voice-comment-error" role="alert">
+                {voice.state.error}
+              </p>
+            )}
+          </div>
+          <div className="comment-actions">
+            <button className="primary" disabled={!canPost} onClick={onAdd}>
+              <MessageSquare size={15} />
+              Add comment
+            </button>
+            {onAskAgent && (
+              <button
+                className="comment-agent-action"
+                disabled={!selection || selection.to <= selection.from}
+                onClick={onAskAgent}
+              >
+                Ask AI agent
+              </button>
+            )}
+          </div>
+        </div>
       </div>
-      {parsed?.orphans.length ? (
-        <p className="warning">
-          {parsed.orphans.length} thread(s) are detached. Select their passage and choose Attach to selection.
-        </p>
-      ) : null}
     </fieldset>
   );
 });
+
+function CommentTarget({ source, range: { from, to } }: { source: string; range: SourceRange }) {
+  if (from !== to) {
+    return (
+      <span className="comment-target" title={`Selected range: ${from}–${to}`}>
+        <TextQuote size={14} />
+        <span>{source.slice(from, Math.min(to, from + 120))}</span>
+      </span>
+    );
+  }
+  return (
+    <span className="comment-target point" title={`Cursor at position ${from}`}>
+      <MapPin size={14} />
+      <span className="before-point">
+        <bdi>{source.slice(Math.max(0, from - 32), from).replace(/\r?\n/g, '↵')}</bdi>
+      </span>
+      <span className="point-marker" role="img" aria-label="Insertion point" />
+      <span>{source.slice(from, from + 32).replace(/\r?\n/g, '↵')}</span>
+    </span>
+  );
+}
+
+function ThreadMessage({
+  message,
+  editable,
+  edit,
+  onChange,
+  onSave,
+}: {
+  message: CommentMessage;
+  editable: boolean;
+  edit: CommentEdit | undefined;
+  onChange(edit: CommentEdit | undefined): void;
+  onSave(): void;
+}) {
+  const editButton = useRef<HTMLButtonElement>(null);
+  const editing = editable && edit !== undefined;
+  const stale = edit && edit.original !== message.body;
+  const canSave = edit && !stale && edit.body.trim() && edit.body.trim() !== message.body.trim();
+  const cancel = () => {
+    onChange(undefined);
+    editButton.current?.focus({ preventScroll: true });
+  };
+  return (
+    <div className="message">
+      <div className="message-header">
+        <strong>{message.author.displayName}</strong>
+        {editable && (
+          <button
+            ref={editButton}
+            onClick={() => (editing ? cancel() : onChange({ original: message.body, body: message.body }))}
+          >
+            {editing ? (
+              'Cancel'
+            ) : (
+              <>
+                <Pencil size={12} /> Edit
+              </>
+            )}
+          </button>
+        )}
+        {editing && (
+          <button className="primary" disabled={!canSave} onClick={onSave}>
+            Save edit
+          </button>
+        )}
+      </div>
+      {editing ? (
+        <div className="field message-edit">
+          {stale && (
+            <div role="alert" className="warning">
+              This comment changed elsewhere. Copy your draft before cancelling. Current text: {message.body}
+            </div>
+          )}
+          <textarea
+            autoFocus
+            aria-label="Edit comment"
+            rows={3}
+            value={edit.body}
+            onChange={(event) => onChange({ ...edit, body: event.target.value })}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                cancel();
+              } else if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && canSave) {
+                event.preventDefault();
+                onSave();
+              }
+            }}
+          />
+        </div>
+      ) : (
+        <p>{message.body}</p>
+      )}
+      <time dateTime={message.createdAt}>{new Date(message.createdAt).toLocaleString()}</time>
+      {message.editedAt && (
+        <time dateTime={message.editedAt} title={new Date(message.editedAt).toLocaleString()}>
+          {' '}
+          · edited
+        </time>
+      )}
+    </div>
+  );
+}
 
 function VoiceCommentControls({ voice }: { voice: CommentsPanelVoiceProps }) {
   const { state, shortcut, onStart, onStop, onCancel } = voice;

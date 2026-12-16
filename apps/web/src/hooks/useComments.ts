@@ -21,18 +21,28 @@ type CommentOperation = (
   revision: Awaited<ReturnType<typeof commentRevision>>,
 ) => Promise<void>;
 
+export interface CommentEdit {
+  readonly original: string;
+  readonly body: string;
+}
+
+export function editKey(threadId: string, messageId: string) {
+  return `${threadId}/${messageId}`;
+}
+
 interface CommentDraft {
   body: string;
   replies: Record<string, string>;
+  edits: ReadonlyMap<string, CommentEdit>;
 }
-const emptyDraft: CommentDraft = { body: '', replies: {} };
+const emptyDraft: CommentDraft = { body: '', replies: {}, edits: new Map() };
 
 interface Options {
   readonly workspace: GuardedWorkspace | undefined;
   readonly workspaceId?: string | undefined;
   readonly session: DocumentSession | undefined;
   readonly snapshot: DocumentSnapshot | undefined;
-  readonly selection: SourceRange;
+  readonly selection: SourceRange | undefined;
   /** Comments are read-only while a branch review is open. */
   readonly reviewing: boolean;
   readonly git: IsomorphicGitRepository | undefined;
@@ -62,19 +72,28 @@ export function useComments({
   const [threads, setThreads] = useState<readonly CommentThread[]>([]);
   // Select the draft during render, so a selection in the new file can never submit the old file's text.
   const [drafts, setDrafts] = useState(() => new Map<string | undefined, Map<WorkspacePath, CommentDraft>>());
-  const { body, replies } = (session && drafts.get(workspaceId)?.get(session.path)) ?? emptyDraft;
+  const { body, replies, edits } = (session && drafts.get(workspaceId)?.get(session.path)) ?? emptyDraft;
   function updateDraft(change: (draft: CommentDraft) => CommentDraft) {
     if (!session) return;
     setDrafts((previous) => {
       const folder = new Map(previous.get(workspaceId));
       const draft = change(folder.get(session.path) ?? emptyDraft);
-      if (draft.body || Object.values(draft.replies).some(Boolean)) folder.set(session.path, draft);
+      if (draft.body || draft.edits.size || Object.values(draft.replies).some(Boolean)) folder.set(session.path, draft);
       else folder.delete(session.path);
       return new Map(previous).set(workspaceId, folder);
     });
   }
   const setBody = useEvent((body: string) => updateDraft((draft) => ({ ...draft, body })));
   const setReplies = useEvent((replies: Record<string, string>) => updateDraft((draft) => ({ ...draft, replies })));
+  function updateEdit(key: string, edit: CommentEdit | undefined) {
+    updateDraft((draft) => {
+      const edits = new Map(draft.edits);
+      if (edit) edits.set(key, edit);
+      else edits.delete(key);
+      return { ...draft, edits };
+    });
+  }
+  const setEdit = useEvent(updateEdit);
   const [activeId, setActiveId] = useState<string>();
   const [busy, setBusy] = useState(false);
   const writeBusy = useRef(false);
@@ -193,7 +212,7 @@ export function useComments({
         store,
         async () => {
           // New anchors and resolutions refer to text that has actually been persisted.
-          const current = session.snapshot().dirty ? await saveDocument() : session.snapshot();
+          const current = session.snapshot().dirty || legacy.current.length ? await saveDocument() : session.snapshot();
           if (!current) return { result: undefined };
           if ((await readTextForComparison(workspace, current.path)) !== current.source)
             throw new Error('The document changed outside Markroot. Reload it before commenting.');
@@ -283,9 +302,11 @@ export function useComments({
   const add = useEvent(async (override?: { readonly range: SourceRange; readonly body: string }) => {
     const targetRange = override?.range ?? selection;
     const targetBody = override?.body ?? body;
-    if (!snapshot || targetRange.to <= targetRange.from || !targetBody.trim()) return;
+    if (!snapshot || !targetRange || targetRange.to < targetRange.from || !targetBody.trim()) return;
     const selectedBlock = snapshot.blocks.find((block) => targetRange.from >= block.from && targetRange.to <= block.to);
-    const blockLevel = !selectedBlock || ['frontmatter', 'raw', 'code'].includes(selectedBlock.kind);
+    const blockLevel =
+      targetRange.to > targetRange.from &&
+      (!selectedBlock || ['frontmatter', 'raw', 'code'].includes(selectedBlock.kind));
     const range = blockLevel && selectedBlock ? { from: selectedBlock.from, to: selectedBlock.to } : targetRange;
     await change(async (commentStore, current, revision) => {
       const id = await commentStore.create(
@@ -302,8 +323,18 @@ export function useComments({
     });
   });
   const repair = useEvent((id: string) => {
+    if (!selection) return;
     void change(async (commentStore, current, revision) => {
       await commentStore.reattach(current.path, id, current.source, selection, revision);
+    });
+  });
+  const saveEdit = useEvent((threadId: string, messageId: string) => {
+    const key = editKey(threadId, messageId);
+    const edit = edits.get(key);
+    if (!edit?.body.trim() || edit.body.trim() === edit.original.trim()) return;
+    void change(async (commentStore, current) => {
+      await commentStore.edit(current.path, threadId, messageId, edit.original, edit.body, profile);
+      updateEdit(key, undefined);
     });
   });
   const reply = useEvent((id: string) => {
@@ -350,6 +381,9 @@ export function useComments({
     setBody,
     replies,
     setReplies,
+    edits,
+    setEdit,
+    saveEdit,
     busy,
     writeBusy,
     legacy,

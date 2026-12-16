@@ -1,5 +1,11 @@
 # Changes
 
+## Comments
+
+- Keep the new comment box at the bottom while the discussion scrolls. Posting or clicking a margin card brings its thread into view.
+- Place a comment at the cursor between sentences or on a selected passage. The panel previews the location and Rendered marks a single point with a pin.
+- Edit your own comments and replies in place. Each revision preserves the original message, position in the discussion and resolution status.
+
 ## Interactive example project
 
 - Open **Try an example** or `?example` to edit a sample paper, reply to a comment, review two changes and export without granting folder access.

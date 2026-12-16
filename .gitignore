@@ -52,6 +52,8 @@ vite.config.*.timestamp-*
 .markroot-comment-selection-debug/
 # Local comment-gutter layout captures
 .markroot-comment-gutter-debug/
+# Local comment panel scrolling and point anchor fixtures
+.markroot-comment-panel-debug/
 # Local non-reflowing comment overlay captures
 .markroot-comment-overlay-debug/
 # Local rendered-selection timing traces

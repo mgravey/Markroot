@@ -17,6 +17,11 @@ import {
 } from './index.js';
 
 const ROOT = workspacePath('.markroot/comments');
+/** Revisions are ordinary, immutable message files so older readers can still display the thread. */
+interface MessageRecord extends CommentMessage {
+  readonly revises?: string;
+  readonly seq?: number;
+}
 /** Immutable after creation. Legacy files may still carry mutated state, which is read as the initial state. */
 interface ThreadRecord {
   version: 1;
@@ -92,23 +97,14 @@ export class CommentStore {
         persisted.add(id);
         const state = await this.state(record);
         if (state.deleted) continue;
-        const messages: CommentMessage[] = [];
-        for (const messageEntry of await this.list(workspacePath(`${entry.path}/messages`))) {
-          if (messageEntry.kind !== 'file' || !messageEntry.path.endsWith('.yaml')) continue;
-          const value = await this.parsed(messageEntry.path);
-          validateMessage(value);
-          if (messageEntry.path.split('/').at(-1) !== `${value.id}.yaml`)
-            throw new Error(`Comment message ID does not match ${messageEntry.path}`);
-          messages.push(value);
-        }
-        messages.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+        const { messages, updatedAt } = await this.messages(id);
         threads.push({
           id,
           selector: state.selector,
           status: state.status,
           createdAt: record.createdAt,
           messages,
-          updatedAt: [...messages.map((message) => message.createdAt), state.updatedAt].sort().at(-1)!,
+          updatedAt: updatedAt > state.updatedAt ? updatedAt : state.updatedAt,
           ...(state.sourceRevision ? { sourceRevision: state.sourceRevision } : {}),
           ...(state.resolution ? { resolution: state.resolution } : {}),
         });
@@ -184,6 +180,29 @@ export class CommentStore {
     await this.writeMessage(id, newMessage(body, author, new Date().toISOString()));
   }
 
+  async edit(
+    document: WorkspacePath,
+    id: string,
+    messageId: string,
+    originalBody: string,
+    body: string,
+    author: AuthorIdentity,
+  ): Promise<void> {
+    await this.requireState(document, id);
+    const { messages, nextSeq } = await this.messages(id);
+    const original = messages.find((message) => message.id === messageId);
+    if (!original) throw new MarkrootError('NOT_FOUND', 'Comment message not found.');
+    if (original.author.actorId !== author.actorId) throw new Error('You can only edit your own comments.');
+    if (original.body !== originalBody)
+      throw new Error('This comment changed elsewhere. Review the latest text before saving.');
+    if (body.trim() === original.body.trim()) return;
+    await this.writeMessage(id, {
+      ...newMessage(body, author, new Date().toISOString()),
+      revises: messageId,
+      seq: nextSeq,
+    });
+  }
+
   /** Finds the owner when a caller has only the thread ID. Reply still rechecks the thread's state before writing. */
   async threadDocument(id: string): Promise<WorkspacePath | undefined> {
     const record = await this.record(id);
@@ -254,13 +273,49 @@ export class CommentStore {
     }
   }
 
-  private async writeMessage(id: string, message: CommentMessage, preserveExisting = false): Promise<void> {
+  private async messages(id: string) {
+    const records: MessageRecord[] = [];
+    for (const entry of await this.list(workspacePath(`${threadDirectory(id)}/messages`))) {
+      if (entry.kind !== 'file' || !entry.path.endsWith('.yaml')) continue;
+      const value = await this.parsed(entry.path);
+      validateMessage(value);
+      if (entry.path.split('/').at(-1) !== `${value.id}.yaml`)
+        throw new Error(`Comment message ID does not match ${entry.path}`);
+      records.push(value);
+    }
+    // Originals come first in display order. Revising a message never moves it or changes its attribution.
+    records.sort(
+      (a, b) => (a.seq ?? 0) - (b.seq ?? 0) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
+    );
+    const messages = new Map<string, CommentMessage>();
+    let updatedAt = '';
+    let nextSeq = 1;
+    for (const record of records) {
+      if (record.revises) {
+        const original = messages.get(record.revises);
+        if (!original || original.author.actorId !== record.author.actorId) continue;
+        messages.set(original.id, { ...original, body: record.body, editedAt: record.createdAt });
+        nextSeq = record.seq! + 1;
+      } else {
+        messages.set(record.id, record);
+      }
+      if (record.createdAt > updatedAt) updatedAt = record.createdAt;
+    }
+    return { messages: [...messages.values()], updatedAt, nextSeq };
+  }
+  private async writeMessage(id: string, message: MessageRecord, preserveExisting = false): Promise<void> {
     validateMessage(message);
     const path = workspacePath(`${threadDirectory(id)}/messages/${safeId(message.id)}.yaml`);
     if (preserveExisting && (await this.exists(path))) return;
     await this.workspace.writeFileGuarded(
       path,
-      encode({ id: message.id, author: message.author, createdAt: message.createdAt, body: message.body }),
+      encode({
+        id: message.id,
+        author: message.author,
+        createdAt: message.createdAt,
+        body: message.body,
+        ...(message.revises ? { revises: message.revises, seq: message.seq } : {}),
+      }),
     );
   }
   private async writeEvent(
@@ -431,7 +486,7 @@ function selector(value: unknown): value is CommentSelector {
     typeof value.blockLevel === 'boolean'
   );
 }
-function validateMessage(value: unknown): asserts value is CommentMessage {
+function validateMessage(value: unknown): asserts value is MessageRecord {
   if (
     !object(value) ||
     typeof value.id !== 'string' ||
@@ -442,6 +497,11 @@ function validateMessage(value: unknown): asserts value is CommentMessage {
   )
     throw new Error('Invalid comment message YAML.');
   safeId(value.id);
+  if (value.revises !== undefined || value.seq !== undefined) {
+    if (typeof value.revises !== 'string' || !Number.isSafeInteger(value.seq) || (value.seq as number) < 1)
+      throw new Error('Invalid comment revision YAML.');
+    safeId(value.revises);
+  }
 }
 function validateRecord(value: unknown): asserts value is ThreadRecord {
   if (

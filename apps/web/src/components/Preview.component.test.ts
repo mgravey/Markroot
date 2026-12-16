@@ -323,6 +323,42 @@ describe('Preview', () => {
     expect(restore).toHaveBeenCalledOnce();
   });
 
+  it('places a comment at a single rendered click and draws a pin for a zero-width range', () => {
+    const from = source.indexOf('result');
+    const point = { from, to: from };
+    const thread: CommentThread = {
+      id: 'point',
+      status: 'open',
+      selector: createSelector(source, point),
+      messages: [{ id: 'note', author: { actorId: 'sam', displayName: 'Sam' }, body: 'Add here.', createdAt: 'now' }],
+      createdAt: 'now',
+      updatedAt: 'now',
+    };
+    stubRangeGeometry(new DOMRect(65, 12, 0, 20));
+    const { shadow, onNavigate, onSelect, onCommentActivate } = mount({
+      commenting: true,
+      comments: locateComments(source, [thread]),
+    });
+    const pin = shadow.querySelector<HTMLElement>('.comment-highlight.point')!;
+    expect(pin.style.left).toBe('65px');
+    expect(pin.style.height).toBe('20px');
+    click(shadow.querySelector('.comment-card')!);
+    expect(onCommentActivate).toHaveBeenCalledWith('point');
+    const paragraph = shadow.querySelector('p')!;
+    Object.defineProperty(document, 'caretPositionFromPoint', {
+      configurable: true,
+      value: () => ({ offsetNode: paragraph.lastChild, offset: 1 }),
+    });
+    try {
+      click(paragraph);
+      advance(450);
+      expect(onSelect).toHaveBeenCalledExactlyOnceWith(point);
+      expect(onNavigate).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(document, 'caretPositionFromPoint');
+    }
+  });
+
   it('draws and activates anchored comment cards and disconnects their resize observer', () => {
     const from = source.indexOf('careful');
     const createdAt = '2026-01-01';

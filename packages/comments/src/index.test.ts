@@ -24,6 +24,38 @@ const thread: CommentThread = {
 };
 
 describe('sidecar anchors', () => {
+  it('keeps a point between sentences, even when text is added there or above it', () => {
+    const text = 'One sentence. Another sentence.';
+    const position = text.indexOf('Another');
+    const range = { from: position, to: position };
+    const point = createSelector(text, range, true);
+    expect(point).toMatchObject({
+      exact: '',
+      prefix: 'One sentence. ',
+      suffix: 'Another sentence.',
+      blockLevel: false,
+    });
+    expect(locateSelector(text, point)).toEqual(range);
+    expect(locateSelector('Title\n' + text, point)).toEqual({ from: position + 6, to: position + 6 });
+    expect(locateSelector(text.replace('Another', 'New sentence. Another'), point)).toEqual(range);
+    expect(locateSelector(text.repeat(2), point)).toBeUndefined();
+    expect(locateSelector('One sentence. Changed.', point)).toBeUndefined();
+    expect(locateSelector('Another sentence. One sentence. ', point)).toBeUndefined();
+  });
+
+  it('supports document edges and never guesses when point context disappears', () => {
+    for (const pos of [0, source.length]) {
+      const range = { from: pos, to: pos };
+      const point = createSelector(source, range);
+      expect(locateSelector(source, point)).toEqual(range);
+      expect(locateSelector('', point)).toBeUndefined();
+    }
+    const empty = createSelector('', { from: 0, to: 0 });
+    expect(locateSelector('', empty)).toEqual({ from: 0, to: 0 });
+    expect(locateSelector('Other text', empty)).toBeUndefined();
+    expect(() => createSelector(source, { from: 3, to: 2 })).toThrow(RangeError);
+  });
+
   it('follows an unchanged passage across insertions without changing metadata', () => {
     const changed = `An introduction.\n\n${source}`;
     const original = JSON.stringify(thread);

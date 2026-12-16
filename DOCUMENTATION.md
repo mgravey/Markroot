@@ -164,7 +164,11 @@ With the channel active, **Ask AI agent** captures a source or rendered selectio
 
 ## Comments
 
-Unsent comment and reply drafts live in memory for the current tab, keyed by workspace ID and document path. Switching files cancels active dictation and clears the selection. Reopening the file restores the draft text for a new selection. If the browser cannot provide a stable workspace ID, leaving the folder discards that folder's drafts. Reloading the tab clears all unsent drafts.
+Open **Comments** and place the cursor or select a passage in Source or Rendered. The composer stays below the scrollable thread list and previews the target. For a point, the vertical bar shows exactly where the insertion belongs. Use **Add comment** or Ctrl/Cmd+Enter. Moving the cursor does not submit a draft. Selecting another passage while a passage comment is pending posts the previous note. Click a margin card to reveal its thread, or click the excerpt in the panel to return to the document.
+
+Use **Edit** on a comment or reply written by the current local profile (matching `actorId`). **Save edit** and Ctrl/Cmd+Enter save the revision. **Cancel** and Escape discard it. If the message changed while you were editing, Markroot keeps your draft and blocks a stale save. Hover over **edited** for the edit time.
+
+Unsent comment, reply and edit drafts live in memory for the current tab, keyed by workspace ID and document path. Switching files cancels active dictation and clears the selection. Reopening the file restores the draft text for a new selection. If the browser cannot provide a stable workspace ID, leaving the folder discards that folder's drafts. Reloading the tab clears all unsent drafts.
 
 With voice comments enabled, tap Alt+V (Option+V on Mac) to start or stop recording, or hold the shortcut while speaking. Releasing a hold before microphone access is granted cancels the recording. The browser may still show its permission prompt. Markroot stops any stream that arrives after cancellation.
 
@@ -194,11 +198,15 @@ body: |-
   It changes how I interpret the result.
 ```
 
-New threads and concurrent replies on different branches add distinct files, so Git can retain both. A resolution is branch-local until merged; Git carries a one-sided resolution into the merged branch. It records the reviewed source revision, passage/context, author, and time. The UI marks a resolved thread **needs review** if that passage or its immediate context no longer matches. Legacy resolutions without revision evidence also need review. Simultaneous edits to the same message or incompatible metadata changes can still require ordinary Git conflict resolution; YAML is not a semantic merge engine.
+Each edit adds a message file with a new UUID, the replacement body, `revises` pointing to the original message ID, and a positive `seq` one greater than the highest known revision sequence in the thread. Apply matching-author revisions in `seq`, `createdAt`, then `id` order. The last revision supplies the body and edit time. Both versions survive a concurrent Git merge. The original ID, author, creation time, position and reply count stay unchanged. Older clients may show these files as extra replies. Previous wording remains on disk even before a commit.
+
+New threads and concurrent replies on different branches add distinct files, so Git can retain both. A resolution is branch-local until merged. Git carries a one-sided resolution into the merged branch. It records the reviewed source revision, passage/context, author, and time. The UI marks a resolved thread **needs review** if that passage or its immediate context no longer matches. Legacy resolutions without revision evidence also need review.
+
+Point anchors have equal UTF-16 offsets, an empty `exact` string and `blockLevel: false`. Markroot looks for a unique match of the adjoining prefix and suffix. If text was inserted between them, two unique contexts in the same order keep the point immediately after the prefix. Ambiguous or missing context detaches the thread. Place the cursor and choose **Attach at cursor** to repair it.
 
 The original anchor is not rewritten as prose changes. The app locates the selected text, using context to disambiguate repeated passages. Deleted, rewritten, or ambiguous passages become **detached** rather than being attached to an arbitrary old offset. Select the intended passage and use **Attach to selection** to set a new anchor; this reopens the thread. Small source insertions outside the anchor context do not write sidecars. File renames currently require updating `document` in affected thread files; there is no automatic cross-rename document identity mapping.
 
-Deleting a thread writes `deleted: true` rather than deleting its reply files. This tombstone prevents a concurrent reply from resurrecting a deleted discussion after merging. The deleted history remains in Git and on disk. Comment metadata updates use guarded writes; malformed YAML and unresolved Git conflicts are reported and are not silently replaced with empty comment data.
+Deleting a thread writes a `delete` event and keeps its message files. This tombstone prevents a concurrent reply from resurrecting a deleted discussion after merging. The deleted history remains in Git and on disk. Comment metadata updates use guarded writes. Markroot reports malformed YAML and unresolved Git conflicts.
 
 Comment actions save any pending document edits first, then write sidecars immediately. They do not create a Git commit. Stage sidecars in the Git panel, or use AI-assisted document commits, which include that document’s sidecars (including deletion tombstones) in the reviewed candidate. A changed sidecar invalidates that candidate before committing. Other documents’ unstaged comments are excluded. `.markroot` is hidden from the document tree but its changes remain visible in Git. Checkout/merge reloads sidecars, and focus or refresh reloads external comment edits. Comment mutations are disabled while viewing a branch comparison.
 

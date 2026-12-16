@@ -373,7 +373,7 @@ Inline R expressions such as `` `r mean(x)` `` are shown as code, not evaluated.
 
 ## 8. Review comments
 
-Unsent comments and replies stay in the person's tab, separate for each workspace and file. They do not appear in
+Unsent comments, edits and replies stay in the person's tab, separate for each workspace and file. They do not appear in
 sidecars or the `threads` tool. If Markroot reports that the saved document changed while adding a comment, check
 the current document state and confirm the intended passage before retrying.
 
@@ -391,9 +391,17 @@ files show up as errors in Markroot.
 ### Reading a thread
 
 `thread.yaml` names the document (`document`, a path from the project root) and the commented passage
-(`selector.exact`, with up to 32 characters of `prefix` and `suffix` context). Each file in `messages/` is one message.
-Sort messages by `createdAt`. Each file in `events/` changes the thread's state; the latest by `seq` wins:
-`type: resolve` means resolved, `reopen` or `reattach` means open, and `delete` means the thread was deleted.
+(`selector.exact`, with up to 32 characters of `prefix` and `suffix` context). A point comment has `from` equal to
+`to` and an empty `exact`. It marks a place between the prefix and suffix. Use the current `point` offset from
+`threads` when available (UTF-16 units, `null` if detached). Never guess between repeated contexts.
+
+Sort original files in `messages/` by `createdAt`, then `id`. A file with `revises` is an edit to the original
+message with that ID. Apply edits by the same `author.actorId` in ascending `seq`, `createdAt`, then `id` order.
+The last edit supplies the body. Keep the original author and position. The live `threads` tool already returns
+the current text and includes `editedAt` on edited messages. Never create revisions on the person's behalf.
+
+Read `events/` in `seq`, `at`, then `id` order. A `resolve` event resolves the thread. A `reopen` or `reattach`
+event opens it again. A `reattach` replaces its selector. Any `delete` hides the thread.
 
 ### Replying
 
