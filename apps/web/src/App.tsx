@@ -17,7 +17,8 @@ import {
   BookOpen,
   CircleAlert,
   CircleDot,
-  Code2,
+  PanelLeftClose,
+  PanelLeftOpen,
   Columns2,
   Download,
   FileCode2,
@@ -1191,8 +1192,20 @@ export function App() {
     scroll.set({ origin: 'command', alignment: 'reveal' });
     setRightMode(mode);
   };
+  const sourceHidden = settings.sourceHidden && !detachedViewerRoot;
+  const sourceToggle = (
+    <button
+      className="viewer-option"
+      title={sourceHidden ? 'Show source' : 'Hide source'}
+      aria-label={sourceHidden ? 'Show source' : 'Hide source'}
+      onClick={() => updateSettings({ ...settings, sourceHidden: !sourceHidden })}
+    >
+      {sourceHidden ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+    </button>
+  );
   const viewerToolbar = (detached: boolean) => (
     <div className="pane-title viewer-toolbar">
+      {sourceHidden && sourceToggle}
       <div className="segmented" role="group" aria-label="Viewer mode">
         <button
           disabled={Boolean(review) || historyPreview.active}
@@ -1469,6 +1482,7 @@ export function App() {
                 event.preventDefault();
                 const line = Number.parseInt(lineInput, 10);
                 if (Number.isFinite(line) && line > 0) {
+                  if (sourceHidden) updateSettings({ ...settings, sourceHidden: false });
                   setGoToLine(undefined);
                   window.setTimeout(() => setGoToLine(line), 0);
                 }
@@ -1625,7 +1639,7 @@ export function App() {
         </aside>
 
         <main
-          className={`workspace ${detachedViewerRoot ? 'viewer-detached' : ''}`}
+          className={`workspace ${detachedViewerRoot ? 'viewer-detached' : sourceHidden ? 'source-hidden' : ''}`}
           ref={workspacePane}
           style={{ '--source-width': `${settings.sourcePaneRatio * 100}%` } as CSSProperties}
         >
@@ -1657,9 +1671,9 @@ export function App() {
             </div>
           ) : (
             <>
-              <section className="pane source-pane">
+              <section className="pane source-pane" hidden={sourceHidden}>
                 <div className="pane-title">
-                  <Code2 size={15} />
+                  {!detachedViewerRoot && sourceToggle}
                   <span>{review ? 'Source · branch review' : 'Source'}</span>
                   {trackChangesToggle}
                   <span className="spacer" />
@@ -1723,7 +1737,7 @@ export function App() {
                           goToLine={goToLine}
                           selectionTarget={agentSelection}
                           previewSelectionTarget={sourceSelectionTarget}
-                          focusOnPreviewSelection={!commentsInteractive}
+                          focusOnPreviewSelection={!sourceHidden && !commentsInteractive}
                           pointerStore={pointerStore}
                           pairedPointerEnabled={pairedPointerEnabled}
                           onChange={applySource}
@@ -1741,15 +1755,17 @@ export function App() {
               </section>
               {!detachedViewerRoot && (
                 <>
-                  <PaneResizer
-                    label="Resize source and viewer panes"
-                    value={settings.sourcePaneRatio}
-                    min={0.25}
-                    max={0.75}
-                    keyboardStep={0.02}
-                    pixelsPerUnit={workspacePaneWidth}
-                    onChange={resizeSourcePane}
-                  />
+                  {!sourceHidden && (
+                    <PaneResizer
+                      label="Resize source and viewer panes"
+                      value={settings.sourcePaneRatio}
+                      min={0.25}
+                      max={0.75}
+                      keyboardStep={0.02}
+                      pixelsPerUnit={workspacePaneWidth}
+                      onChange={resizeSourcePane}
+                    />
+                  )}
                   <section className="pane right-pane">
                     {viewerToolbar(false)}
                     <div className="right-scroll" style={viewerWidthStyle}>

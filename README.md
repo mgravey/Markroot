@@ -22,6 +22,7 @@ The visual identity uses a rooted pilcrow, with a Lottie-ready After Effects sou
 - Bidirectional block/character navigation, paired active-paragraph highlighting, shared search highlighting, and interaction-owned center-line alignment
 - Persistent font-family and display-size controls that proportionally scale each writing surface without affecting export typography, plus optional justified viewer text
 - A live detachable visual/rendered viewer for a second window or monitor, with focus and reattach controls
+- Use **Hide source** beside the Source heading to give Rendered or Visual the full workspace while commenting or editing. **Show source** in the viewer toolbar restores the split. The browser remembers both visibility and split width. Detaching the viewer always shows Source in the main window.
 - Persisted drag handles for resizing the file tree and balancing the source and viewer panes
 - Intent-locked pane synchronization that continuously follows whichever pane the user scrolls without feedback loops
 - Git-tracked YAML comment sidecars keep Markdown clean: one directory per thread and one file per reply, with branch-local resolution history, revision-aware anchors, and automatic migration of legacy embedded comments on save; selections and comment cards work in both source and rendered views

@@ -27,6 +27,7 @@ export interface MarkrootSettings {
   /** Rendered content width as a percentage of the default measure; 0 fits the pane. */
   readonly viewerWidth: number;
   readonly filesPaneWidth: number;
+  readonly sourceHidden: boolean;
   readonly sourcePaneRatio: number;
   readonly outlineDepth: OutlineDepth;
   readonly outlineShowFigures: boolean;
@@ -104,6 +105,7 @@ export function defaultSettings(): MarkrootSettings {
     viewerA4Zoom: 100,
     viewerA4: false,
     filesPaneWidth: 250,
+    sourceHidden: false,
     sourcePaneRatio: 0.5,
     outlineDepth: 2,
     outlineShowFigures: false,
@@ -127,6 +129,7 @@ export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = 
       | 'viewerJustified'
       | 'viewerA4LineNumbers'
       | 'viewerA4'
+      | 'sourceHidden'
       | 'outlineShowFigures',
   ) => (typeof value[key] === 'boolean' ? value[key] : defaults[key]);
   const profile = (value.profile && typeof value.profile === 'object' ? value.profile : {}) as Partial<
@@ -158,6 +161,7 @@ export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = 
         ? 0
         : Math.round(clampNumber(value.viewerWidth, MIN_VIEWER_WIDTH, MAX_VIEWER_WIDTH, defaults.viewerWidth)),
     filesPaneWidth: clampNumber(value.filesPaneWidth, 180, 420, defaults.filesPaneWidth),
+    sourceHidden: flag('sourceHidden'),
     sourcePaneRatio: clampNumber(value.sourcePaneRatio, 0.25, 0.75, defaults.sourcePaneRatio),
     outlineDepth: normalizeOutlineDepth(value.outlineDepth),
     outlineShowFigures: flag('outlineShowFigures'),

@@ -200,6 +200,14 @@ describe('viewer layout settings', () => {
     expect(normalizeSettings({ viewerA4Zoom: 0 }).viewerA4Zoom).toBe(50);
   });
 
+  it('remembers source visibility independently of the split width', () => {
+    expect(normalizeSettings({}).sourceHidden).toBe(false);
+    expect(normalizeSettings({ sourceHidden: true, sourcePaneRatio: 0.4 })).toMatchObject({
+      sourceHidden: true,
+      sourcePaneRatio: 0.4,
+    });
+  });
+
   it('keeps A4 opt-in for existing profiles', () => {
     expect(normalizeSettings({}).viewerA4).toBe(false);
     expect(normalizeSettings({ viewerA4: 'false' }).viewerA4).toBe(false);

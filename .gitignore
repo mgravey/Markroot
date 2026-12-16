@@ -94,3 +94,6 @@ Adobe After Effects Auto-Save/
 # Local A4 layout and PDF comparison fixtures
 /apps/web/a4-local-test*.html
 /apps/web/a4-local-test*.pdf
+
+# Local workspace layout test profiles
+.markroot-layout-profile/

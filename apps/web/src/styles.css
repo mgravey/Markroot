@@ -825,6 +825,7 @@ button:disabled {
   min-height: 0;
   background: var(--surface-strong);
 }
+.workspace.source-hidden,
 .workspace.viewer-detached {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -911,6 +912,9 @@ button:disabled {
   grid-template-rows: 36px minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
+}
+.source-pane[hidden] {
+  display: none;
 }
 .source-pane {
   min-width: 0;
@@ -2221,7 +2225,7 @@ mark {
   .pane-resizer {
     display: none;
   }
-  .right-pane {
+  .workspace:not(.source-hidden) .right-pane {
     display: none;
   }
   .reviewbar,

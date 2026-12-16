@@ -35,6 +35,7 @@ vi.mock('@markroot/settings', async (original) => {
   const actual = await original<typeof import('@markroot/settings')>();
   return {
     ...actual,
+    saveSettings: vi.fn().mockResolvedValue(undefined),
     loadSettings: vi.fn().mockResolvedValue(actual.defaultSettings()),
     loadAgentChannelFolders: vi.fn().mockResolvedValue([]),
     loadRecentWorkspace: vi.fn().mockResolvedValue({ name: 'test' }),
@@ -268,4 +269,19 @@ it('zooms only in A4 mode and resets to fit the pane', async () => {
   expect(preview()).toMatchObject({ fontSize: 12, paperZoom: 100 });
   await click(button(host, 'Zoom out'));
   expect(preview()).toMatchObject({ fontSize: 12, paperZoom: 90 });
+});
+
+it('keeps the viewer mounted and restores the source split after hiding it', async () => {
+  const { host, click } = await openPaper();
+  const viewer = element(host, '.right-pane');
+  const pane = element(host, '.source-pane');
+  const divider = '[aria-label="Resize source and viewer panes"]';
+  await click(element(host, '[aria-label="Hide source"]'));
+  expect(pane.hidden).toBe(true);
+  expect(host.querySelector(divider)).toBeNull();
+  expect(vi.mocked(SourceEditor).mock.lastCall![0].focusOnPreviewSelection).toBe(false);
+  await click(element(viewer, '[aria-label="Show source"]'));
+  expect(pane.hidden).toBe(false);
+  expect(host.querySelector(divider)).toBeTruthy();
+  expect(element(host, '.right-pane')).toBe(viewer);
 });
