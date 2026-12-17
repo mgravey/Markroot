@@ -1,5 +1,9 @@
 # Changes
 
+## Recent projects
+
+- Reopen the last file selected in each recent project and expand its parent folders in the file tree. The browser keeps the path with the folder bookmark.
+
 ## Comments
 
 - Keep the new comment box at the bottom while the discussion scrolls. Posting or clicking a margin card brings its thread into view.

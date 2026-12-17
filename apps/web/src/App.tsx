@@ -633,7 +633,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
     snapshot: () => activeSession.current?.snapshot(),
     documentPaths: () => workspacePaths,
     openFile: async (path) => {
-      await openFile(path, undefined, false);
+      await openFile(path, undefined, 'agent');
       return activeSession.current?.snapshot();
     },
     goToLine: (line) => {

@@ -72,6 +72,8 @@ export interface RecentProject {
   readonly name: string;
   readonly handle: FileSystemDirectoryHandle;
   readonly lastOpenedAt: number;
+  /** Folder-relative path of the last file the user successfully opened. */
+  readonly lastFile?: string;
   readonly pinned?: boolean;
 }
 /** Browser-local consent for a folder identified by the recent-project registry. */
@@ -256,16 +258,28 @@ export async function forgetProject(id: string): Promise<void> {
   });
 }
 
-/** An empty label resets the display name to the folder name. */
-export async function renameProject(id: string, label: string): Promise<void> {
-  await withProjects(async (storage) => {
-    await storage.set(
-      PROJECTS_KEY,
-      (await readProjects(storage)).map((project) =>
-        project.id === id ? { ...project, name: label.trim() || project.handle.name } : project,
-      ),
-    );
+/** Preserve recency and never recreate a bookmark removed while a file was loading. */
+function updateProject(id: string, update: (project: RecentProject) => RecentProject): Promise<void> {
+  return withProjects(async (storage) => {
+    const projects = await readProjects(storage);
+    const current = projects.find((project) => project.id === id);
+    if (!current) return;
+    const next = update(current);
+    if (next !== current)
+      await storage.set(
+        PROJECTS_KEY,
+        projects.map((project) => (project.id === id ? next : project)),
+      );
   });
+}
+
+/** An empty label resets the display name to the folder name. */
+export function renameProject(id: string, label: string): Promise<void> {
+  return updateProject(id, (project) => ({ ...project, name: label.trim() || project.handle.name }));
+}
+
+export function rememberProjectFile(id: string, path: string): Promise<void> {
+  return updateProject(id, (project) => (project.lastFile === path ? project : { ...project, lastFile: path }));
 }
 
 function withProjects<T>(operation: (storage: SettingsBackend) => Promise<T>): Promise<T> {

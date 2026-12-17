@@ -14,6 +14,7 @@ import {
   forgetProject,
   listRecentProjects,
   rememberProject,
+  rememberProjectFile,
   renameProject as persistProjectName,
   workspaceIdFor,
   loadPendingSession,
@@ -26,6 +27,7 @@ import type { useComments } from './useComments.js';
 import type { useGitRepository } from './useGitRepository.js';
 import { useEvent } from './useEvent.js';
 import { examplePaper } from '../example/project.js';
+import { isDocumentLink, isTextFile } from '../workspace-files.js';
 import {
   AGENTS_PATH,
   SKILL_PATH,
@@ -77,6 +79,7 @@ export function useWorkspaceDocuments({
   const [session, setSession] = useState<DocumentSession>();
   const [snapshot, setSnapshot] = useState<DocumentSnapshot>();
   const [fileVersion, setFileVersion] = useState<string>();
+  const [initialFile, setInitialFile] = useState<{ path: WorkspacePath; generation: number; request: number }>();
   const documentRequest = useRef(0);
   const folderGeneration = useRef(0);
   const openWorkspace = useRef<FileSystemAccessWorkspace | undefined>(undefined);
@@ -102,12 +105,14 @@ export function useWorkspaceDocuments({
     setEntries(nextEntries);
     setCitations(records);
     setWorkspace(next);
+    setInitialFile({ path: examplePaper, generation: folderGeneration.current, request: documentRequest.current });
   });
-  // Wait for the new workspace's comment store and repository to be bound before opening the paper.
-  const openExamplePaper = useEvent(() => openFile(examplePaper));
+  // Open after React binds the new comment store and repository. A newer folder or file selection wins.
+  const openInitialFile = useEvent((path: WorkspacePath) => openFile(path, undefined, 'restore'));
   useEffect(() => {
-    if (example && workspace) void openExamplePaper().catch(reportError);
-  }, [example, workspace, openExamplePaper, reportError]);
+    if (initialFile?.generation === folderGeneration.current && initialFile.request === documentRequest.current)
+      void openInitialFile(initialFile.path).catch(reportError);
+  }, [initialFile, openInitialFile, reportError]);
   const reportProjectError = useEvent((error: unknown, project?: RecentProject) => {
     if (project && (errorName(error) === 'NotFoundError' || errorName(error) === 'NotAllowedError')) {
       setUnavailableProject(project);
@@ -301,7 +306,7 @@ export function useWorkspaceDocuments({
     activeSession.current = undefined;
     setSession(undefined);
     setSnapshot(undefined);
-    documentRequest.current += 1;
+    const initialRequest = ++documentRequest.current;
     fileVersionRef.current = undefined;
     setFileVersion(undefined);
     setCitations([]);
@@ -334,9 +339,14 @@ export function useWorkspaceDocuments({
     const latest = settingsRef.current;
     if (configured && (configured.displayName || configured.email))
       updateSettings({ ...latest, profile: { ...latest.profile, ...configured } });
+    if (documentRequest.current !== initialRequest) return;
     setNotice(
       `Opened ${project?.name ?? handle.name}. Files stay on this device.${skippedEntriesNotice(next.skippedEntries)}`,
     );
+    if (project?.lastFile) {
+      const file = nextEntries.find((entry) => entry.kind === 'file' && entry.path === project.lastFile);
+      if (file && isTextFile(file.path)) setInitialFile({ path: file.path, generation, request: initialRequest });
+    }
   }
 
   const openWorkspaceLink = useEvent((path: string, fragment?: string) => {
@@ -345,12 +355,11 @@ export function useWorkspaceDocuments({
       setNotice(`${path} is not a file in this folder.`);
       return;
     }
-    if (/\.(?:md|qmd|markdown|txt|bib|bibtex|ya?ml)$/i.test(path))
-      void openFile(entry.path, fragment).catch(reportError);
+    if (isDocumentLink(path)) void openFile(entry.path, fragment).catch(reportError);
     else setNotice(`${path} cannot be opened in Markroot.`);
   });
 
-  async function openFile(path: WorkspacePath, fragment?: string, interactive = true) {
+  async function openFile(path: WorkspacePath, fragment?: string, mode: 'select' | 'restore' | 'agent' = 'select') {
     if (!workspace || !comments().store) return;
     if (comments().writeBusy.current) {
       setNotice('Wait for the comment to finish saving.');
@@ -358,7 +367,7 @@ export function useWorkspaceDocuments({
     }
     const current = activeSession.current?.snapshot();
     if (current?.dirty) {
-      if (!interactive) return;
+      if (mode !== 'select') return;
       if (!window.confirm('Discard unsaved edits and open another file?')) return;
       if (!example) await deletePendingSession(pendingWorkspace(), current.path).catch(() => undefined);
     }
@@ -378,7 +387,9 @@ export function useWorkspaceDocuments({
       const base = git ? await git.readFileAtRef(path, 'HEAD').catch(() => '') : undefined;
       if (context !== documentRequest.current) return;
       const pending =
-        interactive && !example ? await loadPendingSession(pendingWorkspace(), path).catch(() => undefined) : undefined;
+        mode !== 'agent' && !example
+          ? await loadPendingSession(pendingWorkspace(), path).catch(() => undefined)
+          : undefined;
       if (context !== documentRequest.current) return;
       const diskChanged = pending?.baseVersion !== undefined && pending.baseVersion !== stat.version;
       const restore =
@@ -420,6 +431,8 @@ export function useWorkspaceDocuments({
       fileVersionRef.current = stat.version;
       setFileVersion(stat.version);
       onDocumentOpened(path, base, firstBlock?.id, fragment);
+      if (mode === 'select' && workspaceIdRef.current)
+        void rememberProjectFile(workspaceIdRef.current, path).catch(() => undefined);
       setNotice(
         [
           migrationThreads.length
@@ -432,7 +445,7 @@ export function useWorkspaceDocuments({
       );
       return next;
     } catch (error) {
-      reportError(error);
+      if (context === documentRequest.current) reportError(error);
     }
   }
 

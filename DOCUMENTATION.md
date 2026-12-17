@@ -22,6 +22,12 @@ Markroot is a pnpm workspace. Every package exposes contracts from its public `s
 
 The selected folder is the only repository source of truth. Folder handles, preferences, author profiles, and transient recovery drafts are stored in IndexedDB. A dirty document is checkpointed after edits and offered for recovery when that same workspace path is reopened; the checkpoint is deleted after a successful save or explicit discard. No repository mirror is maintained. Guarded document writes and browser Git mutations use one Web Lock per selected folder; native Git is still outside that lock, so every browser Git mutation performs a last-moment repository fingerprint check.
 
+## Reopening projects
+
+Each of the twelve recent project bookmarks in IndexedDB can store a `lastFile` path relative to its folder. Selecting a file in the tree or following a document link updates the bookmark after the file opens successfully. The stable folder ID keeps identically named projects separate. Removing a bookmark or clearing it from the recent list also forgets the path.
+
+Opening a folder through the picker, the project menu or startup restore checks the path against the current file tree. If it still names an editable file, Markroot opens it with the usual recovery prompt, comments and undo history and expands its parent folders. A newer selection takes priority while the project loads. If the path is missing, the folder stays open for a new selection.
+
 ## Example project
 
 The welcome screen and `?example` start an isolated session. The files under `apps/web/src/example/project/` are bundled as text in a lazy chunk that the service worker precaches. `createExample` seeds a new `MemoryWorkspace`, creates a comment with the normal YAML sidecar store and commits the files on `main`. A second commit on `suggestions` supplies two edits for branch review. Keep the comment quote and proposed changes in sync with `paper.qmd` when revising the paper.

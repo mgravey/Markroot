@@ -4,9 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   defaultSettings,
   listRecentProjects,
+  loadPendingSession,
   loadRecentWorkspace,
   loadSettings,
   rememberProject,
+  rememberProjectFile,
   renameProject,
   forgetProject,
 } from '@markroot/settings';
@@ -28,6 +30,7 @@ vi.mock('@markroot/settings', async (original) => ({
     handle,
     lastOpenedAt: 1,
   })),
+  rememberProjectFile: vi.fn().mockResolvedValue(undefined),
   forgetProject: vi.fn().mockResolvedValue(undefined),
   renameProject: vi.fn().mockResolvedValue(undefined),
   workspaceIdFor: vi.fn().mockResolvedValue('folder-id'),
@@ -187,6 +190,7 @@ describe('workspace restore and links', () => {
     const loaded = deferred();
     vi.mocked(options.onDocumentOpened).mockImplementation(() => loaded.resolve());
     const read = vi.spyOn(hook.current.workspace as MemoryWorkspace, 'readFile');
+    vi.mocked(rememberProjectFile).mockRejectedValueOnce(new Error('Storage unavailable'));
     const target = resolveWorkspaceLink('../notes/b%20q.qmd#intro', 'docs/a.md')!;
     await act(async () => {
       hook.current.openWorkspaceLink(target.path);
@@ -194,6 +198,7 @@ describe('workspace restore and links', () => {
     });
     expect(read).toHaveBeenCalledWith('notes/b q.qmd');
     expect(hook.current.snapshot?.path).toBe('notes/b q.qmd');
+    expect(rememberProjectFile).toHaveBeenCalledExactlyOnceWith('folder-id', 'notes/b q.qmd');
     act(() => hook.current.openWorkspaceLink('image.png'));
     expect(options.setNotice).toHaveBeenLastCalledWith('image.png cannot be opened in Markroot.');
     act(() => hook.current.openWorkspaceLink('absent.md'));
@@ -270,6 +275,8 @@ describe('document loads with real comment lifecycle effects', () => {
         await openingB;
       });
       expect(hook.current.snapshot).toMatchObject({ path: 'docs/c.md', source: 'third' });
+      expect(rememberProjectFile).toHaveBeenCalledTimes(2);
+      expect(rememberProjectFile).toHaveBeenLastCalledWith('folder-id', 'docs/c.md');
     } finally {
       hook.unmount();
     }
@@ -323,6 +330,99 @@ async function readyProject() {
 }
 
 describe('project selection', () => {
+  it('reopens the remembered file on startup through the normal recovery and comment flow', async () => {
+    const recent = { ...project('test'), id: 'folder-id', lastFile: 'notes/b q.qmd' };
+    vi.mocked(loadSettings).mockResolvedValue(defaultSettings());
+    vi.mocked(loadRecentWorkspace).mockResolvedValue(recent.handle);
+    vi.mocked(rememberProject).mockResolvedValueOnce(recent);
+    vi.mocked(loadPendingSession).mockResolvedValueOnce({
+      workspaceId: recent.id,
+      workspaceName: recent.name,
+      path: recent.lastFile,
+      source: 'recovered draft',
+      updatedAt: new Date().toISOString(),
+    });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const { hook, connected, options } = setup(true);
+    try {
+      await act(async () => {
+        await connected.promise;
+      });
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Recover browser-local edits'));
+      expect(hook.current.snapshot).toMatchObject({ path: recent.lastFile, source: 'recovered draft', dirty: true });
+      expect(options.onDocumentOpened).toHaveBeenCalledOnce();
+      expect(rememberProjectFile).not.toHaveBeenCalled();
+    } finally {
+      confirm.mockRestore();
+      hook.unmount();
+    }
+  });
+
+  it('uses the saved path when the folder is picked again', async () => {
+    const { hook } = await readyProject();
+    const recent = { ...project('paper'), lastFile: 'docs/c.md' };
+    vi.stubGlobal('showDirectoryPicker', vi.fn().mockResolvedValue(recent.handle));
+    vi.mocked(rememberProject).mockResolvedValueOnce(recent);
+    try {
+      await act(async () => {
+        await hook.current.chooseFolder();
+      });
+      expect(hook.current.snapshot).toMatchObject({ path: recent.lastFile, source: 'third' });
+    } finally {
+      vi.unstubAllGlobals();
+      hook.unmount();
+    }
+  });
+
+  it.each(['missing.md', 'docs', 'image.png'])(
+    'leaves the folder open for selection when %s cannot reopen',
+    async (lastFile) => {
+      const { hook, options } = await readyProject();
+      const recent = { ...project('paper'), lastFile };
+      vi.mocked(rememberProject).mockResolvedValueOnce(recent);
+      try {
+        await act(async () => {
+          await hook.current.selectProject(recent);
+        });
+        expect(hook.current.rootName).toBe('paper');
+        expect(hook.current.snapshot).toBeUndefined();
+        expect(options.onDocumentLoading).not.toHaveBeenCalled();
+        expect(options.reportError).not.toHaveBeenCalled();
+      } finally {
+        hook.unmount();
+      }
+    },
+  );
+
+  it('keeps a file selected while the folder is still connecting', async () => {
+    vi.mocked(loadSettings).mockResolvedValue(defaultSettings());
+    const started = deferred();
+    const resume = deferred();
+    vi.mocked(rememberProject).mockImplementationOnce(async () => {
+      started.resolve();
+      await resume.promise;
+      return { ...project('test'), lastFile: 'docs/c.md' };
+    });
+    const { hook, connected, options } = setup(true);
+    try {
+      await act(async () => {
+        await started.promise;
+      });
+      await act(async () => {
+        await hook.current.openFile(workspacePath('docs/a.md'));
+      });
+      await act(async () => {
+        resume.resolve();
+        await connected.promise;
+      });
+      expect(hook.current.snapshot?.path).toBe('docs/a.md');
+      expect(options.onDocumentOpened).toHaveBeenCalledOnce();
+      expect(rememberProjectFile).toHaveBeenCalledExactlyOnceWith('folder-id', 'docs/a.md');
+    } finally {
+      hook.unmount();
+    }
+  });
+
   it('shows remembered projects without requesting permission on startup when access needs a click', async () => {
     const request = vi.fn().mockResolvedValue('granted');
     const recent = project('paper', request);

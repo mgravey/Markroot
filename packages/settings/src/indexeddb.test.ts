@@ -3,10 +3,13 @@ import { forceCloseDatabase, IDBFactory } from 'fake-indexeddb';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   defaultSettings,
+  forgetProject,
   listRecentProjects,
   loadPendingSession,
   loadSettings,
   rememberProject,
+  rememberProjectFile,
+  renameProject,
   savePendingSession,
   saveSettings,
   setSettingsBackend,
@@ -52,6 +55,27 @@ function folder(name: string): FileSystemDirectoryHandle {
 }
 
 describe('recent projects in IndexedDB', () => {
+  it('keeps the last file per folder across reconnects, without reordering or reviving bookmarks', async () => {
+    const first = await rememberProject(folder('paper'));
+    const second = await rememberProject(folder('paper'));
+    await Promise.all([
+      rememberProjectFile(first.id, 'first.md'),
+      renameProject(first.id, 'Thesis'),
+      rememberProjectFile(second.id, 'references.bib'),
+      rememberProjectFile(first.id, 'chapters/final draft.qmd'),
+    ]);
+    setSettingsBackend();
+    expect(await listRecentProjects()).toMatchObject([
+      { id: second.id, lastFile: 'references.bib' },
+      { id: first.id, name: 'Thesis', lastFile: 'chapters/final draft.qmd' },
+    ]);
+    expect((await rememberProject(first.handle)).lastFile).toBe('chapters/final draft.qmd');
+    await forgetProject(first.id);
+    await rememberProjectFile(first.id, 'late.md');
+    expect(await listRecentProjects()).toHaveLength(1);
+    expect((await rememberProject(first.handle)).lastFile).toBeUndefined();
+  });
+
   it('keeps every opened folder when comparing handles takes a real async turn', async () => {
     const first = folder('paper');
     const second = folder('thesis');

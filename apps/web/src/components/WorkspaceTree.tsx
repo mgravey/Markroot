@@ -1,8 +1,9 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { ChevronDown, ChevronRight, Copy, File, FileCode2, Folder, FolderOpen, Image as ImageIcon } from 'lucide-react';
 import type { WorkspacePath } from '@markroot/core';
 import type { GitFileStatus } from '@markroot/git';
 import type { WorkspaceEntry } from '@markroot/workspace';
+import { isTextFile } from '../workspace-files.js';
 
 interface Props {
   entries: readonly WorkspaceEntry[];
@@ -21,6 +22,17 @@ export interface TreeNode extends WorkspaceEntry {
 export function WorkspaceTree({ entries, activePath, gitStatus, onOpen, onCopy }: Props) {
   const roots = useMemo(() => buildTree(entries), [entries]);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+
+  // Reveal nested files opened without a tree click, while still allowing manual collapse.
+  useEffect(() => {
+    if (!activePath?.includes('/')) return;
+    setExpanded((current) => {
+      const next = new Set(current);
+      for (let slash = activePath.indexOf('/'); slash !== -1; slash = activePath.indexOf('/', slash + 1))
+        next.add(activePath.slice(0, slash));
+      return next.size === current.size ? current : next;
+    });
+  }, [activePath]);
 
   const changed = useMemo(
     () => new Set(gitStatus.filter((status) => status.state !== 'unmodified').map((status) => status.path)),
@@ -176,7 +188,4 @@ function isImage(path: string): boolean {
 }
 function isMarkdown(path: string): boolean {
   return /\.(?:md|qmd)$/i.test(path);
-}
-function isTextFile(path: string): boolean {
-  return /\.(?:bib|bibtex|csl|css|csv|html?|js|json|jsx|md|mjs|qmd|scss|toml|ts|tsx|txt|ya?ml)$/i.test(path);
 }
