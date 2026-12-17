@@ -140,6 +140,7 @@ describe('document saves', () => {
       fileVersion: options.fileVersionRef.current,
       setFileVersion: options.setFileVersion,
       setNotice: options.setNotice,
+      onReload: vi.fn(),
       autoReload: false,
       paused: false,
     });

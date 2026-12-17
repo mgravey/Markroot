@@ -276,11 +276,51 @@ it('keeps an unsent draft with its document when selecting passages in another f
   expect(await new CommentStore(workspace).load(path)).toHaveLength(0);
 });
 
+it('gives each automatic reload five seconds and leaves later notices alone', async () => {
+  const { host, click } = await openPaper();
+  const advance = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  const reload = async (text: string) => {
+    await workspace.writeFile(path, text);
+    await act(async () => void window.dispatchEvent(new Event('focus')));
+    expect(element(host, '.reload-notice[role="status"]').textContent).toContain('Reloaded paper.qmd');
+    expect(vi.mocked(SourceEditor).mock.lastCall![0].value).toBe(text);
+  };
+  await reload('First change');
+  await advance(3000);
+  await reload('Second change');
+  await advance(4999);
+  expect(host.querySelector('.reload-notice')).not.toBeNull();
+  await advance(1);
+  expect(host.querySelector('.reload-notice')).toBeNull();
+
+  await reload('Third change');
+  act(() => vi.mocked(SourceEditor).mock.lastCall![0].onChange('My edit'));
+  await click(button(host, 'Save'));
+  await advance(5500);
+  expect(element(host, '.notice').textContent).toContain('Saved paper.qmd.');
+});
+
+it('shows a background reload when the tab becomes visible and allows early dismissal', async () => {
+  const { host, click } = await openPaper();
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  act(() => void document.dispatchEvent(new Event('visibilitychange')));
+  await workspace.writeFile(path, 'Changed in the background');
+  await act(async () => void (await vi.advanceTimersByTimeAsync(1100)));
+  expect(vi.mocked(SourceEditor).mock.lastCall![0].value).toBe('Changed in the background');
+  await act(async () => void (await vi.advanceTimersByTimeAsync(6000)));
+  visibility.mockReturnValue('visible');
+  await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+  await click(button(element(host, '.reload-notice'), 'Dismiss notice'));
+  expect(host.querySelector('.reload-notice')).toBeNull();
+});
+
 it('saves the retained editor text after Keep mine even when it started clean', async () => {
   vi.mocked(loadSettings).mockResolvedValueOnce({ ...defaultSettings(), reloadExternalChanges: false });
   const { host, click, flush } = await openPaper();
   await workspace.writeFile(path, 'External edit');
   await act(async () => void (await vi.advanceTimersByTimeAsync(1100)));
+  expect(host.querySelector('.reload-notice')).toBeNull();
+  await act(async () => void (await vi.advanceTimersByTimeAsync(6000)));
   await click(button(host, 'Keep mine'));
   await flush();
   expect(await workspace.readFile(path)).toBe('External edit');

@@ -39,6 +39,7 @@ function setup(initial: string, overrides: Partial<Parameters<typeof useExternal
     autoReload: true,
     paused: false,
     setNotice: vi.fn(),
+    onReload: vi.fn(),
     intervalMs: 60_000,
     ...overrides,
   };
@@ -82,7 +83,7 @@ describe('useExternalChanges', () => {
     });
     expect(t.fileVersionRef.current).toBe('v2');
     expect(t.options.setFileVersion).toHaveBeenCalledWith('v2');
-    expect(t.options.setNotice).toHaveBeenCalledWith(expect.stringMatching(/^Reloaded paper\.md/));
+    expect(t.options.onReload).toHaveBeenCalledWith(path, 'v2');
     expect(t.hook.current.conflict).toBeUndefined();
   });
 
@@ -94,6 +95,7 @@ describe('useExternalChanges', () => {
     await tick();
     expect(t.session.snapshot().source).toBe('Original with my edit\n');
     expect(t.hook.current.conflict).toEqual({ path, version: 'v2', source: 'Original rewritten by AI\n' });
+    expect(t.options.onReload).not.toHaveBeenCalled();
 
     act(() => t.hook.current.loadDiskVersion());
     expect(t.session.snapshot()).toMatchObject({ source: 'Original rewritten by AI\n', dirty: false });
@@ -174,6 +176,7 @@ describe('useExternalChanges', () => {
     await tick();
     expect(t.fileVersionRef.current).toBe('v2');
     expect(t.edits).toEqual([]);
+    expect(t.options.onReload).not.toHaveBeenCalled();
     expect(t.options.setNotice).not.toHaveBeenCalled();
   });
 

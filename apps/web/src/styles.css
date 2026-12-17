@@ -3072,14 +3072,36 @@ mark {
     sans-serif;
 }
 
+.notice.reload-notice,
 .notice.conflict-notice {
-  z-index: 22;
   border-color: var(--orange);
   box-shadow: 0 12px 36px color-mix(in srgb, var(--orange) 22%, transparent);
 }
+.notice.reload-notice > svg,
 .notice.conflict-notice > svg {
   flex: none;
   color: var(--orange);
+}
+.notice.reload-notice {
+  background: color-mix(in srgb, var(--orange) 12%, var(--surface-strong));
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .notice.reload-notice {
+    animation-name: reload-notice-fade;
+    animation-fill-mode: forwards;
+  }
+}
+@keyframes reload-notice-fade {
+  96% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.notice.conflict-notice {
+  z-index: 22;
 }
 .notice .notice-action {
   flex: none;

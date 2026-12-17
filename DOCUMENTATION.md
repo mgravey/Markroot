@@ -117,7 +117,7 @@ The outline button in the workspace header opens a panel over the file tree, pre
 
 While a document is open, Markroot checks its file once a second (and when the window regains focus or becomes visible) for changes made by other programs, such as AI writing tools, editors or `git checkout`. Only file metadata is read until the version (`mtime:size`) changes.
 
-- With no unsaved edits, the new text is applied in place as one minimal `external` edit: the editor keeps its cursor and scroll position, the rendered view updates, and the History tree records **Changed outside Markroot**, so Undo returns to the previous text.
+- With no unsaved edits, Markroot applies the new text in place as one minimal `external` edit. The editor keeps its cursor and scroll position, the rendered view updates, and the History tree records **Changed outside Markroot**, so Undo returns to the previous text. An orange notice disappears after five seconds in the visible tab. Each automatic reload restarts the timer.
 - With unsaved edits, nothing is overwritten. A banner offers **Load disk version** (the unsaved text stays reachable through Undo and History) or **Keep mine**. Keeping the editor text marks it as unsaved even when the editor was previously clean. The next save, including autosave if enabled, checks the disk version before replacing it.
 - Settings → **Reload the open file when another app changes it** (on by default). When it is off, every external change shows the banner.
 - Checks pause during branch review, history previews and comment writes. A timestamp-only change is adopted silently. Files that still contain legacy embedded comments are not reloaded automatically; Markroot asks to reopen them.

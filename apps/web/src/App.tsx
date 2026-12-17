@@ -128,6 +128,7 @@ type Inspector =
 type RightMode = 'visual' | 'preview';
 const EMPTY_WARNINGS: readonly string[] = [];
 const INITIAL_POSITION: SourceRange = { from: 0, to: 0 };
+const RELOAD_NOTICE_MS = 5000;
 
 export function App() {
   // A new component tree gives each example its own editor, drafts, Git state and undo history.
@@ -168,7 +169,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
   const [agentSelection, setAgentSelection] = useState<SourceRange>();
   const [sourceCursorTarget, setSourceCursorTarget] = useState<number>();
   const [sourceSelectionTarget, setSourceSelectionTarget] = useState<SourceRange>();
-  const [notice, setNotice] = useState<string>();
+  const [notice, setNotice] = useState<string | { reloaded: WorkspacePath; version: string }>();
   const [agentDraft, setAgentDraft] = useState<{
     context: AgentInboxContext;
     channel: AgentChannel;
@@ -561,9 +562,19 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
     autoReload: settings.reloadExternalChanges,
     paused: example || Boolean(review) || historyPreview.active || commentState.busy,
     setNotice,
+    onReload: (reloaded, version) => setNotice({ reloaded, version }),
   });
 
   const visible = usePageVisible();
+  const isReload = typeof notice === 'object';
+  useEffect(() => {
+    if (!isReload || !visible) return;
+    const timer = window.setTimeout(() => {
+      setNotice((current) => (current === notice ? undefined : current));
+    }, RELOAD_NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [notice, isReload, visible]);
+
   const conflict = externalChanges.conflict?.path === snapshot?.path ? externalChanges.conflict : undefined;
   const openComments = comments?.threads.filter((thread) => thread.status === 'open').length ?? 0;
   const agentState = useMemo(
@@ -1581,9 +1592,19 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
             </button>
           </div>
         )}
-        {notice && (
-          <div className="notice" role="status">
-            <span>{notice}</span>
+        {notice && (!isReload || visible) && (
+          <div
+            key={isReload ? notice.version : undefined}
+            className={isReload ? 'notice reload-notice' : 'notice'}
+            style={isReload ? { animationDuration: `${RELOAD_NOTICE_MS}ms` } : undefined}
+            role="status"
+          >
+            {isReload && <CircleAlert size={18} aria-hidden="true" />}
+            <span>
+              {isReload
+                ? `Reloaded ${notice.reloaded} after an external change. Undo restores the previous text.`
+                : notice}
+            </span>
             {unavailableProject && (
               <button
                 className="project-notice-remove"

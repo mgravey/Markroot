@@ -40,7 +40,7 @@ The visual identity uses a rooted pilcrow, with a Lottie-ready After Effects sou
 - Download, native Save As, and save-beside-source export targets with visible step-by-step progress and cancellation
 - Recent-project selector with one-click folder switching, browser-local bookmarks, and Ctrl/Cmd+Shift+O
 - Browser-only settings, local author profiles, and IndexedDB crash-recovery drafts
-- Live reload of the open file when another app changes it, with Undo and a conflict prompt. **Keep mine** marks the editor text as unsaved so the next save can replace the disk version you reviewed.
+- By default, when another app changes the open file, Markroot reloads it and shows an orange notice for five seconds. **Undo** restores the previous text. If you have unsaved edits, the prompt stays open until you choose **Load disk version** or **Keep mine**. **Keep mine** marks the editor text as unsaved so the next save can replace the disk version you reviewed.
 - Live system/light/dark themes, global save/find shortcuts, folder-scoped async operations, and leased preview image URLs
 - App behavior composed from workspace, save, review, navigation, comment, preview, export, and Git hooks
 - Light and dark themes

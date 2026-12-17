@@ -42,6 +42,8 @@ vite.config.*.timestamp-*
 .visual-regression/
 # Local synchronized tracked-changes captures
 .markroot-ui-captures/
+# Local external reload test files and notice captures
+.markroot-reload-debug/
 # Local branch-review captures
 .markroot-branch-review-debug/
 # Local branch-review performance profiles

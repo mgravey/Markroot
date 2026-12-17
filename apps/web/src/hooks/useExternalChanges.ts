@@ -33,6 +33,7 @@ interface Options {
   /** Review, history preview or a comment write own the document right now; check again afterwards. */
   readonly paused: boolean;
   readonly setNotice: (notice: string) => void;
+  readonly onReload: (path: WorkspacePath, version: string) => void;
   readonly intervalMs?: number;
 }
 
@@ -49,6 +50,7 @@ export function useExternalChanges({
   autoReload,
   paused,
   setNotice,
+  onReload,
   intervalMs = 1000,
 }: Options) {
   const [conflict, setConflict] = useState<ExternalConflict>();
@@ -57,8 +59,8 @@ export function useExternalChanges({
   const kept = useRef<{ session: DocumentSession; diskVersion: string; loadedVersion: string | undefined }>(undefined);
   /** Versions already reported but not loaded (for example files with legacy embedded comments). */
   const ignored = useRef<string | undefined>(undefined);
-  const latest = useRef({ setFileVersion, setNotice });
-  latest.current = { setFileVersion, setNotice };
+  const latest = useRef({ setFileVersion, setNotice, onReload });
+  latest.current = { setFileVersion, setNotice, onReload };
 
   const showConflict = useCallback((next: PendingChange | undefined) => {
     conflictRef.current = next;
@@ -135,7 +137,7 @@ export function useExternalChanges({
           return version;
         }
         applyDisk(session, next);
-        latest.current.setNotice(`Reloaded ${path}: it changed outside Markroot. Undo restores the previous text.`);
+        latest.current.onReload(path, version);
         return version;
       } catch {
         /* A file that is briefly unreadable mid-write is checked again on the next tick. */
