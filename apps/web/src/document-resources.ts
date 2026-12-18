@@ -1,5 +1,5 @@
 import { resolveWorkspaceReference, throwIfAborted, type OperationContext, type WorkspacePath } from '@markroot/core';
-import { documentResourceReferences, IMAGE_REFERENCE } from '@markroot/rendering';
+import { documentResourceReferences, IMAGE_REFERENCE, type DocumentResourceReference } from '@markroot/rendering';
 import type { DocumentSnapshot } from '@markroot/document';
 import type { ExportFormat, ExportResource, parseExportOptions } from '@markroot/export';
 import type { GuardedWorkspace } from '@markroot/workspace';
@@ -40,18 +40,30 @@ const NON_LOCAL_REFERENCE = /^(?:https?:|data:|blob:|#)/i;
 /**
  * Remembers preview blobs by path and file version so debounced re-renders neither re-read images
  * nor re-rasterize PDF figures. Entries not used by the latest collection are dropped. The cache
- * holds Blobs, not object URLs: the render engine mints (and the app revokes) URLs per artifact.
+ * holds Blobs. PreviewUrlCache manages the corresponding URLs across overlapping artifacts.
  */
 export class PreviewResourceCache {
-  private entries = new Map<string, { readonly version: string; readonly content: Promise<Blob> }>();
+  private entries = new Map<string, { readonly version: string; readonly content: Promise<Blob>; checkedAt: number }>();
   private used = new Set<string>();
+
+  /** While typing, skip the metadata lookup only for files checked within the last polling interval. */
+  recent(path: WorkspacePath, maxAgeMs: number): Promise<Blob> | undefined {
+    const cached = this.entries.get(path);
+    if (!cached || performance.now() - cached.checkedAt >= maxAgeMs) return;
+    this.used.add(path);
+    return cached.content;
+  }
 
   get(path: WorkspacePath, version: string, load: () => Promise<Blob>): Promise<Blob> {
     this.used.add(path);
     const cached = this.entries.get(path);
-    if (cached?.version === version) return cached.content;
+    const checkedAt = performance.now();
+    if (cached?.version === version) {
+      cached.checkedAt = checkedAt;
+      return cached.content;
+    }
     const content = load();
-    this.entries.set(path, { version, content });
+    this.entries.set(path, { version, content, checkedAt });
     // Failed loads are retried by the next render instead of being cached.
     content.catch(() => {
       if (this.entries.get(path)?.content === content) this.entries.delete(path);
@@ -123,21 +135,39 @@ export async function collectPreviewResources(
   colorScheme?: SvgColorScheme,
 ): Promise<readonly ExportResource[]> {
   if (!workspace) return [];
+  return loadPreviewResources(
+    workspace,
+    documentResourceReferences(snapshot, workspacePaths),
+    cache,
+    signal,
+    colorScheme,
+  );
+}
+
+/** Recheck the resolved paths without parsing the manuscript again on each file check. */
+export async function loadPreviewResources(
+  workspace: GuardedWorkspace,
+  references: readonly DocumentResourceReference[],
+  cache: PreviewResourceCache,
+  signal?: AbortSignal,
+  colorScheme?: SvgColorScheme,
+  maxAgeMs = 0,
+): Promise<readonly ExportResource[]> {
   const resources: ExportResource[] = [];
   const context = signal ? { signal } : undefined;
   throwIfAborted(context);
   cache.begin();
-  for (const { reference, path } of documentResourceReferences(snapshot, workspacePaths)) {
+  for (const { reference, path } of references) {
     throwIfAborted(context);
     try {
-      const stat = await workspace.stat(path, context);
-      throwIfAborted(context);
-      if (stat.kind !== 'file') continue;
-      const version = stat.version ?? `${stat.modifiedAt ?? 'unknown'}:${stat.size}`;
       const isSvg = isSvgFigurePath(path);
-      // Cached work can outlive the render that started it. Only the consumer's wait is abortable.
-      const baseContent = await abortable(
-        cache.get(path, version, async () => {
+      let pending = cache.recent(path, maxAgeMs);
+      if (!pending) {
+        const stat = await workspace.stat(path, context);
+        throwIfAborted(context);
+        if (stat.kind !== 'file') continue;
+        const version = stat.version ?? `${stat.modifiedAt ?? 'unknown'}:${stat.size}`;
+        pending = cache.get(path, version, async () => {
           const bytes = await workspace.readBytes(path);
           if (isSvg) {
             const { blob, markup } = svgBlobFromBytes(bytes);
@@ -156,9 +186,10 @@ export async function collectPreviewResources(
           } catch {
             return localFile; /* the viewer presents its normal image-unavailable fallback */
           }
-        }),
-        signal,
-      );
+        });
+      }
+      // Cached work can outlive the render that started it. Only the consumer's wait is abortable.
+      const baseContent = await abortable(pending, signal);
       const content = isSvg && colorScheme ? themedStaticSvgBlob(baseContent, colorScheme) : baseContent;
       throwIfAborted(context);
       resources.push({ path: reference, content });

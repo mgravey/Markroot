@@ -128,6 +128,8 @@ While a document is open, Markroot checks its file once a second (and when the w
 - Settings → **Reload the open file when another app changes it** (on by default). When it is off, every external change shows the banner.
 - Checks pause during branch review, history previews and comment writes. A timestamp-only change is adopted silently. Files that still contain legacy embedded comments are not reloaded automatically; Markroot asks to reopen them.
 
+The rendered preview checks its resolved local figure paths separately, including images from Quarto chunks. It checks file versions on manuscript reload, about once a second while visible, and when the window regains focus or the tab becomes visible. While typing, the preview can reuse a metadata check for up to one second. A changed version (`mtime:size`) triggers a new read. Unchanged figures keep their blobs and URLs. Missing paths are checked again so a replacement can appear without a source edit. Figure refreshes leave the text, unsaved edits and undo history alone.
+
 ### DOI and arXiv citations
 
 Citations written with the [pandoc-smart-cite](https://github.com/mgravey/pandoc-smart-cite) syntax, `[@doi:10.1126/science.abn6697]` and `[@arxiv:0706.0001v1]`, are looked up automatically when the key is not in a project `.bib` file. Python Pandoc filters cannot run in the browser, so Markroot implements the lookup itself:

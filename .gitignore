@@ -44,6 +44,8 @@ vite.config.*.timestamp-*
 .markroot-ui-captures/
 # Local external reload test files and notice captures
 .markroot-reload-debug/
+# Local manuscripts and regenerated figures used to test preview refreshes
+.markroot-figure-refresh-debug/
 # Local branch-review captures
 .markroot-branch-review-debug/
 # Local branch-review performance profiles

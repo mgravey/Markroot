@@ -25,6 +25,7 @@ The visual identity uses a rooted pilcrow, with a Lottie-ready After Effects sou
 - A rendered title block from YAML front matter (title, subtitle, authors with Quarto-style affiliations, email/ORCID, date, abstract, keywords) that matches the exported PDF, HTML and DOCX
 - Static Quarto/knitr chunk visibility, mapped hidden chunks, intentional inline-expression placeholders, and numbered chunk figures resolved from workspace images without running code
 - A persistent overlay document outline with two heading levels by default, separate icon toggles for figures and tables, and direct navigation, plus in-view navigation for internal links and unobtrusive Ctrl/Cmd-click DOI access on citations
+- Regenerate a local figure at the same path and the rendered view picks it up automatically, even if the manuscript has unsaved edits. This also works for PDF figures and images referenced by Quarto chunks.
 - Bidirectional block/character navigation, paired active-paragraph highlighting, shared search highlighting, and interaction-owned center-line alignment
 - Persistent font-family and display-size controls that proportionally scale each writing surface without affecting export typography, plus optional justified viewer text
 - A live detachable visual/rendered viewer for a second window or monitor, with focus and reattach controls

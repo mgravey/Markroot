@@ -33,6 +33,7 @@
 
 ## Follow changes made by other apps
 
+- Refresh local figures in place when another program replaces them, including Quarto chunk images. The manuscript can stay open with unsaved edits.
 - Watch the open file and apply changes made outside Markroot (for example by AI writing tools) in place, keeping the cursor and scroll position; Undo returns to the previous text.
 - Never overwrite unsaved edits: a banner offers to load the disk version or keep the editor text. A setting turns automatic reload off.
 

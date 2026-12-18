@@ -1,16 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { DocumentSession, type DocumentSnapshot } from '@markroot/document';
 import {
   BasicDocumentEngine,
   documentResourceReferences,
+  type DocumentResourceReference,
   type RenderArtifact,
   type RenderCitationStatus,
 } from '@markroot/rendering';
 import type { ExportResource } from '@markroot/export';
 import type { GuardedWorkspace } from '@markroot/workspace';
 import type { CitationRecord } from '@markroot/citations';
-import { collectPreviewResources, PreviewResourceCache, PreviewUrlCache } from '../document-resources.js';
+import { loadPreviewResources, PreviewResourceCache, PreviewUrlCache } from '../document-resources.js';
 import type { SvgColorScheme } from '../svg-figure.js';
+
+const FIGURE_CHECK_MS = 1000;
 
 interface Options {
   readonly previewSnapshot: DocumentSnapshot | undefined;
@@ -41,14 +44,6 @@ export function usePreviewRender({
   const engine = useMemo(() => new BasicDocumentEngine(), []);
   const resources = useMemo(() => new PreviewResourceCache(), []);
   const urls = useMemo(() => new PreviewUrlCache(), []);
-  const lastResources = useRef<{
-    workspace: Options['workspace'];
-    workspacePaths: Options['workspacePaths'];
-    path: string;
-    signature: string;
-    colorScheme: SvgColorScheme | undefined;
-    dependencies: readonly ExportResource[];
-  }>(undefined);
   const [result, setResult] = useState<{
     artifact: RenderArtifact;
     animatedSvgs: ReadonlyMap<string, string>;
@@ -65,10 +60,7 @@ export function usePreviewRender({
   // Passive cleanup runs after React has replaced the old HTML in both viewer windows.
   useEffect(() => () => result?.release(), [result]);
   // Cached blobs belong to one folder.
-  useEffect(() => {
-    lastResources.current = undefined;
-    return () => resources.clear();
-  }, [workspace, resources]);
+  useEffect(() => () => resources.clear(), [workspace, resources]);
 
   useEffect(() => {
     if (!previewSnapshot || !/\.(?:md|qmd)$/i.test(previewSnapshot.path)) {
@@ -76,37 +68,38 @@ export function usePreviewRender({
       return;
     }
     const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void (async () => {
-        const refSignature = documentResourceReferences(previewSnapshot, workspacePaths ?? [])
-          .map(({ reference, path }) => `${reference}\u0001${path}`)
-          .join('\0');
-        const cached = lastResources.current;
-        const dependencies =
-          cached &&
-          cached.workspace === workspace &&
-          cached.workspacePaths === workspacePaths &&
-          cached.path === previewSnapshot.path &&
-          cached.signature === refSignature &&
-          cached.colorScheme === colorScheme
-            ? cached.dependencies
-            : await collectPreviewResources(
-                workspace,
-                previewSnapshot,
-                resources,
-                controller.signal,
-                workspacePaths,
-                colorScheme,
-              );
+    let references: readonly DocumentResourceReference[] | undefined;
+    let displayed: readonly ExportResource[] | undefined;
+    let interval: number | undefined;
+    let pending = false;
+    const check = () => {
+      if (document.visibilityState === 'visible') void render();
+    };
+    const render = async () => {
+      if (pending) return;
+      pending = true;
+      try {
+        if (!references) {
+          references = documentResourceReferences(previewSnapshot, workspacePaths);
+          if (workspace && references.length) {
+            interval = window.setInterval(check, FIGURE_CHECK_MS);
+            window.addEventListener('focus', check);
+            document.addEventListener('visibilitychange', check);
+          }
+        }
+        const dependencies = workspace
+          ? await loadPreviewResources(
+              workspace,
+              references,
+              resources,
+              controller.signal,
+              colorScheme,
+              !displayed && previewSnapshot.dirty ? FIGURE_CHECK_MS : 0,
+            )
+          : [];
         if (controller.signal.aborted) return;
-        lastResources.current = {
-          workspace,
-          workspacePaths,
-          path: previewSnapshot.path,
-          signature: refSignature,
-          colorScheme,
-          dependencies,
-        };
+        // The versioned cache returns the same blobs for unchanged figures, including themed SVGs.
+        if (displayed && sameResources(displayed, dependencies)) return;
         const lease = urls.acquire(dependencies);
         try {
           const artifact = await engine.render(
@@ -124,6 +117,7 @@ export function usePreviewRender({
             lease.release();
             return;
           }
+          displayed = dependencies;
           setResult({
             artifact,
             animatedSvgs: lease.animatedSvgs,
@@ -139,12 +133,18 @@ export function usePreviewRender({
           lease.release();
           throw error;
         }
-      })().catch((error: unknown) => {
+      } catch (error) {
         if (!controller.signal.aborted) reportError(error);
-      });
-    }, 16);
+      } finally {
+        pending = false;
+      }
+    };
+    const timer = window.setTimeout(() => void render(), 16);
     return () => {
       window.clearTimeout(timer);
+      window.clearInterval(interval);
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
       controller.abort();
     };
   }, [
@@ -204,4 +204,11 @@ export function usePreviewRender({
     renderedCurrent,
     renderedBaseHtml,
   };
+}
+
+function sameResources(previous: readonly ExportResource[], next: readonly ExportResource[]): boolean {
+  return (
+    previous.length === next.length &&
+    next.every(({ path, content }, i) => previous[i]!.path === path && previous[i]!.content === content)
+  );
 }

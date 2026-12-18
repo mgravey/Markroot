@@ -144,6 +144,8 @@ Sections are numbered automatically (1, 1.1, …). Give a heading an `{#sec-…}
 - Image paths are relative to the document. Markroot tries the document's folder, then `knitr.opts_knit.root.dir`, then
   the project root. Without an extension it tries `.png`, `.svg`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.pdf`, in order.
   Prefer explicit relative paths with extensions.
+- When regenerating a figure, save it at the same path. The preview checks the file's modification time and size
+  and refreshes the figure automatically. You can leave the manuscript untouched.
 - Supported attributes: `width` and `height` (percentages work best), `fig-align` (`left`, `center`, `right`),
   `fig-alt`, `fig-cap-location` (`top` or `bottom`).
 - Captions can contain Markdown, math, citations and cross-references.
