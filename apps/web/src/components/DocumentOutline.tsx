@@ -7,9 +7,11 @@ interface Props {
   activeBlock?: string | undefined;
   maxLevel: 2 | 3 | 6;
   showFigures: boolean;
+  showTables: boolean;
   onSelect(item: DocumentOutlineItem): void;
   onMaxLevelChange(level: 2 | 3 | 6): void;
   onShowFiguresChange(show: boolean): void;
+  onShowTablesChange(show: boolean): void;
   onClose(): void;
 }
 
@@ -18,12 +20,14 @@ export function DocumentOutline({
   activeBlock,
   maxLevel,
   showFigures,
+  showTables,
   onSelect,
   onMaxLevelChange,
   onShowFiguresChange,
+  onShowTablesChange,
   onClose,
 }: Props) {
-  const visibleItems = filterOutlineItems(items, maxLevel, showFigures);
+  const visibleItems = filterOutlineItems(items, maxLevel, showFigures, showTables);
   return (
     <div className="outline-overlay">
       <header>
@@ -50,10 +54,19 @@ export function DocumentOutline({
             className={showFigures ? 'selected' : ''}
             aria-pressed={showFigures}
             onClick={() => onShowFiguresChange(!showFigures)}
-            title="Show figures in outline"
+            aria-label="Show figures in outline"
+            title={showFigures ? 'Hide figures in outline' : 'Show figures in outline'}
           >
             <FileImage size={13} />
-            <span>Figures</span>
+          </button>
+          <button
+            className={showTables ? 'selected' : ''}
+            aria-label="Show tables in outline"
+            aria-pressed={showTables}
+            onClick={() => onShowTablesChange(!showTables)}
+            title={showTables ? 'Hide tables in outline' : 'Show tables in outline'}
+          >
+            <Table2 size={13} />
           </button>
         </div>
       </header>
@@ -90,9 +103,11 @@ export function filterOutlineItems(
   items: readonly DocumentOutlineItem[],
   maxLevel: 2 | 3 | 6,
   showFigures: boolean,
+  showTables: boolean,
 ): readonly DocumentOutlineItem[] {
   return items.filter((item) => {
     if (item.kind === 'figure') return showFigures;
+    if (item.kind === 'table') return showTables;
     if (item.kind === 'section') return (item.level ?? 1) <= maxLevel;
     return true;
   });

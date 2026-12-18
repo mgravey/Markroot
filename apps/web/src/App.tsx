@@ -1147,6 +1147,9 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
   const changeOutlineFigures = useEvent((outlineShowFigures: boolean) =>
     updateSettings({ ...settingsRef.current, outlineShowFigures }),
   );
+  const changeOutlineTables = useEvent((outlineShowTables: boolean) =>
+    updateSettings({ ...settingsRef.current, outlineShowTables }),
+  );
   const closeOutline = useCallback(() => setOutlineOpen(false), []);
   const openWorkspaceFile = useEvent((path: WorkspacePath) => {
     void openFile(path).catch(reportError);
@@ -1683,9 +1686,11 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
                   activeBlock={position.target}
                   maxLevel={settings.outlineDepth}
                   showFigures={settings.outlineShowFigures}
+                  showTables={settings.outlineShowTables}
                   onSelect={navigateOutline}
                   onMaxLevelChange={changeOutlineDepth}
                   onShowFiguresChange={changeOutlineFigures}
+                  onShowTablesChange={changeOutlineTables}
                   onClose={closeOutline}
                 />
               )}

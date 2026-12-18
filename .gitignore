@@ -107,5 +107,6 @@ Adobe After Effects Auto-Save/
 /apps/web/a4-local-test*.html
 /apps/web/a4-local-test*.pdf
 
-# Local workspace layout test profiles
+# Local workspace layout and outline test profiles
+.markroot-outline-profile/
 .markroot-layout-profile/

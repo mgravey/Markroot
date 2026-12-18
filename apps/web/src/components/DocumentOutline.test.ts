@@ -12,11 +12,16 @@ const items: readonly DocumentOutlineItem[] = [
 
 describe('document outline options', () => {
   it('defaults cleanly to two heading levels and hides figures', () => {
-    expect(filterOutlineItems(items, 2, false).map((item) => item.id)).toEqual(['one', 'two', 'table']);
+    expect(filterOutlineItems(items, 2, false, true).map((item) => item.id)).toEqual(['one', 'two', 'table']);
+  });
+
+  it('can hide tables independently of figures', () => {
+    expect(filterOutlineItems(items, 2, true, false).map((item) => item.id)).toEqual(['one', 'two', 'figure']);
+    expect(filterOutlineItems(items, 2, false, false).map((item) => item.id)).toEqual(['one', 'two']);
   });
 
   it('can expose deeper headings and figures independently', () => {
-    expect(filterOutlineItems(items, 6, true).map((item) => item.id)).toEqual([
+    expect(filterOutlineItems(items, 6, true, true).map((item) => item.id)).toEqual([
       'one',
       'two',
       'three',

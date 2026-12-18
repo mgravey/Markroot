@@ -31,6 +31,7 @@ export interface MarkrootSettings {
   readonly sourcePaneRatio: number;
   readonly outlineDepth: OutlineDepth;
   readonly outlineShowFigures: boolean;
+  readonly outlineShowTables: boolean;
   readonly profile: AuthorIdentity;
 }
 
@@ -111,6 +112,7 @@ export function defaultSettings(): MarkrootSettings {
     sourcePaneRatio: 0.5,
     outlineDepth: 2,
     outlineShowFigures: false,
+    outlineShowTables: true,
     profile: { actorId: crypto.randomUUID(), displayName: 'Local author' },
   };
 }
@@ -132,7 +134,8 @@ export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = 
       | 'viewerA4LineNumbers'
       | 'viewerA4'
       | 'sourceHidden'
-      | 'outlineShowFigures',
+      | 'outlineShowFigures'
+      | 'outlineShowTables',
   ) => (typeof value[key] === 'boolean' ? value[key] : defaults[key]);
   const profile = (value.profile && typeof value.profile === 'object' ? value.profile : {}) as Partial<
     Record<keyof AuthorIdentity, unknown>
@@ -167,6 +170,7 @@ export function normalizeSettings(stored: unknown, defaults: MarkrootSettings = 
     sourcePaneRatio: clampNumber(value.sourcePaneRatio, 0.25, 0.75, defaults.sourcePaneRatio),
     outlineDepth: normalizeOutlineDepth(value.outlineDepth),
     outlineShowFigures: flag('outlineShowFigures'),
+    outlineShowTables: flag('outlineShowTables'),
     profile: {
       actorId: text(profile.actorId) ?? defaults.profile.actorId,
       displayName: text(profile.displayName) ?? defaults.profile.displayName,
