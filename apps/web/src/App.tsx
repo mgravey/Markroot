@@ -2053,6 +2053,7 @@ function WorkspaceApp({ example, changeMode }: { example: boolean; changeMode(op
                   : 'Saved locally'
               : 'Local writing workspace'}
           </span>
+          {presentedSnapshot && <AgentGuideLink />}
           <span className="spacer" />
           {agent.active && <span role="status">{agent.pickedUp ? 'AI agent picked up your request' : ''}</span>}
           {agent.active && allowedAgentFolder && (

@@ -111,6 +111,8 @@ it('flushes departing history, isolates project/file keys, restores branches and
     await act(async () => {
       root.render(createElement(App));
     });
+    expect(host.querySelector('.welcome-footer .agent-guide-link')).not.toBeNull();
+    expect(host.querySelector('.status-bar .agent-guide-link')).toBeNull();
     await selectFile();
     await act(async () => {
       source().onChange('One first');
@@ -134,6 +136,11 @@ it('flushes departing history, isolates project/file keys, restores branches and
     await selectProject('One');
     expect(host.querySelector('.tree-row.active button')?.getAttribute('title')).toBe(path);
     expect(source().value).toBe('One disk');
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    await click('.status-bar button[aria-label="Copy AI agent guide link"]');
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(new URL('agent-guide.md', document.baseURI).href);
+    expect(host.querySelector('.status-bar .agent-guide-status')?.textContent).toBe('Link copied');
     await shortcut('y');
     expect(source().value).toBe('One second');
     await shortcut('[', { ctrlKey: false, altKey: true, code: 'BracketLeft' });

@@ -89,6 +89,8 @@ Adobe After Effects Auto-Save/
 .markroot-project-switcher-debug/
 # Local browser profile for testing file restoration across project switches and reloads
 .markroot-restore-profile/
+# Local captures for agent guide link and clipboard checks
+.markroot-agent-guide-debug/
 
 # Local static-preview diagnostics (never commit private source documents)
 .markroot-static-preview-debug/

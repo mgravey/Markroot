@@ -88,7 +88,11 @@ Commit `.markroot/comments/` alongside your documents to share comments across b
 
 ## Working with AI agents
 
-Use **Settings → Add agent instructions to this folder** to help a writing agent discover Markroot. After you review the proposed text, Markroot adds or updates a `## Markroot` section in the folder's `AGENTS.md` and creates a `CLAUDE.md` import if the file is absent. You can also use **Guide for AI agents** on the welcome screen or in Settings to copy the guide link. Once Markroot is ready offline, you can open the guide and `llms.txt` directly even without a connection. The guide covers project layout, document syntax, review comments, and preview and export behavior. Markroot reloads files the agent changes while they are open. [Agent guide](https://mgravey.com/Markroot/agent-guide.md)
+To share the [guide for AI agents](https://mgravey.com/Markroot/agent-guide.md), click **Copy link** beside **Guide for AI agents** in the bottom status bar while a document is open. The same button is on the welcome screen and in Settings. Copying the link works with the agent channel off.
+
+The guide covers project layout, document syntax, review comments, preview and export. Once Markroot is ready offline, you can open the guide and `llms.txt` without a connection.
+
+Use **Settings → Add agent instructions to this folder** to help a writing agent discover Markroot. After you review the proposed text, Markroot adds or updates a `## Markroot` section in the folder's `AGENTS.md` and creates a `CLAUDE.md` import if the file is absent. Markroot reloads files the agent changes while they are open.
 
 Turn on **Settings → Let AI agents talk to this tab for _folder name_** to let an agent in that folder see which document and selection you have open and ask Markroot to open, save or export a document (PDF, HTML, DOCX) through `.markroot/agent/`. Every folder starts with the channel off, including after an upgrade from the former browser-wide setting. Revoke access from the allowed-folders list in Settings; **Agent channel on** in the status bar opens it.
 

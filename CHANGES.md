@@ -1,5 +1,9 @@
 # Changes
 
+## Agent guide
+
+- Copy the guide link directly from the bottom status bar while a file is open. The welcome screen and Settings also show a labeled **Copy link** button.
+
 ## Recent projects
 
 - Reopen the last file selected in each recent project and expand its parent folders in the file tree. The browser keeps the path with the folder bookmark.

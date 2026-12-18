@@ -37,10 +37,10 @@ export function AgentGuideLink() {
         aria-label="Copy AI agent guide link"
       >
         {copied === 'copied' ? <Check size={13} /> : <Copy size={13} />}
+        <span className="agent-guide-status" aria-live="polite">
+          {copied === 'copied' ? 'Link copied' : copied === 'failed' ? 'Copy failed' : 'Copy link'}
+        </span>
       </button>
-      <span className="agent-guide-status" aria-live="polite">
-        {copied === 'copied' ? 'Link copied' : copied === 'failed' ? 'Copy failed' : ''}
-      </span>
     </span>
   );
 }
